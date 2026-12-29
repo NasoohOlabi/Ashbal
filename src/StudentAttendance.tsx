@@ -137,159 +137,156 @@ export function StudentAttendance({
             retry={homeworkData.retry}
             refresh={homeworkData.retry}
           />
-        ) : points ? (
-          hasHomework && (
-            <button
-              className="secondary min-h-11"
-              type="button"
-              onClick={() => openHomework(homeworkCourse)}
-            >
-              {ar ? 'واجباتي' : 'My homework'}
-            </button>
-          )
         ) : (
-          <>
-            <WorkspacePageHeader
-              title={ar ? 'حضوري' : 'My attendance'}
-              actions={
-                <TableToolbar
-                  model={attendance.length ? attendanceTable : undefined}
-                  actions={
-                    <button
-                      className="icon-button"
-                      aria-label={t('Refresh')}
-                      title={t('Refresh')}
-                      onClick={() => {
-                        cached?.reconnect()
-                        homeworkCourses.retry()
-                        void refresh()
-                      }}
-                    >
-                      <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-                    </button>
-                  }
-                >
-                  {null}
-                </TableToolbar>
-              }
-            />
-            {homeworkCourses.error != null && (
-              <p role="alert">
-                {ar
-                  ? 'تعذّر تحميل الواجبات. اضغط على زر التحديث للمحاولة مجددًا.'
-                  : 'Could not load homework. Select Refresh to try again.'}
-              </p>
-            )}
-            {data && (
-              <dl className="student-identity grid grid-cols-2 gap-2 break-words">
-                <div>
-                  <dt>
-                    <GraduationCap size={19} aria-hidden="true" />
-                    {ar ? 'الطالب' : 'Student'}
-                  </dt>
-                  <dd>
-                    <bdi>{studentDisplayName(data.student)}</bdi>
-                  </dd>
-                </div>
-                <div>
-                  <dt>
-                    <Users size={18} aria-hidden="true" />
-                    {ar ? 'اسم المجموعة' : 'Group name'}
-                  </dt>
-                  <dd>
-                    <bdi>{data.student.groupName || '—'}</bdi>
-                  </dd>
-                </div>
-              </dl>
-            )}
-            {(data || homeworkCourses.data) && (
-              <StudentOverview
-                due={homeworkCourses.data ? due : undefined}
-                openHomework={openHomework}
-                overview={overview}
-                course={courseId}
-                offline={!!cached}
-                disabled={course?.pointsEnabled === false}
-              />
-            )}
-            {cached?.offline && <p role="status">{ar ? 'غير متصل' : 'Offline'}</p>}
-            {loading && !data && !cached?.offline && (
-              <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
-            )}
-            {(cached?.offline || error) && !data && (
-              <p role="status">
-                {ar ? 'أعد الاتصال لعرض سجل الحضور.' : 'Connect to load your attendance.'}
-              </p>
-            )}
-            {error && data && !cached?.offline && (
-              <p role="status">
-                {ar
-                  ? 'نعرض سجل الحضور المحفوظ على هذا الجهاز.'
-                  : 'Showing attendance saved on this device.'}
-              </p>
-            )}
-            {data && (
-              <section className="panel student-history">
-                {attendance.length > 0 && (
-                  <div className="student-counts">
-                    {(['present', 'absent', 'excused'] as const).map((status) => {
-                      const Icon = statusIcons[status]
-                      return (
-                        <div key={status} data-status={status}>
-                          <strong>
-                            <Icon size={18} aria-hidden="true" />
-                            {attendance.filter((item) => item.status === status).length}
-                          </strong>
-                          {t(status)}
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-                {attendance.length > 0 && !attendance.some((item) => item.date === today) && (
-                  <p className="student-today">
-                    {ar
-                      ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0633\u062c\u0644 \u062d\u0636\u0648\u0631 \u0644\u0644\u064a\u0648\u0645.'
-                      : 'No attendance recorded today.'}
-                  </p>
-                )}
-                {attendance.length ? (
-                  <table
-                    className="compact-record-table role-table"
-                    aria-rowcount={attendanceTable.rows.length + 1}
+          !points && (
+            <>
+              <WorkspacePageHeader
+                title={ar ? 'حضوري' : 'My attendance'}
+                actions={
+                  <TableToolbar
+                    model={attendance.length ? attendanceTable : undefined}
+                    actions={
+                      <button
+                        className="icon-button"
+                        aria-label={t('Refresh')}
+                        title={t('Refresh')}
+                        onClick={() => {
+                          cached?.reconnect()
+                          homeworkCourses.retry()
+                          void refresh()
+                        }}
+                      >
+                        <RefreshCw
+                          size={20}
+                          strokeWidth={1.6}
+                          aria-hidden="true"
+                          focusable="false"
+                        />
+                      </button>
+                    }
                   >
-                    <TableHeader model={attendanceTable} />
-                    <tbody>
-                      {visibleRows.map((item) => (
-                        <tr key={`${item.enrollmentId ?? 'legacy'}:${item.date}`}>
-                          <td data-label={ar ? 'الدورة' : 'Course'}>
-                            {item.course ?? (ar ? 'سجل سابق' : 'Previous record')}
-                          </td>
-                          <td className="tabular-nums" data-label={t('Date')}>
-                            <bdi>{item.date}</bdi>
-                          </td>
-                          <td data-label={ar ? 'الحالة' : 'Status'}>
-                            <span data-status={item.status}>{t(item.status)}</span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <p className="student-empty">
-                    <CalendarDays size={26} aria-hidden="true" />
-                    {course
-                      ? ar
-                        ? 'لا توجد سجلات حضور لهذه الدورة بعد.'
-                        : 'No attendance records for this course yet.'
-                      : ar
-                        ? 'لا توجد سجلات حضور بعد.'
-                        : 'No attendance records yet.'}
-                  </p>
-                )}
-              </section>
-            )}
-          </>
+                    {null}
+                  </TableToolbar>
+                }
+              />
+              {homeworkCourses.error != null && (
+                <p role="alert">
+                  {ar
+                    ? 'تعذّر تحميل الواجبات. اضغط على زر التحديث للمحاولة مجددًا.'
+                    : 'Could not load homework. Select Refresh to try again.'}
+                </p>
+              )}
+              {data && (
+                <dl className="student-identity grid grid-cols-2 gap-2 break-words">
+                  <div>
+                    <dt>
+                      <GraduationCap size={19} aria-hidden="true" />
+                      {ar ? 'الطالب' : 'Student'}
+                    </dt>
+                    <dd>
+                      <bdi>{studentDisplayName(data.student)}</bdi>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <Users size={18} aria-hidden="true" />
+                      {ar ? 'اسم المجموعة' : 'Group name'}
+                    </dt>
+                    <dd>
+                      <bdi>{data.student.groupName || '—'}</bdi>
+                    </dd>
+                  </div>
+                </dl>
+              )}
+              {(data || homeworkCourses.data) && (
+                <StudentOverview
+                  due={homeworkCourses.data ? due : undefined}
+                  openHomework={openHomework}
+                  overview={overview}
+                  course={courseId}
+                  offline={!!cached}
+                  disabled={course?.pointsEnabled === false}
+                />
+              )}
+              {cached?.offline && <p role="status">{ar ? 'غير متصل' : 'Offline'}</p>}
+              {loading && !data && !cached?.offline && (
+                <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
+              )}
+              {(cached?.offline || error) && !data && (
+                <p role="status">
+                  {ar ? 'أعد الاتصال لعرض سجل الحضور.' : 'Connect to load your attendance.'}
+                </p>
+              )}
+              {error && data && !cached?.offline && (
+                <p role="status">
+                  {ar
+                    ? 'نعرض سجل الحضور المحفوظ على هذا الجهاز.'
+                    : 'Showing attendance saved on this device.'}
+                </p>
+              )}
+              {data && (
+                <section className="panel student-history">
+                  {attendance.length > 0 && (
+                    <div className="student-counts">
+                      {(['present', 'absent', 'excused'] as const).map((status) => {
+                        const Icon = statusIcons[status]
+                        return (
+                          <div key={status} data-status={status}>
+                            <strong>
+                              <Icon size={18} aria-hidden="true" />
+                              {attendance.filter((item) => item.status === status).length}
+                            </strong>
+                            {t(status)}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                  {attendance.length > 0 && !attendance.some((item) => item.date === today) && (
+                    <p className="student-today">
+                      {ar
+                        ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0633\u062c\u0644 \u062d\u0636\u0648\u0631 \u0644\u0644\u064a\u0648\u0645.'
+                        : 'No attendance recorded today.'}
+                    </p>
+                  )}
+                  {attendance.length ? (
+                    <table
+                      className="compact-record-table role-table"
+                      aria-rowcount={attendanceTable.rows.length + 1}
+                    >
+                      <TableHeader model={attendanceTable} />
+                      <tbody>
+                        {visibleRows.map((item) => (
+                          <tr key={`${item.enrollmentId ?? 'legacy'}:${item.date}`}>
+                            <td data-label={ar ? 'الدورة' : 'Course'}>
+                              {item.course ?? (ar ? 'سجل سابق' : 'Previous record')}
+                            </td>
+                            <td className="tabular-nums" data-label={t('Date')}>
+                              <bdi>{item.date}</bdi>
+                            </td>
+                            <td data-label={ar ? 'الحالة' : 'Status'}>
+                              <span data-status={item.status}>{t(item.status)}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <p className="student-empty">
+                      <CalendarDays size={26} aria-hidden="true" />
+                      {course
+                        ? ar
+                          ? 'لا توجد سجلات حضور لهذه الدورة بعد.'
+                          : 'No attendance records for this course yet.'
+                        : ar
+                          ? 'لا توجد سجلات حضور بعد.'
+                          : 'No attendance records yet.'}
+                    </p>
+                  )}
+                </section>
+              )}
+            </>
+          )
         )}
         <StudentPoints
           key={JSON.stringify([courseId, course?.pointsEnabled === false])}

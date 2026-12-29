@@ -225,10 +225,19 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
         headers,
         json: {
           today: '2026-11-14',
-          from: '2026-11-08',
+          from: '2026-11-14',
           through: '2026-11-14',
-          student: 'Synthetic Student',
-          assignments: [],
+          student: studentId,
+          assignments: [
+            {
+              id: '40000000-0000-4000-8000-000000000002',
+              courseId,
+              courseName: 'Synthetic course',
+              pointsEnabled: true,
+              label: { en: 'Practice', ar: 'تدريب' },
+              due: false,
+            },
+          ],
         },
       })
     if (path === '/api/me')
@@ -436,10 +445,36 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
       expect(
         (await tabs.boundingBox())!.y + (await tabs.boundingBox())!.height,
       ).toBeLessThanOrEqual((await panel.boundingBox())!.y + 1)
-      await testInfo.attach(`my-points-${ar ? 'ar' : 'en'}-${width}`, {
-        body: await page.locator('.points').screenshot(),
-        contentType: 'image/png',
-      })
+      const homework = { name: ar ? 'واجباتي' : 'My homework', exact: true }
+      await expect(studentNav.getByRole('button', homework)).toBeVisible()
+      await expect(page.getByRole('button', homework)).toHaveCount(1)
+      const [first, second, third, fourth] = await tiles.evaluateAll((items) =>
+        items.map((item) => {
+          const { x, y } = item.getBoundingClientRect()
+          return { x, y }
+        }),
+      )
+      expect(first.y).toBe(second.y)
+      expect(third.y).toBe(fourth.y)
+      expect(third.y).toBeGreaterThan(first.y)
+      expect(first.x).not.toBe(second.x)
+      expect([third.x, fourth.x]).toEqual([first.x, second.x])
+      const title = page.getByRole('heading', { name: ar ? 'نقاطي' : 'My points' })
+      await title.evaluate((node) => node.scrollIntoView({ block: 'start', behavior: 'instant' }))
+      const label = `points-${ar ? 'ar' : 'en'}-${width}`
+      for (const position of height < 800 ? ['top', 'details'] : ['top']) {
+        if (position === 'details')
+          await page
+            .locator('.points tbody')
+            .evaluate((node) => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+        await testInfo.attach(`${label}-${position}`, {
+          body: await page.screenshot({
+            scale: 'css',
+            path: testInfo.outputPath(`${label}-${position}.png`),
+          }),
+          contentType: 'image/png',
+        })
+      }
     }
     await clickAccountAction(page, ar ? 'فاتح' : 'Light')
     await expect(root).toHaveAttribute('data-theme', 'light')

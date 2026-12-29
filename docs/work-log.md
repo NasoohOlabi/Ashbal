@@ -6,11 +6,23 @@ Students saw the same summary disappear and reload when changing lists. The brow
 
 Checked J10 with synthetic accounts in English and Arabic on desktop, phone and Android landscape, including empty courses, switching during disconnection and saved attendance after reload. Physical devices and production student accounts were not exercised.
 
+- UI placement — My homework remains in student navigation. The Homework tab shows earned credit. The four detail tabs sit between one shared total and the selected records.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/points-before348` and `.artifacts/verification/points-after348`. All three projects passed the student access journey in `e2e/roles.spec.ts`, including navigation uniqueness, tile alignment, and switching without loading flashes.
+- UI approved — Codex reviewer `visual_review` inspected all ten pairs and confirmed aligned two-column tiles, mirrored Arabic navigation, one homework destination and readable details after scrolling in landscape.
+
 ## 2026-12-29 Asia/Damascus - Explain missing student homework
 
 Students now see only active enrollments in the picker. Each assignment due today opens from a tappable row between memorization and points in the student overview. The same row opens My homework on days without assignments. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.
 
 All 158 web crate tests passed with disposable PostgreSQL. The 18 homework browser cases passed in English and Arabic across desktop, portrait and landscape. Production checks used aggregate counts only. The individual account’s enrollment remains unconfirmed.
+
+## 2026-12-29 Asia/Damascus - Student points and visual review
+
+Removed the duplicate homework shortcut reported above My points. Keep three tiles in one row when homework credit is unavailable. The student access test previously hid homework navigation with a 404 and cropped screenshots to the total. It now enables homework and checks navigation uniqueness and tile positions across all three browser projects. All three passed with synthetic data. Core checks now require a visual review record for UI files. Reviewers remain responsible for inspecting images.
+
+- UI placement — My homework already opens from student navigation. The points tabs filter records. The course-specific due action on Attendance stays in context.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/points-before and points-final from e2e/roles.spec.ts, including separate landscape grid attachments in the final HTML report.
+- UI approved — Independent Codex visual_review agent inspected six pairs and confirmed title hierarchy, single navigation destination and mirrored layout. The author also checked both landscape grid rows below the fold.
 
 ## 2026-12-29 Asia/Damascus - Adopt Sanad Core 0.1.0
 
