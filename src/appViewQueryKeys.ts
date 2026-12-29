@@ -52,6 +52,7 @@ export const appViewQueryKeys = [
   'homeworkFrom',
   'homeworkGroup',
   'homeworkFilter',
+  'homeworkType',
   'homeworkMetric',
   'homeworkRange',
   'studentMode',

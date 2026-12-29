@@ -14,7 +14,9 @@ Last 7 days shows a weighted grade, coverage and homework points. Group standing
 
 ## J46 · Review reports
 
-Open the activity bell or **Review homework**. Reading only acknowledges the observed report revision. Confirm an individual row using its checkmark, or choose **Confirm selected** to confirm visible selected rows together. A failed or stale row can be refreshed independently. Open Homework from the book with a checkmark in Student information or from Course sections (Tasks on phones). The Points page also has a Homework tab. Open the student or course Homework page to inspect the date window and compare reported and official scores. In the report select one or more answers to remove, or remove those answers and confirm the rest. The family sees the resulting score and editable fields. The activity bell and standings omit notes and answers.
+Open the activity bell or **Review homework**. Search by student in the toolbar. Open **Filter options** for group, report status, report type and dates. The queue starts on **Needs review**. Clear filters to see all statuses. **Sort options** orders the current page by student, date or grade. Course summary has separate sorting and date range controls.
+
+Reading only acknowledges the observed report revision. Confirm an individual row using its checkmark, or choose **Confirm selected** to confirm visible selected rows together. A failed or stale row can be refreshed independently. Open Homework from the book with a checkmark in Student information or from Course sections (Tasks on phones). The Points page also has a Homework tab. Open the student or course Homework page to inspect the date window and compare reported and official scores. In the report select one or more answers to remove, or remove those answers and confirm the rest. The family sees the resulting score and editable fields. The activity bell and standings omit notes and answers.
 
 ## J47 · Draft, publish and revise an assignment
 

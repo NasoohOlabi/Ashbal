@@ -38,6 +38,30 @@
   color: var(--homework-green);
   background: var(--homework-tint);
 }
+.homework-tools .homework-field {
+  flex: 1;
+  max-width: 28rem;
+}
+.homework-tools input {
+  min-width: 0;
+  width: 100%;
+}
+.homework-tools .table-control-popup:has(.homework-filters) {
+  width: min(42rem, calc(100vw - 2rem));
+}
+.homework-filters {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: 0.75rem;
+}
+.homework-filters :is(input, select) {
+  min-width: 0;
+  width: 100%;
+}
+.homework .homework-select-all {
+  flex-direction: row;
+}
 .homework-controls,
 .homework-score {
   display: flex;

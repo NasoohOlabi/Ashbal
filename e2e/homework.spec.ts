@@ -665,6 +665,123 @@ for (const language of ['en', 'ar'] as const) {
     await expect(homework).toHaveAttribute('aria-selected', 'true')
   })
 
+  test(`@landscape staff filters and sorts homework in ${language}`, async ({ page }, testInfo) => {
+    const ar = language === 'ar'
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 780 })
+    await page.addInitScript(
+      (value) => localStorage.setItem('halaqa-language-preference', value),
+      language,
+    )
+    await mockSyntheticNotebook(page, { role: 'teacher' })
+    await page.route('**/api/homework/**', (route) => {
+      if (new URL(route.request().url()).pathname.endsWith('/summary')) {
+        const record = {
+          ...student,
+          reported: 1,
+          scheduled: 2,
+          review: 1,
+          grade: 80,
+          officialGrade: null,
+          points: 8,
+          officialPoints: 0,
+          days: [],
+        }
+        return route.fulfill({
+          json: {
+            assignment: null,
+            assignments: [],
+            truncated: false,
+            rows: [record, { ...record, studentId: assignment, name: 'Amal' }],
+          },
+        })
+      }
+      const notice = {
+        id: assignment,
+        date,
+        sequence: '1',
+        reportRevision: assignment,
+        revision: assignment,
+        unread: true,
+        reportedAt: new Date().toISOString(),
+        corrected: false,
+        grade: 80,
+        officialGrade: null,
+        points: 8,
+        officialPoints: 0,
+        outstanding: true,
+        courseId,
+        courseName: 'Synthetic course',
+        assignment,
+        label,
+        student: student.name,
+      }
+      const row = {
+        ...notice,
+        studentId: student.studentId,
+        answers: {},
+        officialAnswers: {},
+        pending: [],
+        rubric: form,
+      }
+      return route.fulfill({
+        json: {
+          rows: [row, { ...row, id: student.studentId, student: 'Amal', grade: 90 }],
+          unread: 2,
+          outstanding: 2,
+          next: null,
+        },
+      })
+    })
+    await page.goto(`/?page=app&view=homework&homeworkView=reviews&course=${courseId}`)
+    await expect(page.locator('.homework-report-row')).toHaveCount(2)
+    await page.evaluate(() => document.fonts.ready)
+    const capture = async (state: string) => {
+      await page.screenshot({
+        path: `.artifacts/verification/${state}/${testInfo.project.name}-${language}.png`,
+      })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+    }
+    await capture('after')
+    const filters = ar ? 'خيارات التصفية' : 'Filter options'
+    const sort = ar ? 'خيارات الفرز' : 'Sort options'
+    const status = page.getByLabel(ar ? 'حالة السجل' : 'Report status')
+    await expect(status).toBeHidden()
+    await page.getByRole('button', { name: filters }).click()
+    await expect(status).toHaveValue('outstanding')
+    await capture('filters')
+    await expect(
+      page.getByRole('button', { name: ar ? 'مسح التصفية' : 'Clear filters' }),
+    ).toBeInViewport({ ratio: 1 })
+    await status.selectOption('unread')
+    await page.getByLabel(ar ? 'نوع السجل' : 'Report type').selectOption('changed')
+    await expect(page).toHaveURL(/homeworkType=changed/)
+    await page.getByRole('button', { name: ar ? 'مسح التصفية' : 'Clear filters' }).click()
+    await expect(status).toHaveValue('all')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: sort }).click()
+    await page.getByLabel(ar ? 'إضافة عمود' : 'Add column').selectOption('name')
+    const first = page.locator('.homework-report-row').first()
+    await expect(first).toContainText('Amal')
+    await capture('sort')
+    await page.getByRole('button', { name: /Sort direction|اتجاه الفرز/ }).click()
+    await expect(first).toContainText(student.name)
+    await page.keyboard.press('Escape')
+    await page.getByRole('searchbox').fill('Amal')
+    await expect(page.locator('.homework-report-row')).toHaveCount(1)
+    await page.getByRole('searchbox').clear()
+    await page.getByRole('link', { name: ar ? 'ملخص الدورة' : 'Course summary' }).click()
+    await expect(page.locator('.homework-course-student')).toHaveCount(2)
+    await page.getByRole('button', { name: filters }).click()
+    await page.getByLabel(ar ? 'الفترة' : 'Date range').selectOption('custom')
+    await expect(page.locator('input[type=date]')).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: sort }).click()
+    await page.getByLabel(ar ? 'إضافة عمود' : 'Add column').selectOption('name')
+    await expect(page.locator('.homework-course-student').first()).toContainText('Amal')
+  })
+
   test(`@landscape staff opens the activity bell and approves in ${language}`, async ({
     page,
   }, testInfo) => {
