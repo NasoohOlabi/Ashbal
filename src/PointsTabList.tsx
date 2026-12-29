@@ -7,7 +7,7 @@ export function PointsTabList({ ar, label }: { ar: boolean; label: string }) {
     <WorkspaceSectionTabList label={label}>
       {pointsTabs.map((tab) => {
         const name = ar ? tab.ar : tab.en
-        const short = ar ? tab.shortAr : tab.shortEn
+        const short = 'shortEn' in tab && (ar ? tab.shortAr : tab.shortEn)
         return (
           <Tabs.Tab key={tab.value} value={tab.value} aria-label={name}>
             {short ? (

@@ -1,18 +1,8 @@
 import { BookOpen, BookOpenCheck, ChevronRight, Star, type LucideIcon } from 'lucide-react'
-import { z } from 'zod'
-import { useHomework, type Mine } from './homework/api'
+import type { Mine } from './homework/api'
+import type { useStudentOverview } from './useStudentOverview'
 import { openChildView } from './queryState'
 import { useLanguage } from './useLanguage'
-
-const overviewSchema = z.object({
-  summary: z.object({
-    pages: z.number(),
-    assessments: z.number(),
-    manual: z.number(),
-    homework: z.number().optional(),
-    suggestedPage: z.number().int().min(1).max(604).nullable().optional(),
-  }),
-})
 
 function Emblem({ icon: Icon }: { icon: LucideIcon }) {
   return (
@@ -28,7 +18,7 @@ function Emblem({ icon: Icon }: { icon: LucideIcon }) {
 }
 
 export function StudentOverview({
-  userId,
+  overview,
   course,
   offline,
   disabled,
@@ -37,16 +27,13 @@ export function StudentOverview({
 }: {
   due?: Mine['assignments']
   openHomework: (course: string, assignment?: string) => void
-  userId: string
+  overview: ReturnType<typeof useStudentOverview>
   course: string
   offline: boolean
   disabled: boolean
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
-  const params = new URLSearchParams({ kind: 'pages', scope: 'self' })
-  if (course) params.set('course', course)
-  const overview = useHomework(`/api/points/records?${params}`, userId, overviewSchema, !offline)
   const summary = overview.data?.summary
   const homework = due && (
     <div className="student-homework">

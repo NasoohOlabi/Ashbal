@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Keep the My points summary above the tabs
+
+Students saw the same summary disappear and reload when changing lists. The browser test reproduced four loading messages in four switches. Attendance and My points now share the initial pages response. My points keeps the four lists in memory for the current student and course. No new browser storage is used.
+
+Checked J10 with synthetic accounts in English and Arabic on desktop, phone and Android landscape, including empty courses, switching during disconnection and saved attendance after reload. Physical devices and production student accounts were not exercised.
+
 ## 2026-12-29 Asia/Damascus - Explain missing student homework
 
 Students now see only active enrollments in the picker. Each assignment due today opens from a tappable row between memorization and points in the student overview. The same row opens My homework on days without assignments. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.

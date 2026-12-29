@@ -23,6 +23,7 @@ import { homeworkPath, mineSchema, useHomework } from './homework/api'
 import { StudentHomework } from './homework/StudentHomework'
 import type { Drafts } from './homework/drafts'
 import { StudentOverview } from './StudentOverview'
+import { useStudentOverview } from './useStudentOverview'
 const statusIcons = { present: CircleCheck, absent: CircleX, excused: CircleMinus }
 
 export function StudentAttendance({
@@ -59,6 +60,7 @@ export function StudentAttendance({
   const homework = query.view === 'homework'
   const courseId = points ? preference.pointsCourse : query.course || preference.entryCourse
   const course = courses.find((entry) => entry.id === courseId)
+  const overview = useStudentOverview(userId, courseId, (!!data || points) && !cached)
   const attendance = (data?.attendance ?? [])
     .filter((item) => !data?.courses || !courseId || item.courseId === courseId)
     .sort((a, b) => b.date.localeCompare(a.date))
@@ -136,23 +138,15 @@ export function StudentAttendance({
             refresh={homeworkData.retry}
           />
         ) : points ? (
-          <>
-            {hasHomework && (
-              <button
-                className="secondary min-h-11"
-                type="button"
-                onClick={() => openHomework(homeworkCourse)}
-              >
-                {ar ? 'واجباتي' : 'My homework'}
-              </button>
-            )}
-            <StudentPoints
-              userId={userId}
-              course={courseId}
-              offline={!!cached}
-              disabled={course?.pointsEnabled === false}
-            />
-          </>
+          hasHomework && (
+            <button
+              className="secondary min-h-11"
+              type="button"
+              onClick={() => openHomework(homeworkCourse)}
+            >
+              {ar ? 'واجباتي' : 'My homework'}
+            </button>
+          )
         ) : (
           <>
             <WorkspacePageHeader
@@ -212,7 +206,7 @@ export function StudentAttendance({
               <StudentOverview
                 due={homeworkCourses.data ? due : undefined}
                 openHomework={openHomework}
-                userId={userId}
+                overview={overview}
                 course={courseId}
                 offline={!!cached}
                 disabled={course?.pointsEnabled === false}
@@ -297,6 +291,15 @@ export function StudentAttendance({
             )}
           </>
         )}
+        <StudentPoints
+          key={JSON.stringify([courseId, course?.pointsEnabled === false])}
+          overview={overview}
+          visible={points}
+          userId={userId}
+          course={courseId}
+          offline={!!cached}
+          disabled={course?.pointsEnabled === false}
+        />
       </main>
     </div>
   )
