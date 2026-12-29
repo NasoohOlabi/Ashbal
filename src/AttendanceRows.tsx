@@ -113,10 +113,7 @@ const AttendanceRow = memo(function AttendanceRow({
             </div>
             {checkDates && !status && !peerLabel && (
               <small className="block text-muted-foreground">
-                {language === 'ar'
-                  ? 'اسأله: هل غبت أم فاتنا تسجيل حضورك؟'
-                  : 'Ask: Were you away, or did we miss your check-in?'}{' '}
-                <bdi dir="ltr">{checkDates}</bdi>
+                {language === 'ar' ? 'تحقّق من الحضور' : 'Check attendance'} · {checkDates}
               </small>
             )}
           </div>

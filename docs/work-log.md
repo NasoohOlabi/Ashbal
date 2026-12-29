@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Shorten attendance reminders
+
+Session reminders now use yesterday, the day before yesterday, recent weekday names and relative day counts in English and Arabic. Labels follow the current day in Damascus. `bun run verify` passed (436 tests, 20 skipped). Six synthetic browser checks passed on desktop, phone portrait and Android landscape, and four offline checks passed on desktop and phone portrait. The offline coverage audit passed.
+
 ## 2026-12-29 Asia/Damascus - Credit excused days in the Dawn PDF
 
 The J14 attendance PDF now breaks ties in days present by counting effective Excused days, highest first. Earlier average recorded arrival breaks the remaining ties. The public ranking still uses attendance and arrival.

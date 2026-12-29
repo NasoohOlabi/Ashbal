@@ -10,6 +10,8 @@ Sign in to open the dashboard. Use **Take attendance** and choose an open course
 
 ## Driving it with Playwright
 
+For J12, run `e2e/absence-hints.spec.ts` in English and Arabic on desktop, phone portrait and 800 × 360 Android landscape. Check that the unmarked row shows a short attendance hint with localized day labels, fits without horizontal scrolling and clears after marking.
+
 For J13, run `tests/attendance-rows.test.mjs` to check that marking and confirming a student leave unchanged rows alone. Reordered rows must use the current handlers. Peer cues, absence reminders, Excused, filter exits and disabled controls must still update. In `e2e/notebook.spec.ts`, check that Copy link hides while the correction dialog is open and returns after the correction. Use `e2e/unmarked-attendance.spec.ts` for the animated exit and keyboard focus transfer.
 
 On teacher Home, tap a follow-up name, dismiss the sheet and find another active student using search. Check that the selected scope is respected. Save a tagged note, retry a points award after an uncertain response and record a page range. Check student, teacher, course credit, date and retry identity. Open the full profile and return to the same search and scroll position. Confirm the administrator still opens the profile directly. Use `e2e/dashboard.spec.ts` and `e2e/mobile-landscape.spec.ts` in English and Arabic. In the offline run, queue the note, check that points and pages require a connection and reconnect before sending those entries.
