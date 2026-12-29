@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Open My points from the entire row
+
+Students can open their breakdown from the star, total or padding without a duplicate details button. Disabled courses keep a static summary. The agent instructions, coding standards and verification skill now cover single-destination rows and cards.
+
+After integrating the homework shortcut, the compact suggestion note uses a slightly tighter line height to keep the homework button fully visible at 800 × 360. All 15 focused student and homework browser cases passed across desktop, portrait and landscape. The synthetic checks cover zero points, keyboard navigation with a positive total and disabled courses. Physical devices and live accounts were not exercised.
+
 ## 2026-12-29 Asia/Damascus - Keep the My points summary above the tabs
 
 Students saw the same summary disappear and reload when changing lists. The browser test reproduced four loading messages in four switches. Attendance and My points now share the initial pages response. My points keeps the four lists in memory for the current student and course. No new browser storage is used.

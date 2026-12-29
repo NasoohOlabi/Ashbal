@@ -2134,8 +2134,11 @@ button.student-calendar-day {
     --overview-padding: 0.75rem;
     --emblem-size: 2.75rem;
   }
+  .student-suggestion small {
+    line-height: 1.125rem;
+  }
 }
-.student-overview-grid > div {
+.student-overview-grid > * {
   display: flex;
   align-items: center;
   gap: var(--overview-gap, 0.75rem);
@@ -2178,6 +2181,16 @@ button.student-calendar-day {
 .student-score {
   --ink: var(--dark-excused, #945605);
 }
+button.student-score {
+  text-align: start;
+}
+button.student-score:hover {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+button.student-score:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -4px;
+}
 .student-emblem {
   position: relative;
   display: grid;
@@ -2204,7 +2217,8 @@ button.student-calendar-day {
 .student-overview-grid p {
   font-weight: 600;
 }
-.student-overview-grid p > bdi {
+.student-overview-grid p > bdi,
+.student-score bdi {
   font-size: 1.75rem;
   font-weight: 700;
 }
