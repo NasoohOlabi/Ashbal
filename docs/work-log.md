@@ -1,5 +1,17 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Open My points from the entire row
+
+Students can open their breakdown from the star, total or padding without a duplicate details button. Disabled courses keep a static summary. The agent instructions, coding standards and verification skill now cover single-destination rows and cards.
+
+After integrating the homework shortcut, the compact suggestion note uses a slightly tighter line height to keep the homework button fully visible at 800 × 360. All 15 focused student and homework browser cases passed across desktop, portrait and landscape. The synthetic checks cover zero points, keyboard navigation with a positive total and disabled courses. Physical devices and live accounts were not exercised.
+
+## 2026-12-29 Asia/Damascus - Explain missing student homework
+
+Students now see only active enrollments in the picker. Each assignment due today opens from a tappable row between memorization and points in the student overview. The same row opens My homework on days without assignments. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.
+
+All 158 web crate tests passed with disposable PostgreSQL. The 18 homework browser cases passed in English and Arabic across desktop, portrait and landscape. Production checks used aggregate counts only. The individual account’s enrollment remains unconfirmed.
+
 ## 2026-12-29 Asia/Damascus - Make the homework rating easier to find
 
 The dark theme now leaves the track visible. A one-time gesture demonstrates sliding without choosing a score. Reduced motion keeps the grip still. All 18 homework browser cases passed after integrating the student navigation changes.
@@ -7,12 +19,6 @@ The dark theme now leaves the track visible. A one-time gesture demonstrates sli
 - UI placement — The grip, gesture and endpoint stars sit inside the existing rating between the question and scale labels. Students can tap or drag there without another navigation action.
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/rating-pairs from the rating-before and rating-after runs of e2e/homework.spec.ts. The student test covers the transparent track, unset state, drag, keyboard and reduced motion.
 - UI approved — Gemini 4 Neon independently inspected all six pairs and confirmed a visible dark track, correctly mirrored endpoints and no new clipping or navigation issues.
-
-## 2026-12-29 Asia/Damascus - Explain missing student homework
-
-Students now see only active enrollments in the picker. Each assignment due today opens from a tappable row between memorization and points in the student overview. The same row opens My homework on days without assignments. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.
-
-All 158 web crate tests passed with disposable PostgreSQL. The 18 homework browser cases passed in English and Arabic across desktop, portrait and landscape. Production checks used aggregate counts only. The individual account’s enrollment remains unconfirmed.
 
 ## 2026-12-29 Asia/Damascus - Student points and visual review
 
