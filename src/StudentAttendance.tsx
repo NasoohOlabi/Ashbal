@@ -186,6 +186,7 @@ export function StudentAttendance({
                       title={t('Refresh')}
                       onClick={() => {
                         cached?.reconnect()
+                        homeworkCourses.retry()
                         void refresh()
                       }}
                     >
@@ -197,6 +198,20 @@ export function StudentAttendance({
                 </TableToolbar>
               }
             />
+            {homeworkCourses.error != null && (
+              <p role="alert">
+                {ar
+                  ? 'تعذّر تحميل الواجبات. اضغط على زر التحديث للمحاولة مجددًا.'
+                  : 'Could not load homework. Select Refresh to try again.'}
+              </p>
+            )}
+            {course?.open && course.enrolled === false && (
+              <p className="panel" role="status">
+                {ar
+                  ? 'لست مسجّلًا حاليًا في هذه الدورة. لتلقّي واجبات جديدة، راجع معلّمك لتفعيل تسجيلك.'
+                  : 'You’re not currently enrolled in this course. Ask your teacher to activate your enrollment to receive new homework.'}
+              </p>
+            )}
             {data && (
               <dl className="student-identity grid grid-cols-2 gap-2 break-words">
                 <div>

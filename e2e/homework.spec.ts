@@ -91,6 +91,7 @@ for (const language of ['en', 'ar'] as const) {
       let note = ''
       let grade: number | null = null
       let latest: string | null = null
+      let homeworkUnavailable = true
       let submissions = 0
       let interruptedRequest: string | undefined
       const current = () => ({
@@ -134,7 +135,13 @@ for (const language of ['en', 'ar'] as const) {
             return route.fulfill({
               json: {
                 courses: [
-                  { id: defaultCourse, name: 'Other course', open: true, globalDefault: true },
+                  {
+                    id: defaultCourse,
+                    name: 'Other course',
+                    open: true,
+                    globalDefault: true,
+                    enrolled: false,
+                  },
                   { id: courseId, name: 'Synthetic course', open: true },
                 ],
                 student,
@@ -142,6 +149,7 @@ for (const language of ['en', 'ar'] as const) {
               },
             })
           case '/api/homework/mine':
+            if (homeworkUnavailable) return route.fulfill({ status: 503 })
             return route.fulfill({
               json: {
                 today: date,
@@ -214,6 +222,12 @@ for (const language of ['en', 'ar'] as const) {
       await page.goto('/?page=app&view=notebook')
       const switcher = page.locator('.workspace-course-switcher summary')
       await expect(switcher).toHaveText('Other course')
+      await expect(page.getByText(ar ? /لست مسجّلًا/ : /not currently enrolled/)).toBeVisible()
+      const failure = page.getByText(ar ? /تعذّر تحميل الواجبات/ : /Could not load homework/)
+      await expect(failure).toBeVisible()
+      homeworkUnavailable = false
+      await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
+      await expect(failure).toBeHidden()
       const dueToday = page.getByRole('button', {
         name: ar ? 'واجب اليوم · Synthetic course' : 'Today’s homework · Synthetic course',
       })
@@ -517,7 +531,11 @@ for (const language of ['en', 'ar'] as const) {
       .getByRole('button', { name: ar ? 'راجع النشر' : 'Review publication' })
       .click()
     await expect(
-      publishDialog.getByText(ar ? 'كل طلاب الدورة' : 'All students in the course'),
+      publishDialog.getByText(
+        ar
+          ? 'جميع الطلاب المسجّلين حاليًا في الدورة'
+          : 'All actively enrolled students in the course',
+      ),
     ).toBeVisible()
     await testInfo.attach(`publish-review-${language}`, {
       body: await page.screenshot({ scale: 'css' }),
@@ -531,7 +549,11 @@ for (const language of ['en', 'ar'] as const) {
     const publishedCard = page
       .getByRole('article')
       .filter({ hasText: draft.label[language] })
-      .filter({ hasText: ar ? 'كل طلاب الدورة' : 'All students in the course' })
+      .filter({
+        hasText: ar
+          ? 'جميع الطلاب المسجّلين حاليًا في الدورة'
+          : 'All actively enrolled students in the course',
+      })
     await expect(publishedCard.getByText(ar ? 'منشور' : 'Published', { exact: true })).toBeVisible()
     await expect(sectionHeadings.first()).toHaveText(
       ar ? 'الواجبات المنشورة' : 'Published assignments',

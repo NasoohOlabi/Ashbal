@@ -2,6 +2,8 @@
 
 ## J45 · Save or correct a day
 
+The course picker includes past enrollments and the default course. For an open course without active enrollment, **My attendance** explains how to get new homework. Previous reports remain available. If homework fails to load, use **Refresh** on My attendance to retry both attendance and homework.
+
 On **My attendance**, choose **Today’s homework** beside the name of the course. Each course with work due today has a shortcut, even when a different course is selected. Back restores the attendance course. **My homework** in navigation opens the selected course.
 
 Choose the day. Daily and Ramadan prayers each offer Mosque, Alone, Group and Late. Use Group for an on-time congregation outside the mosque. Use Late after the prayer time, regardless of place. Enter a number with either Arabic or Western digits. The optional note accepts 500 characters and is visible in the report to the student and authorized reviewing staff.
@@ -22,7 +24,7 @@ Online administrators with write access can open **Points → Homework → Creat
 
 After the assistant saves the form, close the conversation and find the **Draft** card under **Saved forms**. Preview the form, then choose **Publish assignment**. Select an open course, all its students or one group, and a daily or one-time schedule. Review the audience count and dates before choosing **Publish to students**. Students can open and complete the form in **My homework** on an eligible scheduled day. Use the assistant for selected individuals, specific weekdays, and effective-dated changes to an existing schedule.
 
-Published assignment cards show the course, audience, dates and status. Preview the published form from its card and pause an active schedule there. Changes to grading instructions save to the form draft. Schedule those changes with the assistant before they apply to an existing assignment. Reports keep the version used when they started.
+Course-wide publication reaches actively enrolled students. Check the enrollment count before publishing. Published assignment cards show the course, audience, dates and status. Preview the published form from its card and pause an active schedule there. Changes to grading instructions save to the form draft. Schedule those changes with the assistant before they apply to an existing assignment. Reports keep the version used when they started.
 
 ## Verification
 
