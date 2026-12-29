@@ -10,7 +10,7 @@ Sign in to open the dashboard. Use **Take attendance** and choose an open course
 
 ## Driving it with Playwright
 
-For J12, run `e2e/absence-hints.spec.ts` in English and Arabic on desktop, phone portrait and 800 × 360 Android landscape. Check that the unmarked row shows a short attendance hint with localized day labels, fits without horizontal scrolling and clears after marking.
+For J12, run `e2e/absence-hints.spec.ts` in English and Arabic on desktop, phone portrait and 800 × 360 Android landscape. Check that the unmarked row shows “the last two days” or “آخر يومين” for the two previous calendar days, fits without horizontal scrolling and clears after marking.
 
 For J13, run `tests/attendance-rows.test.mjs` to check that marking and confirming a student leave unchanged rows alone. Reordered rows must use the current handlers. Peer cues, absence reminders, Excused, filter exits and disabled controls must still update. In `e2e/notebook.spec.ts`, check that Copy link hides while the correction dialog is open and returns after the correction. Use `e2e/unmarked-attendance.spec.ts` for the animated exit and keyboard focus transfer.
 

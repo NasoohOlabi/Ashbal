@@ -35,9 +35,7 @@ for (const language of ['en', 'ar']) {
     const offline = await offlineCheckpoint(page)
     const row = page.locator('tbody tr').filter({ hasText: 'Sample Two' })
     const hint = row.getByText(
-      language === 'ar'
-        ? 'تحقّق من الحضور · أول أمس وأمس'
-        : 'Check attendance · the day before yesterday and yesterday',
+      language === 'ar' ? 'تحقّق من الحضور · آخر يومين' : 'Check attendance · the last two days',
       { exact: true },
     )
     await expect(hint).toBeVisible()
