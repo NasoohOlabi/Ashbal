@@ -580,14 +580,16 @@
     ]
   },
   {
-    "reason": "A prepared student can read their own cached attendance. The access replica removes the visible data following confirmed withdrawal.",
+    "reason": "A prepared student can read their own cached attendance. The memorization suggestion and points require a connection, so their empty states are checked online. The access replica removes the visible data following confirmed withdrawal.",
     "tests": [
       "table-pages.spec.ts :: student portal dates sort chronologically and combine course/status filters",
       "role-replica.spec.ts :: warm attendance is scoped to the last grant and disappears on confirmed withdrawal"
     ],
     "benchmark": ["student-portal"],
     "cases": [
-      "roles.spec.ts :: student sees only their attendance and loses it after access is denied"
+      "roles.spec.ts :: student sees only their attendance and loses it after access is denied",
+      "roles.spec.ts :: empty student overview in en",
+      "roles.spec.ts :: empty student overview in ar"
     ]
   },
   {
