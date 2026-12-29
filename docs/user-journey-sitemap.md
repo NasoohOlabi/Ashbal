@@ -53,7 +53,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J11** App → Dashboard → open a date and review [absence follow-up names](../e2e/student-names.spec.ts)
 - **J12** App → Attendance → date, search, group, filters, absence reminders and [revalidation after course or tab changes](../tests/focused-read-cache.test.ts)
 - **J13** Attendance or student quick actions → mark/clear, including [updates to individual rows](../tests/attendance-rows.test.mjs)
-- **J14** Attendance → Course summary, daily attendance counts, ranking and [offline chart downloads](../e2e/summary.spec.ts)
+- **J14** Attendance → Course summary, daily attendance counts, [Dawn PDF ranking and tiebreakers](courses.md), and [offline chart downloads](../e2e/summary.spec.ts)
 - **J15** Students → student/general or course profile → attendance history → edit a selected day
 - **J16** Student → Student notes → Add note
 - **J17** Assigned Students → My, All, inactive and [grouped roster search and keyboard navigation](../e2e/grouped-roster.spec.ts), [compact rows, status and student profile actions](journeys/notebook-and-courses.md)

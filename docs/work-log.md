@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Credit excused days in the Dawn PDF
+
+The J14 attendance PDF now breaks ties in days present by counting effective Excused days, highest first. Earlier average recorded arrival breaks the remaining ties. The public ranking still uses attendance and arrival.
+
+The regression test reproduced the old order before the fix. All 142 Rust web tests passed against disposable PostgreSQL, along with the shared crate test. Six synthetic browser checks passed in English and Arabic, covering desktop and phone PDF downloads and Android landscape notebook controls. The browser checks used mocked report rows. The database test verified the ranks.
+
 ## 2026-12-29 Asia/Damascus - Illustrate My attendance
 
 Added book and star illustrations to distinguish memorization and points, with icons for identity, attendance totals and the empty course. The student data and navigation are unchanged. Added bilingual synthetic coverage for the empty course with points off. All nine focused Playwright cases passed on desktop, phone and Android landscape after correcting the Arabic fixture encoding. Browser checks used emulated devices. After CI flagged the missing offline mappings, linked both empty states to the student portal coverage. The audit passed for 432 cases and all four mapped offline checks passed.
