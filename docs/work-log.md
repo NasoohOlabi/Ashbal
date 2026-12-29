@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Group the last two days in attendance hints
+
+The attendance list now says “آخر يومين” or “the last two days” when both previous calendar days need checking. Other pairs retain individual labels. Five focused unit checks and six synthetic English and Arabic browser cases passed across desktop, phone portrait and Android landscape.
+
 ## 2026-12-29 Asia/Damascus - Shorten attendance reminders
 
 Session reminders now use yesterday, the day before yesterday, recent weekday names and relative day counts in English and Arabic. Labels follow the current day in Damascus. `bun run verify` passed (436 tests, 20 skipped). Six synthetic browser checks passed on desktop, phone portrait and Android landscape, and four offline checks passed on desktop and phone portrait. The offline coverage audit passed.
