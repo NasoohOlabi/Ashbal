@@ -8,6 +8,14 @@ J45 builds on #349. Switching from an assignment to a third course left the old 
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/return/` (main and final pairs). The regression in `e2e/homework.spec.ts` checks the URL, active tab and disabled activities.
 - UI approved — Independent reviewer visual_review confirmed the final six pairs show Attendance active, Homework and Points muted and the new course retained. Recapturing after navigation settled resolved the ambiguous Arabic highlight. The existing narrow English label wraps as before.
 
+## 2026-12-30 Asia/Damascus - Keep memorization saves in place
+
+J29 uses the shared six-second toast for successful saves. Quick recording no longer scrolls to the top. Confirmed records offer Undo until dismissal, navigation away or another write. Errors and pending retries stay inline. All six synthetic recording journeys passed, including Undo, automatic dismissal and stable summary position. No live student data or physical devices were used.
+
+- UI placement — The toast floats above phone navigation and keeps Record, search, totals and tabs in place.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/{before,after} from memo-before and memo-after. e2e/memorizationJourney.ts checks the summary position and toast lifecycle.
+- UI approved — Independent visual_review agent inspected all six pairs and confirmed mirrored placement, visible Undo and Close, clear navigation and removal of the 54px banner gap. The toast briefly covers lower content.
+
 ## 2026-12-30 Asia/Damascus - Keep student activities scoped to the selected course
 
 - UI placement — My attendance keeps the three existing overview positions. Unavailable activities show static explanations. My homework and My points stay in navigation with native disabled states.
