@@ -8,7 +8,7 @@ Choose the day. Daily and Ramadan prayers each offer Mosque, Alone, Group and La
 
 Use the kindness slider to choose 1–10. The expressive star responds when you choose a value. Reduced motion displays the still character at the selected mark. Each response has a guidance control that opens the instructions for that question. Save day shows the static percentage and course points. Open an earlier day to edit its answers or note. Leaving the view keeps edits in memory for the active account. An interrupted save offers Retry with the same request ID. Reloading after acknowledgement reads the saved report.
 
-Last 7 days shows a weighted grade, coverage and homework points. Group standings shares official totals within the current course group. Choose the metric and date range. Up to three leading students appear in a vertical chart. The remaining members appear in the rankings table. My points includes the student's personal homework credit. Points-disabled courses retain the homework grade.
+Last 7 days shows a weighted grade, coverage and homework points. Group standings shares official totals within the current course group. Choose the metric and date range. Up to three leading students appear in a vertical chart. The remaining members appear in the rankings table. My points includes the student's personal homework credit. In `e2e/roles.spec.ts`, check that My homework appears once in student navigation, the Homework points tab remains available and four categories fill two equal columns under the total in English and Arabic. Offline summaries retain three categories in one row. Points-disabled courses retain the homework grade.
 
 ## J46 · Review reports
 

@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Student points and visual review
+
+Removed the duplicate homework shortcut reported above My points. Keep three tiles in one row when homework credit is unavailable. The student access test previously hid homework navigation with a 404 and cropped screenshots to the total. It now enables homework and checks navigation uniqueness and tile positions across all three browser projects. All three passed with synthetic data. Core checks now require a visual review record for UI files. Reviewers remain responsible for inspecting images.
+
+- UI placement — My homework already opens from student navigation. The points tabs filter records. The course-specific due action on Attendance stays in context.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/points-before and points-final from e2e/roles.spec.ts, including separate landscape grid attachments in the final HTML report.
+- UI approved — Independent Codex visual_review agent inspected six pairs and confirmed title hierarchy, single navigation destination and mirrored layout. The author also checked both landscape grid rows below the fold.
+
 ## 2026-12-29 Asia/Damascus - Adopt Sanad Core 0.1.0
 
 The browser uses the [compiled release](architecture.md#sanad-core-integration) for account-scoped reads, edit identities, revisions, replay, projections, offline storage, messaging, realtime updates, peer sessions and browser recovery. Ashbal keeps its permission checks, notebook deltas, Arabic and English interfaces and private inbox notification rules. The new [version 3 migration](sync-design.md#upgrade-and-rollback) isolates a writer's attendance and student edits on a shared login. Ambiguous rows stay on the device for authorized reconciliation.
