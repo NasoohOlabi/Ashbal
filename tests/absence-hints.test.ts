@@ -1,5 +1,5 @@
 ﻿import { expect, test } from 'vitest-runner'
-import { absenceHintDayFormatter, absenceHints } from '../src/absenceHints'
+import { absenceHintFormatter, absenceHints } from '../src/absenceHints'
 import type { Status } from '../shared/ledger'
 
 function hint(...statuses: Status[]) {
@@ -24,16 +24,17 @@ test('flags a single absence only after four consecutive check-ins', () => {
 
 test('switches from relative days to weekdays and back across a month boundary', () => {
   const dates = ['2026-03-01', '2026-02-28', '2026-02-27', '2026-02-22']
-  expect(dates.map(absenceHintDayFormatter('2026-03-02', 'en'))).toEqual([
+  const english = absenceHintFormatter('2026-03-02', 'en')
+  const arabic = absenceHintFormatter('2026-03-02', 'ar')
+  expect(dates.map((date) => english([date]))).toEqual([
     'yesterday',
     'the day before yesterday',
     'Friday',
     '8 days ago',
   ])
-  expect(dates.map(absenceHintDayFormatter('2026-03-02', 'ar'))).toEqual([
-    'أمس',
-    'أول أمس',
-    'الجمعة',
-    'قبل 8 أيام',
-  ])
+  expect(dates.map((date) => arabic([date]))).toEqual(['أمس', 'أول أمس', 'الجمعة', 'قبل 8 أيام'])
+  expect(english(['2026-02-28', '2026-03-01'])).toBe('the last two days')
+  expect(arabic(['2026-02-28', '2026-03-01'])).toBe('آخر يومين')
+  expect(english(['2026-02-27', '2026-03-01'])).toBe('Friday and yesterday')
+  expect(arabic(['2026-02-27', '2026-03-01'])).toBe('الجمعة وأمس')
 })

@@ -16,7 +16,7 @@ import type { Enrollment, NeonRosterStudent } from '../shared/neon'
 import { countAttendance, studentGroup } from './workspaceStudentSearch'
 import { Empty } from './WorkspaceEmpty'
 import type { AttendanceMarks, EnrollmentStatus } from './useWorkspaceAttendance'
-import { absenceHintDayFormatter, absenceHints } from './absenceHints'
+import { absenceHintFormatter, absenceHints } from './absenceHints'
 export function AttendanceView({
   searchScope,
   searchReady,
@@ -98,11 +98,8 @@ export function AttendanceView({
   const today = attendanceToday()
   const hints = useMemo(() => {
     const hints = absenceHints(projected.effectiveAttendance, date)
-    const formatDay = absenceHintDayFormatter(today, language)
-    const list = new Intl.ListFormat(language, { type: 'conjunction' })
-    return new Map(
-      Array.from(hints, ([studentId, dates]) => [studentId, list.format(dates.map(formatDay))]),
-    )
+    const formatHint = absenceHintFormatter(today, language)
+    return new Map(Array.from(hints, ([studentId, dates]) => [studentId, formatHint(dates)]))
   }, [projected.effectiveAttendance, date, today, language])
   const current = useMemo(
     () =>
