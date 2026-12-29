@@ -305,7 +305,9 @@ export function WorkspaceNavigation({
                     onClick={() => {
                       setQuery({
                         course: course.id,
-                        ...(homework ? { homeworkAssignment: '', homeworkDate: '' } : {}),
+                        ...(homework && course.id !== currentCourse
+                          ? { homeworkAssignment: '', homeworkDate: '' }
+                          : {}),
                         ...(query.view === 'student' ? {} : { student: '' }),
                       })
                       closeSwitcher()
