@@ -5,7 +5,7 @@
 J46 moves staff review out of assignment management. The bell opens both queues across courses. Each queue pages separately under the existing reviewer permissions. Approval and undo refresh the bell and both lists. The student points view is unchanged. All 159 Rust web tests passed against disposable PostgreSQL, including reviewed membership before and after approval. All 18 synthetic homework cases passed. Physical phones and live accounts were not exercised.
 
 - UI placement — Points → Homework shows Awaiting review above Reviewed. The row opens details and its checkmark confirms directly. Create homework still opens assignment management.
-- UI evidence — EN/AR desktop, 320px portrait and 800×360 before/after screenshots in .artifacts/verification/beforehw and hwsecond, plus e2e/homework.spec.ts attachments for empty, management, pending and completed states.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots (320px portrait) in .artifacts/verification/beforehw and hwsecond, plus e2e/homework.spec.ts attachments for empty, management, pending and completed states.
 - UI approved — Independent visual_review agent inspected 36 full screens and confirmed readable counts, approval, Undo and points, three management links on one row and no obstructed controls.
 
 ## 2026-12-30 Asia/Damascus - Keep memorization saves in place
