@@ -94,7 +94,7 @@ Run `e2e/peer-stations.spec.ts` on desktop, phone and 800 × 360 Android landsca
 
 Start a student on a different default course from the one with homework due. Check that a saved inactive course is absent from the picker. Retry a failed homework lookup with Refresh. Verify that the homework row sits between memorization and points in the overview, including Arabic dark mode. Check that **Start today’s homework** names the assigned course, opens the specific assignment and restores the previous course on Back.
 
-From an empty **Points → Homework** tab, check that a writable online administrator can select **Create homework**. Both **Create with assistant** and **Use template** should open unsent drafts with the selected course name. Check Back returns to the same tab and teachers have no creation button.
+In **Points → Homework**, verify that the bell opens all courses, approval moves a report to Reviewed, Undo restores it, and reviewed details open and return. Check management has no Review tab. From an empty **Points → Homework** tab, check that a writable online administrator can select **Create homework**. Both **Create with assistant** and **Use template** should open unsent drafts with the selected course name. Check Back returns to the same tab and teachers have no creation button.
 
 Find an assistant-saved form in **Saved forms** with its **Draft** status. Open **Publish assignment**, verify the course and audience in the review, and confirm once. Check that the published card shows the course, audience, date and status. The PostgreSQL publication test checks that an eligible student first receives the assignment after confirmation and that retrying confirmation returns the same assignment.
 

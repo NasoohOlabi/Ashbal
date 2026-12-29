@@ -434,7 +434,7 @@ pub(super) async fn reviews(
     } else {
         "all"
     });
-    if !matches!(filter, "all" | "unread" | "outstanding") {
+    if !matches!(filter, "all" | "unread" | "outstanding" | "reviewed") {
         return Err(Error::Invalid);
     }
     let changed = match f.changed.as_deref() {
@@ -481,7 +481,8 @@ pub(super) async fn reviews(
       AND ($10::text IS NULL OR o.report_on <= $10::text::date)
       AND ($11::bigint IS NULL OR o.report_sequence<$11)
       AND ($12='all' OR $12='unread' AND o.report_sequence>COALESCE(r.seen_sequence,0) AND o.answers<>'{{}}'
-         OR $12='outstanding' AND cardinality(o.pending)>0)
+         OR $12='outstanding' AND cardinality(o.pending)>0
+         OR $12='reviewed' AND cardinality(o.pending)=0)
       AND ($13::boolean IS NULL OR o.corrected=$13)
       ORDER BY o.report_sequence DESC LIMIT 51"), &[&admin,&grant.id(),&actor,&course,&group,&student,
       &assignment,&occurrence,&from,&through,&before,&filter,&changed]).await?;
