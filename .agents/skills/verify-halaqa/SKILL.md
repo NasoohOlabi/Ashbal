@@ -18,7 +18,13 @@ Read root `AGENTS.md` and the affected entries in [features/README.md](features/
 
    The launcher uses `bun run verify:ui`, selects a free loopback port by default and clears database and Rust binary overrides for its child processes. Playwright builds verification mode, waits for its preview URL and refuses to reuse an existing server. Use `-Port` to select a specific free port.
 
+## Compare UI changes
+
+Before implementation, capture the complete viewport with synthetic data that exposes the changed controls. Repeat the same state after implementation in English and Arabic on desktop, phone portrait and 800 × 360 landscape. Include surrounding navigation. Scroll and capture additional views for content below the fold. Open the images and compare hierarchy, grouping, redundant routes, alignment, spacing, clipping and RTL order. Have a separate reviewer inspect the pairs independently. Resolve defects, recapture and repeat review before recording [evidence](../../../CONTRIBUTING.md#visual-review). A passing suite or a component crop alone is insufficient.
+
 ## Drive and preserve evidence
+
+For a row or card with one destination, verify that its icon, text and padding open the same view. Check one keyboard focus stop, visible focus and native activation. Reject any extra “Open” or “Details” control or repeated action label. Confirm unavailable summaries have no navigation target.
 
 1. Use the controls and assert the resulting state and side effects in the feature map. The historical `neon` and `roles` browser specs intercept synthetic same-origin Auth and API routes. Simulated install prompts, cameras and emulated phones cover browser behavior.
    Run `bun run verify:ui --project=mobile-landscape` alongside the affected specs for UI design and optimization. Extend the `@landscape` cases in `e2e/mobile-landscape.spec.ts` when adding a screen or changing its controls. Check the English and Arabic screenshots attached to the HTML report for clipped controls, excess vertical space and horizontal overflow. Benchmark smoke and full profiles exercise landscape through the Docker browser audit.

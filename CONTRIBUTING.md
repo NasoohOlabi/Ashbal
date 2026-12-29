@@ -33,6 +33,16 @@ CI runs the Rust audit, formatting and Clippy job alongside the native database 
 
 The release audit is `bun run security:audit`. See [Security](SECURITY.md) for the pinned picomatch backport and its checked, advisory-specific exception.
 
+## Visual review
+
+For UI changes, follow the [screen review procedure](.agents/skills/verify-halaqa/SKILL.md#compare-ui-changes). In the dated work-log entry, add these three lines together after the final UI edit. Replace the descriptions with actual findings. Keep synthetic screenshots in verification artifacts and identify the run or report attachments.
+
+- UI placement — identify the existing controls and why each new action belongs there.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots, evidence location and regression test.
+- UI approved — name the independent reviewer and summarize their visual findings.
+
+Core checks require fresh lines in that order for changes to JSX, TSX, styles, HTML and public visuals. Run `bash scripts/check-ui-review.sh origin/main HEAD` after committing. Reviewers must check the images and reject unresolved defects. CI verifies the record exists, while reviewers judge the design. Apply the same review to visible changes through other file types.
+
 ## Atomic Git work
 
 1. Inspect `git status --short` and the existing diff. Preserve unrelated work. Prefer harness-managed worktrees for parallel threads. Ask before running `git worktree add` inside an active user checkout.

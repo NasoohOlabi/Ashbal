@@ -131,6 +131,7 @@ for (const language of ['en', 'ar']) {
           },
         }),
       )
+      let pointsEnabled = false
       await page.route('**/api/student/attendance', (route) =>
         route.fulfill({
           json: {
@@ -140,7 +141,7 @@ for (const language of ['en', 'ar']) {
                 name: 'Synthetic course',
                 open: true,
                 globalDefault: true,
-                pointsEnabled: false,
+                pointsEnabled,
               },
             ],
             student: {
@@ -177,6 +178,18 @@ for (const language of ['en', 'ar']) {
         body: await page.screenshot(),
         contentType: 'image/png',
       })
+
+      pointsEnabled = true
+      await page.reload()
+      const label = language === 'ar' ? 'نقاطي' : 'My points'
+      const row = overview.getByRole('button', { name: label })
+      await expect(row).toHaveText(label + new Intl.NumberFormat(language).format(0))
+      await testInfo.attach(`student-points-row-${language}`, {
+        body: await overview.screenshot(),
+        contentType: 'image/png',
+      })
+      await row.click({ position: { x: 8, y: 8 } })
+      await expect(page.getByRole('heading', { name: label })).toBeVisible()
     },
   )
 }
@@ -219,9 +232,23 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
       })
     if (path === '/api/homework/mine')
       return route.fulfill({
-        status: 404,
         headers,
-        json: { error: 'Unavailable in this fixture' },
+        json: {
+          today: '2026-11-14',
+          from: '2026-11-14',
+          through: '2026-11-14',
+          student: studentId,
+          assignments: [
+            {
+              id: '40000000-0000-4000-8000-000000000002',
+              courseId,
+              courseName: 'Synthetic course',
+              pointsEnabled: true,
+              label: { en: 'Practice', ar: 'تدريب' },
+              due: false,
+            },
+          ],
+        },
       })
     if (path === '/api/me')
       return route.fulfill({
@@ -294,7 +321,10 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await expect(page.getByRole('heading', { name: 'My attendance' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Memorization and points' })).toContainText('43')
   await expect(page.getByRole('region', { name: 'Memorization and points' })).toContainText('322')
-  await page.getByRole('button', { name: 'Points details' }).click()
+  await page
+    .locator('.student-overview')
+    .getByRole('button', { name: /My points.*322/ })
+    .press('Enter')
   await expect(page.getByRole('heading', { name: 'My points' })).toBeVisible()
   await page
     .locator('nav[data-student=true]')
@@ -367,10 +397,35 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
         await expect(tile).toHaveCSS('background-color', darkBackground)
         await expect(tile).toHaveCSS('color', darkText)
       }
+      const homework = { name: ar ? 'واجباتي' : 'My homework', exact: true }
+      await expect(studentNav.getByRole('button', homework)).toBeVisible()
+      await expect(page.getByRole('button', homework)).toHaveCount(1)
+      const [first, second, third, fourth] = await tiles.evaluateAll((items) =>
+        items.map((item) => {
+          const { x, y } = item.getBoundingClientRect()
+          return { x, y }
+        }),
+      )
+      expect(first.y).toBe(second.y)
+      expect(third.y).toBe(fourth.y)
+      expect(third.y).toBeGreaterThan(first.y)
+      expect(first.x).not.toBe(second.x)
+      expect([third.x, fourth.x]).toEqual([first.x, second.x])
       await testInfo.attach(`my-points-${ar ? 'ar' : 'en'}-${width}`, {
-        body: await page.locator('.student-total').screenshot(),
+        body: await page.screenshot({
+          path: testInfo.outputPath(`points-${ar ? 'ar' : 'en'}-${width}.png`),
+        }),
         contentType: 'image/png',
       })
+      if (height === 360) {
+        await testInfo.attach(`points-grid-${ar ? 'ar' : 'en'}`, {
+          body: await page.locator('.student-total').screenshot(),
+          contentType: 'image/png',
+        })
+        await page
+          .getByRole('heading', { name: ar ? 'نقاطي' : 'My points' })
+          .scrollIntoViewIfNeeded()
+      }
     }
     await clickAccountAction(page, ar ? 'فاتح' : 'Light')
     await expect(root).toHaveAttribute('data-theme', 'light')

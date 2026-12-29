@@ -14,7 +14,7 @@ The 44 journeys below group related actions by entry point and observable outcom
 
 Detailed PWA-update notes, per-journey verification criteria, and coverage limits live by domain:
 
-- [Homework enrollment, refresh and student overview shortcuts, staff review, and administrator drafting and publication from Points or Manage assignments (J45–J47)](journeys/homework.md)
+- [Student points layout, homework enrollment, refresh and student overview shortcuts, staff review, and administrator drafting and publication from Points or Manage assignments (J45–J47)](journeys/homework.md)
 - [Public, access, and student attendance overview including empty courses (J01–J10)](journeys/public-and-access.md)
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
@@ -48,7 +48,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J07** Recipient invite link → first sign-in and profile completion
 - **J08** Profile menu → Profile settings
 - **J09** Profile menu/public controls → language, theme, [first install, cache recovery and updates](journeys/public-and-access.md#first-install-and-updates)
-- **J10** Student app → [Attendance, forward and backward memorization suggestions and points, points breakdown in light and dark mode, plus filtering saved history after a restart](journeys/public-and-access.md)
+- **J10** Student app → [Attendance, forward and backward memorization suggestions, full My points row opening the breakdown in light and dark mode, plus filtering saved history after a restart](journeys/public-and-access.md)
 
 ## Teacher and staff notebook
 

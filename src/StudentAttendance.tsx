@@ -136,23 +136,12 @@ export function StudentAttendance({
             refresh={homeworkData.retry}
           />
         ) : points ? (
-          <>
-            {hasHomework && (
-              <button
-                className="secondary min-h-11"
-                type="button"
-                onClick={() => openHomework(homeworkCourse)}
-              >
-                {ar ? 'واجباتي' : 'My homework'}
-              </button>
-            )}
-            <StudentPoints
-              userId={userId}
-              course={courseId}
-              offline={!!cached}
-              disabled={course?.pointsEnabled === false}
-            />
-          </>
+          <StudentPoints
+            userId={userId}
+            course={courseId}
+            offline={!!cached}
+            disabled={course?.pointsEnabled === false}
+          />
         ) : (
           <>
             <WorkspacePageHeader

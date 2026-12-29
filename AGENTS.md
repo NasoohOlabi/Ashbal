@@ -17,10 +17,16 @@ Attendance, memorization, points, messaging, and bilingual AI assistant app (`Na
 
 ## Hard invariants
 
+- **Single-destination rows and cards:** Make the whole surface one keyboard-accessible link or button, including the icon, value and padding. Use its visible heading as the label. Never add a separate “View”, “Open” or “Details” control for the same destination. Keep unavailable summaries static and independent actions separate.
+
 - **Schema:** Keep schema changes additive and backward-compatible with rollback across `neon/*.sql` and `railway/*.sql`; add a table only for a concrete requirement.
 - **Access:** Role approval is server-owned (signup grants no access). Students receive only their own projected attendance—never notes, flags, or raw events.
 - **Events and attendance:** Append events only, permit only `GET`/`POST` on teacher transport, reference existing event IDs in corrections, and project strictly in DB sequence order (never device clocks). Attendance choices and totals are `Present`, `Absent`, and `Excused`; project legacy early/late marks as `Present` while preserving raw payloads and retry identity.
 - **Secrets and real data:** Keep real roster data, credentials, tokens, and database URLs out of Git, query params, assets, fixtures, screenshots, and logs. Disable traces during live Auth checks.
+
+## UI changes
+
+Before editing, inspect the rendered screen with the affected role, data and feature flags. Map existing navigation and actions. Follow [UI flow and navigation](CODING_STANDARDS.md#ui-flow-and-navigation). Use [verify-halaqa](.agents/skills/verify-halaqa/SKILL.md) to compare whole screens and have an independent reviewer (a separate agent or person) inspect the actual images. Block merge on missing evidence or visual defects. Fix and repeat review after visual changes. Record the [review evidence](CONTRIBUTING.md#visual-review) in the work log.
 
 ## Verification and tooling
 

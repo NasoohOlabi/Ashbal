@@ -11,6 +11,10 @@ Review-time standards for judgement calls that static linters cannot enforce aut
 
 ## UI flow and navigation
 
+- **One destination per task.** Check the page, tabs, menus and persistent navigation together before adding a control. Reuse an existing entry point. A shortcut must save a distinct step in context, such as opening today’s assignment for a named course. Document that step. A second generic My homework button above My points fails review.
+- **Placement.** Group actions with the record, selection or section they affect. Use the existing page header for page actions. Reject isolated controls before the title, redundant routes, unbalanced rows and unexplained gaps. Check conditional item counts, long labels, and reading order in both directions.
+- **Review the rendered journey.** Compare full screens at each supported size, including navigation, with the feature enabled and relevant empty or disabled states. Add browser assertions for measurable risks such as duplicate destinations, alignment or overlap. Follow the [visual review gate](CONTRIBUTING.md#visual-review).
+
 - **Page-oriented navigation:** Keep flows mobile-first and page-oriented. Lists open on saved records; add/edit, course editing, membership, and grading live on dedicated screens rather than inline forms crammed into list headers.
 - **Course membership:** Use a searchable list with toggle switches; course-context Add student creates the student and enrollment atomically; toggling off preserves attendance history and grades.
 - **Copy economy:** Omit generic intro copy and repeated role labels; let headings, counts, and direct controls carry the screen.
@@ -27,4 +31,5 @@ Review-time standards for judgement calls that static linters cannot enforce aut
 
 - **Reuse existing primitives:** Build on `@base-ui/react`, `src/WorkspaceSections.tsx`, `WorkspacePageHeader`, shared table toolbar/header components, and existing panel/action patterns instead of introducing bespoke one-off chrome.
 - **Numeric inputs:** Prefer text inputs with numeric `inputMode` plus explicit validation over `<input type="number">`.
+- **Single-destination rows and cards:** Use one native link or button across the full surface with visible keyboard focus. The existing heading names the destination. Reject redundant detail buttons, icons or tooltips. Keep independent actions outside the target and unavailable summaries static.
 - **Buttons vs. links:** Default to icon-only buttons (including Back and Export) with a localized accessible name, localized tooltip, ≥44 × 44 px touch target, and RTL-mirrored directional icons. Keep visible text labels on record and destination links.
