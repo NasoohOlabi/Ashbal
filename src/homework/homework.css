@@ -267,16 +267,16 @@
 }
 .homework-rating-run {
   position: relative;
-  height: 6rem;
-  padding-inline: 1.65rem;
+  height: 6.5rem;
   touch-action: pan-y;
 }
 .homework-rating-rail {
   position: absolute;
-  inset: auto 1.65rem 1.05rem;
+  inset: auto 1.875rem calc(22px - 0.275rem);
   height: 0.55rem;
   border-radius: 1rem;
-  background: var(--homework-tint);
+  background: color-mix(in srgb, var(--homework-green) 24%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--homework-green) 34%, transparent);
   pointer-events: none;
 }
 .homework-rating-fill {
@@ -298,7 +298,7 @@
   width: 0.3rem;
   height: 0.3rem;
   border-radius: 50%;
-  background: color-mix(in srgb, currentColor 35%, transparent);
+  background: var(--homework-green);
 }
 .homework-rating-position {
   position: absolute;
@@ -307,8 +307,8 @@
 }
 .homework-star-character {
   position: absolute;
-  bottom: 0.25rem;
-  width: 4.65rem;
+  bottom: 1.25rem;
+  width: 3.75rem;
   transform: translateX(-50%);
 }
 [dir='rtl'] .homework-star-character {
@@ -338,10 +338,10 @@
 }
 .homework-rating-run input[type='range'] {
   position: absolute;
-  inset: auto 1.1rem 0;
-  width: calc(100% - 2.2rem);
-  height: 2.65rem;
-  cursor: pointer;
+  inset: auto 1rem 0;
+  width: calc(100% - 2rem);
+  height: 44px;
+  cursor: grab;
   appearance: none;
   background: transparent;
   border: 0;
@@ -349,28 +349,84 @@
   padding: 0;
   touch-action: pan-y;
 }
-.homework-rating-run input[type='range']::-webkit-slider-thumb {
+.homework-rating-run input:active {
+  cursor: grabbing;
+}
+.homework .homework-rating-run input:focus-visible {
+  outline-offset: -2px;
+}
+.homework-rating-run input::-webkit-slider-thumb {
   appearance: none;
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.75rem;
+  height: 1.75rem;
   border-radius: 50%;
-  border: 2px solid #fff;
+  border: 3px solid white;
   background: var(--homework-green);
+  box-shadow: 0 1px 5px #0004;
 }
-.homework-rating-run input[type='range']::-moz-range-thumb {
-  width: 1rem;
-  height: 1rem;
+.homework-rating-run input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 1.75rem;
+  height: 1.75rem;
   border-radius: 50%;
-  border: 2px solid #fff;
+  border: 3px solid white;
   background: var(--homework-green);
+  box-shadow: 0 1px 5px #0004;
 }
-.homework-rating-run[data-unset='true'] input[type='range']::-webkit-slider-thumb {
+.homework-rating-run[data-unset='true'] input::-webkit-slider-thumb {
   opacity: 0;
 }
-.homework-rating-run[data-unset='true'] input[type='range']::-moz-range-thumb {
+.homework-rating-run[data-unset='true'] input::-moz-range-thumb {
+  opacity: 0;
+}
+.homework-rating-hint {
+  position: absolute;
+  inset: -4.25rem 0 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  color: var(--homework-green);
+}
+.homework-rating-hint > svg {
+  width: 2.3rem;
+  margin-inline: -1.15rem;
+  overflow: visible;
+}
+.homework-rating-hint span {
+  margin-inline: auto;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+}
+.homework-rating-grip {
+  position: absolute;
+  bottom: 0.275rem;
+  left: 50%;
+  transform: translate(-50%, 50%);
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid;
+  border-radius: 50%;
+  background: var(--dark-page, var(--site-page));
+  box-shadow: 0 1px 4px #0003;
+}
+.homework-rating-hand {
+  position: absolute;
+  bottom: 60%;
+  rotate: 180deg;
+  stroke: #134939;
+  fill: white;
   opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .homework-rating-hint[data-play] .homework-rating-grip {
+    animation: homework-slide 3s 350ms ease-in-out;
+  }
+  .homework-rating-hint[data-play] .homework-rating-hand {
+    animation: homework-point 3s 350ms ease-in-out;
+  }
   .homework-prayer-thumb {
     transition:
       transform 200ms ease,
@@ -393,6 +449,30 @@
   }
   .homework-star-character[data-play='true'][data-high='true'] .homework-sparkle {
     animation: homework-star 420ms calc(140ms + var(--star-delay)) ease-out;
+  }
+}
+@keyframes homework-slide {
+  12%,
+  90% {
+    left: 50%;
+  }
+  34% {
+    left: 83.333%;
+  }
+  68% {
+    left: 16.667%;
+  }
+}
+@keyframes homework-point {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  12%,
+  90% {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 @keyframes homework-hop {
@@ -883,8 +963,5 @@
   }
   .homework-bulk {
     position: static;
-  }
-  .homework-star-character {
-    width: 4.4rem;
   }
 }

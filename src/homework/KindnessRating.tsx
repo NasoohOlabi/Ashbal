@@ -1,4 +1,5 @@
-import { useId, useState, type CSSProperties } from 'react'
+import { MoveHorizontal, Pointer } from 'lucide-react'
+import { useEffect, useRef, useId, useState, type CSSProperties } from 'react'
 import { useLanguage } from '../useLanguage'
 import type { HomeworkTask } from './api'
 import { TaskGuidance } from './TaskGuidance'
@@ -21,6 +22,7 @@ export function KindnessRating({
   const id = useId()
   const [played, setPlayed] = useState(0)
   const [dragging, setDragging] = useState(false)
+  const preview = value === undefined && !dragging
   const number = new Intl.NumberFormat(language)
   const shown = value === undefined ? '—' : number.format(value)
   const friendly = task.feedback != null
@@ -50,7 +52,7 @@ export function KindnessRating({
       <p id={id}>{inputLabel}</p>
       <div
         className="homework-rating-run"
-        data-unset={value === undefined}
+        data-unset={preview}
         data-dragging={dragging}
         style={{ '--rating-percent': `${percent}%` } as CSSProperties}
       >
@@ -64,16 +66,17 @@ export function KindnessRating({
               ),
             )}
           </div>
-          {friendly && value !== undefined && (
+          {preview && !disabled && <RatingHint friendly={friendly} ar={ar} />}
+          {friendly && !preview && (
             <div className="homework-rating-position">
               <div
                 className="homework-star-character"
                 key={played}
                 data-play={played > 0 && !dragging}
                 data-high={high}
-                data-low={value <= 2}
+                data-low={(value ?? task.min) <= 2}
               >
-                <KindnessStar value={value} />
+                <KindnessStar value={value ?? task.min} />
                 {high &&
                   Array.from({ length: 6 }, (_, index) => (
                     <span
@@ -153,6 +156,34 @@ export function KindnessRating({
     </div>
   )
 }
+function RatingHint({ friendly, ar }: { friendly: boolean; ar: boolean }) {
+  const hint = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = hint.current
+    if (!element || !window.IntersectionObserver) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        element.dataset.play = 'true'
+        observer.disconnect()
+      }
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div className="homework-rating-hint" ref={hint}>
+      {friendly && <KindnessStar value={1} />}
+      <span>{ar ? 'اسحب أو اضغط للتقييم' : 'Slide or tap to rate'}</span>
+      {friendly && <KindnessStar value={10} />}
+      <div className="homework-rating-grip">
+        <MoveHorizontal size={20} />
+        <Pointer className="homework-rating-hand" size={23} />
+      </div>
+    </div>
+  )
+}
+
 function KindnessStar({ value }: { value: number }) {
   const gradient = useId()
   const low = value <= 2
