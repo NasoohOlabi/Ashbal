@@ -512,6 +512,8 @@ for (const language of ['en', 'ar'] as const) {
     const assignment = '10000000-0000-4000-8000-000000000052'
     const proposal = '10000000-0000-4000-8000-000000000053'
     const draft = { ...form, label: { en: 'Practice journal', ar: 'سجل التدريب' } }
+    const archived = { ...form, label: { en: 'Old journal', ar: 'السجل السابق' } }
+    const retiredProgram = '10000000-0000-4000-8000-000000000056'
     const later = shiftDay(date, 1)
     const existing = { ...form, label: { en: 'Revision exercise', ar: 'تمرين المراجعة' } }
     const schedule = {
@@ -524,14 +526,27 @@ for (const language of ['en', 'ar'] as const) {
       retired: false,
       revision: 1,
     }
+    let paused = false
     let published = false
     await page.route('**/api/homework/programs', (route) =>
       route.fulfill({
         json: {
           today: date,
           templates: [{ id: 'daily', rubric: form }],
-          programs: [{ id: program, revision: published ? 2 : 1, retired: false, draft }],
+          programs: [
+            { id: retiredProgram, revision: 1, retired: true, draft: archived },
+            { id: program, revision: published ? 2 : 1, retired: false, draft },
+          ],
           assignments: [
+            {
+              ...schedule,
+              id: '10000000-0000-4000-8000-000000000057',
+              retired: true,
+              program: retiredProgram,
+              cadence: 'daily',
+              startsOn: date,
+              versions: [{ date, version: 1, rubric: archived }],
+            },
             {
               ...schedule,
               id: '10000000-0000-4000-8000-000000000054',
@@ -544,6 +559,7 @@ for (const language of ['en', 'ar'] as const) {
               ? [
                   {
                     ...schedule,
+                    paused,
                     id: assignment,
                     program,
                     cadence: 'daily',
@@ -558,6 +574,14 @@ for (const language of ['en', 'ar'] as const) {
       }),
     )
     await page.route('**/api/homework/programs/preview', (route) => {
+      if (published) {
+        expect(route.request().postDataJSON()).toEqual({
+          operation: 'pause',
+          assignment,
+          expectedRevision: 1,
+        })
+        return route.fulfill({ json: { proposal } })
+      }
       expect(route.request().postDataJSON()).toMatchObject({
         operation: 'publish',
         program,
@@ -571,6 +595,10 @@ for (const language of ['en', 'ar'] as const) {
     })
     await page.route('**/api/homework/programs/confirm', (route) => {
       expect(route.request().postDataJSON()).toEqual({ proposal })
+      if (published) {
+        paused = true
+        return route.fulfill({ json: { assignment, paused } })
+      }
       published = true
       return route.fulfill({ json: { assignment, effectiveOn: date } })
     })
@@ -619,9 +647,11 @@ for (const language of ['en', 'ar'] as const) {
       else expect(chat.x).toBeGreaterThanOrEqual(rail.x + rail.width - 1)
       await prompt.click({ trial: true })
     }
-    await page
+    const assistant = page
+      .locator('.workspace-page-header')
       .getByRole('button', { name: ar ? 'إنشاء مع المساعد' : 'Create with assistant' })
-      .click()
+    await expect(assistant).toHaveText('')
+    await assistant.click()
     await expect(prompt).toHaveValue(/Synthetic course/)
     await expectAssistantBesideNavigation()
     await page.keyboard.press('Escape')
@@ -698,13 +728,78 @@ for (const language of ['en', 'ar'] as const) {
       ar ? 'الواجبات المنشورة' : 'Published assignments',
     )
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await publishedCard
-      .getByRole('button', { name: ar ? 'معاينة' : 'Preview', exact: true })
-      .click({ trial: true })
-    await testInfo.attach(`published-homework-${language}`, {
-      body: await page.screenshot({ scale: 'css' }),
-      contentType: 'image/png',
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.evaluate(() => document.fonts.ready)
+    const capture = async (name: string) => {
+      await testInfo.attach(`published-homework-${language}-${name}`, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+    }
+    await capture('top')
+    await publishedCard.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await capture('card')
+    await page
+      .locator('.homework-card-tools')
+      .first()
+      .evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await capture('forms')
+    const inspect = publishedCard.getByRole('button', { name: draft.label[language], exact: true })
+    const pause = publishedCard.getByRole('button', {
+      name: ar ? 'إيقاف مؤقت' : 'Pause',
+      exact: true,
     })
+    await expect(publishedCard.getByRole('button')).toHaveCount(2)
+    const preview = page.getByRole('dialog', { name: draft.label[language] })
+    for (const target of [
+      publishedCard.locator('svg').first(),
+      publishedCard.locator('strong'),
+      publishedCard,
+    ]) {
+      await target.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      const box = await target.boundingBox()
+      if (!box) throw new Error('Missing card target')
+      await page.mouse.click(
+        box.x + box.width / 2,
+        box.y + (target === publishedCard ? 6 : box.height / 2),
+      )
+      await expect(preview).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(preview).toBeHidden()
+    }
+    await inspect.focus()
+    await inspect.press('Tab')
+    await expect(pause).toBeFocused()
+    await pause.press('Shift+Tab')
+    await expect(inspect).toBeFocused()
+    await inspect.press('Enter')
+    await expect(preview).toBeVisible()
+    await page.keyboard.press('Escape')
+    await pause.click()
+    await expect(preview).toBeHidden()
+    await publishedCard.getByRole('button', { name: ar ? 'إلغاء' : 'Cancel' }).click()
+    expect(paused).toBe(false)
+    await pause.click()
+    await publishedCard
+      .getByRole('button', { name: ar ? 'تأكيد الإيقاف' : 'Confirm pause' })
+      .click()
+    await expect(
+      publishedCard.getByText(ar ? 'متوقف مؤقتًا' : 'Paused', { exact: true }),
+    ).toBeVisible()
+    const archive = page.locator('.homework-archive')
+    await expect(page.getByRole('button', { name: archived.label[language] })).toHaveCount(0)
+    await archive.locator('summary').click()
+    const archivedCards = archive.getByRole('button', { name: archived.label[language] })
+    await expect(archivedCards).toHaveCount(2)
+    await archive.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await capture('archive')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    for (const card of await archivedCards.all()) {
+      await card.click()
+      await expect(page.getByRole('dialog', { name: archived.label[language] })).toBeVisible()
+      await page.keyboard.press('Escape')
+    }
+    await archive.locator('summary').click()
     await page.goBack()
     await expect(homework).toHaveAttribute('aria-selected', 'true')
   })
