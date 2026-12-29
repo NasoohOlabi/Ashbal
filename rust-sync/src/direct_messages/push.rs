@@ -1,4 +1,11 @@
 use futures_util::future::join_all;
+use sanad_core::{
+    delivery::{Batch, WorkerMode, run_worker},
+    messaging::push::{
+        Channel, Delivery as Outcome, Locale, PROVIDER_TIMEOUT, PROVIDER_TTL, classify_response,
+        private_payload,
+    },
+};
 use url::Url;
 use webpush::{Keys, Subscription, VapidKey};
 
@@ -16,11 +23,11 @@ impl Delivery {
         Some(Self {
             signer: webpush::Client::new(key, origin)
                 .ok()?
-                .with_ttl(Duration::from_secs(300))
+                .with_ttl(PROVIDER_TTL)
                 .with_topic("ashbal-direct-message"),
             http: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_secs(8))
+                .timeout(PROVIDER_TIMEOUT)
                 .build()
                 .ok()?,
         })
@@ -34,7 +41,12 @@ impl Delivery {
         if !allowed_endpoint(&subscription.endpoint) {
             return None;
         }
-        let payload = json!({ "language": language }).to_string();
+        let language = match language {
+            "ar" => Locale::Ar,
+            "en" => Locale::En,
+            _ => return None,
+        };
+        let payload = private_payload(language).to_string();
         self.signer
             .request(subscription, payload.as_bytes())
             .ok()?
@@ -201,21 +213,20 @@ pub(super) async fn subscription(
 }
 
 async fn run(pool: Pool, delivery: Arc<Delivery>) {
-    let mut cleanup_at = Instant::now();
-    loop {
-        let sweep = Instant::now() >= cleanup_at;
-        if sweep {
-            cleanup_at = Instant::now() + Duration::from_secs(3600);
-        }
-        match dispatch(&pool, &delivery, sweep).await {
-            Ok(0) => sleep(Duration::from_secs(3)).await,
-            Ok(_) => {}
+    let (_stop, shutdown) = tokio::sync::watch::channel(false);
+    let pool = &pool;
+    let delivery = &delivery;
+    run_worker(WorkerMode::Direct, shutdown, |sweep| async move {
+        match dispatch(pool, delivery, sweep).await {
+            Ok(0) => Batch::Idle(None),
+            Ok(_) => Batch::More,
             Err(_) => {
                 eprintln!("Direct message push queue unavailable");
-                sleep(LEASE).await;
+                Batch::Unavailable
             }
         }
-    }
+    })
+    .await;
 }
 
 pub(super) async fn claim(pool: &Pool) -> Result<Vec<Row>, Problem> {
@@ -283,17 +294,14 @@ async fn deliver(pool: &Pool, delivery: &Delivery, row: Row) -> Result<(), Probl
                     eprintln!("Direct message push request failed");
                     return Ok(());
                 };
-                let status = response.status();
-                if matches!(status.as_u16(), 404 | 410) {
-                    true
-                } else if status.is_success() {
-                    false
-                } else {
-                    eprintln!(
-                        "Direct message push provider returned HTTP {}",
-                        status.as_u16()
-                    );
-                    return Ok(());
+                let status = response.status().as_u16();
+                match classify_response(Channel::Direct, Some(status), None) {
+                    Outcome::Unsubscribe => true,
+                    Outcome::Complete => false,
+                    Outcome::Retry(_) => {
+                        eprintln!("Direct message push provider returned HTTP {status}");
+                        return Ok(());
+                    }
                 }
             }
             None => true,

@@ -1,3 +1,4 @@
+import { decodeApplicationKey, sameApplicationKey } from '@nasooholabi/sanad-core/messaging'
 import { Button } from '@base-ui/react/button'
 import { Dialog } from '@base-ui/react/dialog'
 import { Bell, X } from 'lucide-react'
@@ -16,11 +17,6 @@ type Settings =
       enabled: boolean
       applicationServerKey: Uint8Array<ArrayBuffer>
     }
-
-function matchesKey(subscription: PushSubscription, key: Uint8Array) {
-  const current = new Uint8Array(subscription.options.applicationServerKey ?? new ArrayBuffer(0))
-  return current.length === key.length && current.every((byte, offset) => byte === key[offset])
-}
 
 export function MessageNotifications(props: Props) {
   const ar = props.language === 'ar'
@@ -85,14 +81,11 @@ function NotificationSettings({ userId, language }: Props) {
         }
         const { pushManager } = await navigator.serviceWorker.ready
         signal.throwIfAborted()
-        const applicationServerKey = Uint8Array.from(
-          atob(key.replaceAll('-', '+').replaceAll('_', '/')),
-          (character) => character.charCodeAt(0),
-        )
+        const applicationServerKey = decodeApplicationKey(key)
         const subscription = await pushManager.getSubscription()
         const enabled =
           !!subscription &&
-          matchesKey(subscription, applicationServerKey) &&
+          sameApplicationKey(subscription, applicationServerKey) &&
           (await setPushSubscription(session, {
             action: 'status',
             endpoint: subscription.endpoint,
@@ -124,14 +117,16 @@ function NotificationSettings({ userId, language }: Props) {
       if (settings.enabled && subscription) {
         await setPushSubscription(session, { action: 'disable', endpoint: subscription.endpoint })
       } else {
-        if (subscription && !matchesKey(subscription, applicationServerKey)) {
+        if (subscription && !sameApplicationKey(subscription, applicationServerKey)) {
           await subscription.unsubscribe()
+          session.signal.throwIfAborted()
           subscription = null
         }
         subscription ??= await pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey,
         })
+        session.signal.throwIfAborted()
         await setPushSubscription(session, {
           action: 'enable',
           subscription: subscription.toJSON(),

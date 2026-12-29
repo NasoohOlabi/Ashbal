@@ -4,7 +4,13 @@ import { makeEvent, projectEvents } from '../shared/ledger'
 import { neonSnapshotSchema } from '../shared/neon'
 import { offlineAttendanceRecordSchema } from '../shared/offlineAttendance'
 import { offlineStudentOperationSchema } from '../shared/offlineStudent'
-import { grantStorageKey } from '../src/offlineAccess'
+import {
+  authorizeLocalGrant,
+  clearOfflineAccess,
+  grantStorageKey,
+  localGrant,
+  pointsStoragePrefix,
+} from '../src/offlineAccess'
 import {
   cacheOfflineRoster,
   readCommittedOverlay,
@@ -18,7 +24,7 @@ import {
   subscribeOfflineQueue,
   type CommittedNotebook,
 } from '../src/offlineAttendanceStore'
-import { transaction } from '../src/offlineDatabase'
+import { openDatabase, prepareOfflineQueues, transaction } from '../src/offlineDatabase'
 import { offlineNotebook } from '../src/offlineNotebookData'
 
 const userId = 'synthetic-user'
@@ -80,6 +86,305 @@ async function restore(base?: CommittedNotebook) {
   if (base && (await readCommittedOverlay(userId, base))) return base
   return getStoredNotebook(key, true)
 }
+
+function storedAccess(initial: unknown) {
+  const saved = new Map<string, string>()
+  if (initial) saved.set(grantStorageKey, JSON.stringify(initial))
+  vi.stubGlobal('localStorage', {
+    get length() {
+      return saved.size
+    },
+    key: (index: number) => [...saved.keys()][index] ?? null,
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+    removeItem: (key: string) => saved.delete(key),
+  })
+  return saved
+}
+
+function openPreviousBuild() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('halaqa-offline-attendance', 2)
+    request.onerror = () => reject(request.error)
+    request.onupgradeneeded = () => {
+      for (const name of ['pending', 'studentPending', 'snapshots', 'rosters'])
+        request.result.createObjectStore(name)
+    }
+    request.onsuccess = () => resolve(request.result)
+  })
+}
+
+async function seedPreviousBuild(legacyMark: unknown, legacyNote: unknown, hold = false) {
+  const db = await openPreviousBuild()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(['pending', 'studentPending'], 'readwrite')
+    tx.objectStore('pending').put([legacyMark], userId)
+    tx.objectStore('studentPending').put([legacyNote], userId)
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error)
+  })
+  if (!hold) db.close()
+  return db
+}
+
+function rawQueue(store: 'pending' | 'studentPending', key: IDBValidKey) {
+  return transaction<unknown>(store, 'readonly', (rows, done) => {
+    const request = rows.get(key)
+    request.onsuccess = () => done(request.result)
+  })
+}
+
+test('a replacement writer cannot see or settle legacy work and the original writer can recover it', async () => {
+  const saved = storedAccess(grant)
+  const pointsKey = pointsStoragePrefix + grant.generation + ':pending'
+  saved.set(pointsKey, '[]')
+  const legacyMark = { ...mark('present'), outcome: null }
+  const legacyNote = { operation: note(), outcome: null }
+  if (legacyNote.operation.kind !== 'note') throw new Error('Expected note')
+  await seedPreviousBuild(legacyMark, legacyNote)
+  const staleKey = snapshotKey(userId)
+  authorizeLocalGrant(userId, { ...grant.account, name: 'Updated name' })
+  expect(snapshotKey(userId)).toBe(staleKey)
+  expect(saved.has(pointsKey)).toBe(true)
+
+  // The old build had no owner record. Rotate before the first queue read.
+  const replacement = { ...grant.account, id: crypto.randomUUID(), role: 'administrator' as const }
+  authorizeLocalGrant(userId, replacement)
+  expect(saved.has(pointsKey)).toBe(false)
+  expect(await Promise.all([listPendingAttendance(userId), listPendingStudent(userId)])).toEqual([
+    [],
+    [],
+  ])
+  expect(await rawQueue('pending', userId)).toBeUndefined()
+  expect(await rawQueue('studentPending', userId)).toBeUndefined()
+  await expect(openPreviousBuild()).rejects.toMatchObject({ name: 'VersionError' })
+  await recordAttendanceOutcomes(
+    userId,
+    [{ id: legacyMark.event.id, kind: 'saved', current: null }],
+    staleKey,
+  )
+  await recordStudentOutcome(
+    userId,
+    { id: legacyNote.operation.event.id, kind: 'saved', currentWhatsapp: null },
+    staleKey,
+  )
+  const ownMark = mark(null)
+  const ownNote = note()
+  await queueNotebookOperations(userId, [ownMark], [ownNote])
+  await clearOfflineAccess()
+  expect(await listPendingAttendance(userId)).toEqual([])
+  expect(await listPendingStudent(userId)).toEqual([])
+  await expect(queueNotebookOperations(userId, [mark(null)], [])).rejects.toThrow('access changed')
+  authorizeLocalGrant(userId, grant.account)
+  expect(localGrant(userId)?.generation).not.toBe(grant.generation)
+  expect(await listPendingAttendance(userId)).toEqual([legacyMark])
+  expect(await listPendingStudent(userId)).toEqual([legacyNote])
+  authorizeLocalGrant(userId, replacement)
+  expect(await listPendingAttendance(userId)).toEqual([{ ...ownMark, outcome: null }])
+  expect(await listPendingStudent(userId)).toEqual([{ operation: ownNote, outcome: null }])
+})
+
+test.each(['missing', 'student', 'contradictory'] as const)(
+  'an upgrade preserves ambiguous raw queues without assigning them to a new login (%s owner)',
+  async (source) => {
+    const saved = storedAccess(
+      source === 'missing'
+        ? null
+        : source === 'student'
+          ? { ...grant, account: { ...grant.account, role: 'student', canWrite: false } }
+          : grant,
+    )
+    if (source === 'contradictory')
+      saved.set(
+        'halaqa-offline-access',
+        JSON.stringify({
+          userId,
+          actor: 'Other',
+          expires: null,
+          teacher: { ...grant.account, id: crypto.randomUUID() },
+        }),
+      )
+    const pending = { ...mark('present'), outcome: null }
+    const student = { operation: note(), outcome: null }
+    await seedPreviousBuild(pending, student)
+    await prepareOfflineQueues()
+    authorizeLocalGrant(userId, grant.account)
+    expect(await listPendingAttendance(userId)).toEqual([])
+    expect(await listPendingStudent(userId)).toEqual([])
+    expect(await rawQueue('pending', ['unassigned', userId])).toEqual([pending])
+    expect(await rawQueue('studentPending', ['unassigned', userId])).toEqual([student])
+    expect(await rawQueue('pending', userId)).toBeUndefined()
+    expect(await rawQueue('studentPending', userId)).toBeUndefined()
+    await expect(openPreviousBuild()).rejects.toMatchObject({ name: 'VersionError' })
+  },
+)
+
+test('a blocked upgrade is retryable after closing the old tab and releases upgraded connections', async () => {
+  storedAccess(grant)
+  const pending = { ...mark('present'), outcome: null }
+  const old = await seedPreviousBuild(pending, { operation: note(), outcome: null }, true)
+  const versionChanged = vi.fn()
+  old.onversionchange = versionChanged
+  await expect(prepareOfflineQueues()).rejects.toThrow('blocked')
+  expect(versionChanged).toHaveBeenCalledOnce()
+  old.close()
+  await prepareOfflineQueues()
+  expect(await listPendingAttendance(userId)).toEqual([pending])
+  const live = await openDatabase()
+  expect(live.version).toBe(3)
+  await new Promise<void>((resolve, reject) => {
+    const future = indexedDB.open('halaqa-offline-attendance', 4)
+    future.onblocked = () => reject(new Error('The previous connection is still open'))
+    future.onsuccess = () => {
+      future.result.close()
+      resolve()
+    }
+    future.onerror = () => reject(future.error)
+  })
+})
+
+test('a sign-out during a blocked upgrade protects existing rows without keeping a second login record', async () => {
+  const saved = storedAccess(grant)
+  const pending = { ...mark('present'), outcome: null }
+  const student = { operation: note(), outcome: null }
+  const old = await seedPreviousBuild(pending, student, true)
+  await expect(prepareOfflineQueues()).rejects.toThrow('blocked')
+  await clearOfflineAccess()
+  expect([...saved]).toEqual([])
+
+  // An old tab may still append after the old grant was retired. Do not mix
+  // those rows with the two queues protected under the pre-upgrade writer.
+  const lateMark = { ...mark(null), outcome: null }
+  const lateNote = { operation: note(), outcome: null }
+  await new Promise<void>((resolve, reject) => {
+    const tx = old.transaction(['pending', 'studentPending'], 'readwrite')
+    tx.objectStore('pending').add([lateMark], userId)
+    tx.objectStore('studentPending').add([lateNote], userId)
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error)
+  })
+  old.close()
+  await prepareOfflineQueues()
+  expect([...saved]).toEqual([])
+  authorizeLocalGrant(userId, grant.account)
+  expect(JSON.parse(saved.get(grantStorageKey) ?? 'null')).not.toHaveProperty('queuesUnverified')
+  expect(await listPendingAttendance(userId)).toEqual([pending])
+  expect(await listPendingStudent(userId)).toEqual([student])
+  expect(await rawQueue('pending', ['unassigned', userId])).toEqual([lateMark])
+  expect(await rawQueue('studentPending', ['unassigned', userId])).toEqual([lateNote])
+  await clearOfflineAccess()
+  expect([...saved]).toEqual([])
+})
+
+test.each(['pending', 'studentPending', 'both'] as const)(
+  'an initially empty %s store cannot attribute a later v2 append to either writer',
+  async (empty) => {
+    const saved = storedAccess(grant)
+    const old = await openPreviousBuild()
+    const first = { ...mark('present'), outcome: null }
+    const noteA = { operation: note(), outcome: null }
+    if (empty !== 'both') {
+      const store = empty === 'pending' ? 'studentPending' : 'pending'
+      old
+        .transaction(store, 'readwrite')
+        .objectStore(store)
+        .put([store === 'pending' ? first : noteA], userId)
+    }
+
+    // Both the direct storage path and the sign-in path must protect the
+    // absence of an edit before the original account leaves.
+    await expect(openDatabase()).rejects.toThrow('blocked')
+    await clearOfflineAccess()
+    expect([...saved]).toEqual([])
+    const replacement = { ...grant.account, id: crypto.randomUUID() }
+    saved.set(
+      grantStorageKey,
+      JSON.stringify({ ...grant, account: replacement, generation: crypto.randomUUID() }),
+    )
+    const late = { ...mark(null), outcome: null }
+    const noteB = { operation: note(), outcome: null }
+    await new Promise<void>((resolve, reject) => {
+      const tx = old.transaction(['pending', 'studentPending'], 'readwrite')
+      if (empty !== 'studentPending') tx.objectStore('pending').add([late], userId)
+      if (empty !== 'pending') tx.objectStore('studentPending').add([noteB], userId)
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error)
+    })
+    old.close()
+    await prepareOfflineQueues()
+    expect(await listPendingAttendance(userId)).toEqual([])
+    expect(await listPendingStudent(userId)).toEqual([])
+    authorizeLocalGrant(userId, grant.account)
+    expect(await listPendingAttendance(userId)).toEqual(empty === 'studentPending' ? [first] : [])
+    expect(await listPendingStudent(userId)).toEqual(empty === 'pending' ? [noteA] : [])
+    if (empty !== 'studentPending')
+      expect(await rawQueue('pending', ['unassigned', userId])).toEqual([late])
+    if (empty !== 'pending')
+      expect(await rawQueue('studentPending', ['unassigned', userId])).toEqual([noteB])
+    expect(await rawQueue('pending', ['v3-queues-checked'])).toBeUndefined()
+  },
+)
+
+test('a grant issued without notebook storage does not prove ownership of v2 edits in a fresh document', async () => {
+  const saved = storedAccess(grant)
+  const prior = indexedDB
+  const markA = { ...mark('present'), outcome: null }
+  const noteA = { operation: note(), outcome: null }
+  await seedPreviousBuild(markA, noteA)
+  vi.stubGlobal('indexedDB', undefined)
+  await prepareOfflineQueues()
+  authorizeLocalGrant(userId, { ...grant.account, id: crypto.randomUUID() })
+  expect([...saved.keys()]).toEqual([grantStorageKey])
+  expect(JSON.parse(saved.get(grantStorageKey) ?? 'null')).toHaveProperty('queuesUnverified', true)
+  vi.stubGlobal('indexedDB', prior)
+  await prepareOfflineQueues()
+  expect(await listPendingAttendance(userId)).toEqual([])
+  expect(await listPendingStudent(userId)).toEqual([])
+  expect(await rawQueue('pending', ['unassigned', userId])).toEqual([markA])
+  expect(await rawQueue('studentPending', ['unassigned', userId])).toEqual([noteA])
+  await clearOfflineAccess()
+  expect([...saved]).toEqual([])
+})
+
+test('a malformed worker sequence falls back to the full saved notebook without publishing its prefix', async () => {
+  const base = await cacheOfflineRoster(userId, notebook)
+  const stop = vi.fn()
+  vi.stubGlobal(
+    'Worker',
+    class {
+      onmessage?: (event: MessageEvent) => void
+      terminate = stop
+      postMessage() {
+        this.onmessage?.(
+          new MessageEvent('message', {
+            data: { kind: 'batch', offset: 1, items: [mark(null).event] },
+          }),
+        )
+      }
+    },
+  )
+  expect((await getStoredNotebook(base.key, true))?.notebook).toEqual(notebook)
+  expect(stop).toHaveBeenCalledOnce()
+})
+
+test('cancelling a worker read terminates it without starting a second main thread read', async () => {
+  const base = await cacheOfflineRoster(userId, notebook)
+  const controller = new AbortController()
+  const stop = vi.fn()
+  const reads = vi.spyOn(IDBObjectStore.prototype, 'get')
+  vi.stubGlobal(
+    'Worker',
+    class {
+      terminate = stop
+      postMessage() {
+        controller.abort()
+      }
+    },
+  )
+  expect(await getStoredNotebook(base.key, true, controller.signal)).toBeNull()
+  expect(stop).toHaveBeenCalledOnce()
+  expect(reads).not.toHaveBeenCalled()
+})
 
 test('local appends reuse only the committed base and replay both durable queues in order after restart', async () => {
   const base = await cacheOfflineRoster(userId, notebook)

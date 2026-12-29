@@ -33,6 +33,109 @@ async function rename(page: Page, title: string) {
 }
 
 test.describe('Local workspace delivery', { tag: '@offline' }, () => {
+  test('an upgrade replays only the active v1 journal and points records with their saved IDs', async ({
+    page,
+  }) => {
+    const { teacher, courses, students } = await mockSyntheticNotebook(page)
+    courses[0].revision = '4'
+    const generation = crypto.randomUUID()
+    const body = { id: courseId, name: 'Before upgrade' }
+    const entry = {
+      id: crypto.randomUUID(),
+      time: '2026-11-18T10:00:00.000Z',
+      base: '4',
+      change: { path: '/api/admin/courses', body },
+      create: false,
+      targets: ['course:' + courseId],
+      remaining: ['catalog'],
+      state: 'pending',
+    }
+    const points = {
+      path: '/api/points/manual',
+      body: {
+        id: crypto.randomUUID(),
+        studentId: students[0].studentId,
+        teacherId: teacher.id,
+        date: '2026-11-18',
+        points: 3,
+        reason: 'Saved before upgrade',
+      },
+    }
+    // Load a same-origin resource without starting the app. Write the original
+    // IndexedDB layout and localStorage keys independently of the new adapters.
+    await page.goto('/sw.js')
+    await page.evaluate(
+      async ({ teacher, generation, entry, points }) => {
+        const userId = teacher.id
+        localStorage.setItem(
+          'ashbal-local-grant',
+          JSON.stringify({ userId, generation, account: teacher }),
+        )
+        await new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open('ashbal-workspace-edits', 1)
+          open.onerror = () => reject(open.error)
+          open.onupgradeneeded = () => {
+            const store = open.result.createObjectStore('edits', {
+              keyPath: 'sequence',
+              autoIncrement: true,
+            })
+            store.createIndex('by-grant', 'scope')
+          }
+          open.onsuccess = () => {
+            const db = open.result
+            const tx = db.transaction('edits', 'readwrite')
+            tx.onabort = () => reject(tx.error)
+            tx.oncomplete = () => resolve()
+            for (const grant of [crypto.randomUUID(), generation]) {
+              const active = grant === generation
+              tx.objectStore('edits').add({
+                scope: [userId, grant],
+                entry: { ...entry, id: active ? entry.id : crypto.randomUUID() },
+              })
+              const request = active
+                ? points
+                : { ...points, body: { ...points.body, id: crypto.randomUUID() } }
+              localStorage.setItem(
+                'ashbal-points-v1:' + grant + ':pending',
+                JSON.stringify([{ request, rejected: false }]),
+              )
+            }
+            db.close()
+          }
+        })
+      },
+      { teacher, generation, entry, points },
+    )
+    const writes: unknown[] = []
+    const awards: unknown[] = []
+    await page.route('**/api/admin/courses', (route) => {
+      const request = route.request()
+      const headers = request.headers()
+      writes.push({
+        id: headers['x-edit-id'],
+        time: headers['x-edit-time'],
+        base: headers['x-edit-base'],
+        body: request.postDataJSON(),
+      })
+      courses[0] = { ...courses[0], name: body.name, revision: '5' }
+      return route.fulfill({ json: { workspaceSaved: true, revision: '5' } })
+    })
+    await page.route('**/api/points/manual', (route) => {
+      awards.push(route.request().postDataJSON())
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.goto(list)
+    await expect.poll(() => writes.length).toBe(1)
+    await expect.poll(() => awards.length).toBe(1)
+    await expect(link(page, body.name)).toBeVisible()
+    await page.goto(changes)
+    await expect(page.getByText('No changes waiting to sync.')).toBeVisible()
+    await page.reload()
+    await expect(page.getByText('No changes waiting to sync.')).toBeVisible()
+    expect(writes).toEqual([{ id: entry.id, time: entry.time, base: entry.base, body }])
+    expect(awards).toEqual([points.body])
+  })
+
   test('offline corrections target confirmed marks while new marks wait for delivery', async ({
     page,
   }) => {

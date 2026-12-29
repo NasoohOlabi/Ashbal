@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { NeonRequestError, request } from './neon'
+import { isStaleAccountRead, NeonRequestError, request } from './neon'
 import {
   adminBoardReplica,
   parseRoleProjection,
@@ -76,13 +76,15 @@ export function useRoleReplica<T>(
           confirmed = true
           if (generation)
             await writeRoleReplica(definition, userId, generation, data)
-              .then(committed)
+              .then((saved) => {
+                if (saved) committed?.()
+              })
               .catch(() => {})
           if (!stillCurrent()) return
           setSnapshot({ userId, kind: definition.kind, generation, data })
           setError('')
         } catch (cause) {
-          if (!stillCurrent()) return
+          if (!stillCurrent() || isStaleAccountRead(cause)) return
           if (cause instanceof NeonRequestError && (cause.status === 401 || cause.status === 403)) {
             confirmed = true
             setSnapshot(null)

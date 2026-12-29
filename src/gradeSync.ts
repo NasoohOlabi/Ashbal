@@ -1,4 +1,6 @@
 ﻿import { useEffect, useState } from 'react'
+import { runTransaction } from '@nasooholabi/sanad-core/indexeddb'
+import { newEditVersion } from '@nasooholabi/sanad-core/query'
 import { z } from 'zod'
 import {
   applyGradeChanges,
@@ -38,33 +40,16 @@ function gradeKey(scope: Scope, enrollmentId: string, generation = scope.generat
 }
 
 async function accessQueue<T>(
-  mode: IDBTransactionMode,
+  mode: 'readonly' | 'readwrite',
   access: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const opening = indexedDB.open('ashbal-grade-sync', 1)
-    opening.onupgradeneeded = () => opening.result.createObjectStore('grades')
-    opening.onblocked = () => reject(new Error('Grade storage is blocked'))
-    opening.onerror = () => reject(opening.error)
-    opening.onsuccess = () => {
-      const db = opening.result
-      try {
-        const tx = db.transaction('grades', mode)
-        tx.onabort = () => {
-          db.close()
-          reject(tx.error)
-        }
-        const job = access(tx.objectStore('grades'))
-        tx.oncomplete = () => {
-          db.close()
-          resolve(job.result)
-        }
-      } catch (error) {
-        db.close()
-        reject(error)
-      }
-    }
-  })
+  const job = await runTransaction<IDBRequest<T>>(
+    { name: 'ashbal-grade-sync', version: 1, stores: ['grades'] },
+    'grades',
+    mode,
+    (tx, done) => done(access(tx.objectStore('grades'))),
+  )
+  return job.result
 }
 
 async function pendingGrades(scope: Scope) {
@@ -173,11 +158,12 @@ export async function queueGradeEdit({
   if (!navigator.locks) throw new Error('Browser does not support safe grade sync')
   const fields = gradeChanges(previous, next)
   if (!Object.keys(fields).length) return
+  const edit = newEditVersion()
   const item = pendingSchema.parse({
     operation: {
       kind: 'grade-edit',
-      requestId: crypto.randomUUID(),
-      editTime: new Date().toISOString(),
+      requestId: edit.id,
+      editTime: edit.time,
       id,
       grant: { id: scope.account.id, expiresAt: scope.account.expiresAt },
       fields,
@@ -276,10 +262,11 @@ export async function resolveGradeEdit(scope: Scope, item: QueuedGrade, keepMine
     if (keepMine && outcome?.status === 'conflict') {
       const desired = applyGradeChanges(outcome.current, item.operation.fields)
       const fields = gradeChanges(outcome.current, desired)
+      const edit = newEditVersion()
       const operation = gradeOperationSchema.parse({
         ...item.operation,
-        requestId: crypto.randomUUID(),
-        editTime: new Date().toISOString(),
+        requestId: edit.id,
+        editTime: edit.time,
         fields,
       })
       const next: PendingGrade = { ...item, operation, outcome: null }

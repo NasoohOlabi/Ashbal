@@ -22,6 +22,7 @@ const localAccountSchema = z.union([
 const grantSchema = z.object({
   userId: z.string(),
   generation: z.uuid(),
+  queuesUnverified: z.literal(true).optional(),
   account: localAccountSchema,
   profileName: z.string().optional(),
 })
@@ -62,6 +63,108 @@ export function rememberProfileName(userId: string, name: string) {
   }
 }
 
+// A v2 queue had only a login key. Capture the old writer before any change
+// to the shared grant. A missing or contradictory identity cannot be inferred
+// from the next successful sign-in, even when it uses the same login ID.
+const queueOwner = z.object({
+  userId: z.string().min(1),
+  id: z.uuid(),
+  role: z.enum(['teacher', 'administrator']),
+})
+const queueSources = new WeakMap<IDBFactory, 'prepared' | { writer?: z.infer<typeof queueOwner> }>()
+
+export function legacyQueueOwner() {
+  try {
+    const source = queueSources.get(indexedDB)
+    if (source) return source === 'prepared' ? undefined : source.writer
+    const grant = localGrant()
+    const legacy = offlineAccess()
+    // A grant issued while IDB was unavailable cannot establish the owner
+    // of an old login-only queue if the database becomes readable later.
+    if (grant?.queuesUnverified) return
+    if (
+      (!grant && localStorage.getItem(grantStorageKey) !== null) ||
+      (!legacy && localStorage.getItem(key) !== null)
+    )
+      return
+    const account = grant?.account ?? legacy?.teacher
+    if (
+      !account?.canRead ||
+      !account.canWrite ||
+      (account.expiresAt !== null && Date.parse(account.expiresAt) <= Date.now())
+    )
+      return
+    if (
+      grant &&
+      legacy &&
+      (grant.userId !== legacy.userId ||
+        (legacy.teacher &&
+          (legacy.teacher.id !== account.id || legacy.teacher.role !== account.role)))
+    )
+      return
+    return queueOwner.parse({
+      userId: grant?.userId ?? legacy?.userId,
+      id: account.id,
+      role: account.role,
+    })
+  } catch {
+    return undefined
+  }
+}
+
+function preserveQueueSource() {
+  try {
+    const source = queueSources.get(indexedDB)
+    if (source) return source === 'prepared'
+    queueSources.set(indexedDB, { writer: legacyQueueOwner() })
+  } catch {
+    /* A browser denying IndexedDB cannot prepare a queue. */
+  }
+  return false
+}
+
+export function forgetQueueSource() {
+  // Keep the migration decision in memory only. Never write a second copy
+  // of a login or grant into localStorage during a sign-out.
+  queueSources.set(indexedDB, 'prepared')
+}
+
+function sameAuthority(previous: NeonAccount, next: NeonAccount) {
+  return (
+    previous.id === next.id &&
+    previous.role === next.role &&
+    previous.canRead === next.canRead &&
+    previous.canWrite === next.canWrite &&
+    previous.expiresAt === next.expiresAt
+  )
+}
+
+type Grant = z.infer<typeof grantSchema>
+let validatedGrant: Grant | null = null
+
+function sameGrant(previous: Grant | null, next: Grant) {
+  return (
+    previous?.userId === next.userId &&
+    previous.generation === next.generation &&
+    sameAuthority(previous.account, next.account)
+  )
+}
+
+// Compare both event values so an intervening revocation still invalidates
+// reads. A late creation notice is redundant only if this document already
+// validated the exact grant and it is still current in shared storage.
+export function unchangedGrantNotice({ oldValue, newValue }: StorageEvent) {
+  if (!newValue) return false
+  try {
+    const next = grantSchema.parse(JSON.parse(newValue))
+    if (oldValue === null)
+      return sameGrant(validatedGrant, next) && sameGrant(localGrant(next.userId), next)
+    return sameGrant(grantSchema.parse(JSON.parse(oldValue)), next)
+  } catch {
+    return false
+  }
+}
+
 export function authorizeLocalGrant(userId: string, account: NeonAccount, profileName?: string) {
   if (
     !account.canRead ||
@@ -73,11 +176,7 @@ export function authorizeLocalGrant(userId: string, account: NeonAccount, profil
   }
   const previous = localGrant(userId)
   const legacy = offlineAccess()
-  const sameScope =
-    previous?.account.id === account.id &&
-    previous.account.role === account.role &&
-    previous.account.canWrite === account.canWrite &&
-    previous.account.expiresAt === account.expiresAt
+  const sameScope = previous !== null && sameAuthority(previous.account, account)
   if (
     !sameScope &&
     (readGrant() ||
@@ -89,17 +188,20 @@ export function authorizeLocalGrant(userId: string, account: NeonAccount, profil
   )
     clearOfflineAccess()
   try {
+    const prepared = preserveQueueSource()
     const grant = grantSchema.parse({
       userId,
       generation: sameScope ? previous.generation : crypto.randomUUID(),
+      ...(!prepared && { queuesUnverified: true }),
       account,
       profileName: profileName ?? (sameScope ? previous.profileName : undefined),
     })
     const serialized = JSON.stringify(grant)
     if (localStorage.getItem(grantStorageKey) !== serialized) {
       localStorage.setItem(grantStorageKey, serialized)
-      window.dispatchEvent(new Event(grantChangeEvent))
+      if (!sameScope) window.dispatchEvent(new Event(grantChangeEvent))
     }
+    validatedGrant = grant
   } catch {
     /* Storage may be unavailable. */
   }
@@ -126,6 +228,7 @@ export function allowOfflineAccess(
   expires: number | null,
   teacher?: NeonTeacher,
 ) {
+  preserveQueueSource()
   localStorage.setItem(key, JSON.stringify(schema.parse({ userId, actor, expires, teacher })))
 }
 export function rememberPeerGrant(scope: z.infer<typeof peerScopeSchema>) {
@@ -173,6 +276,9 @@ async function retryPeerPurges() {
 }
 
 export function clearOfflineAccess() {
+  validatedGrant = null
+  const previous = readGrant()
+  preserveQueueSource()
   clearLegacyOfflineAccess()
   try {
     for (let index = localStorage.length - 1; index >= 0; index--) {
@@ -183,7 +289,6 @@ export function clearOfflineAccess() {
     /* A revoked grant generation cannot read the old entries. */
   }
   try {
-    const previous = readGrant()
     if (previous && localStorage.getItem(peerGrantKey) === previous.generation) {
       const {
         userId,

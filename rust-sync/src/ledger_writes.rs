@@ -1,6 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{access::Grant, writes::Error};
+use sanad_core::{
+    sync::{self, ProjectionKind, UuidLockSpace},
+    wire,
+};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
@@ -8,34 +12,18 @@ use tokio_postgres::Transaction;
 mod lock_tests;
 
 // Request IDs are global, including desktop no-op receipts. Acquire their locks before
-// student locks, and acquire both before roster row locks. The sign bit separates the
-// two key ranges, and the two-argument lock space is separate from catalog advisory locks.
-async fn lock_ids(tx: &Transaction<'_>, ids: &[&str], namespace: i64) -> Result<(), Error> {
-    if !ids.is_empty() {
-        // Older instances still take this key exclusively during Railway overlap.
-        // Shared holders never serialize each other. Guard target lookups too.
-        tx.execute(
-            "SELECT pg_advisory_xact_lock_shared(hashtextextended('attendance-ledger', 0))",
-            &[],
-        )
-        .await?;
-        tx.execute(
-            "SELECT pg_advisory_xact_lock((key >> 32)::int, ((key << 32) >> 32)::int)
-             FROM (SELECT DISTINCT (hashtextextended(id::uuid::text, 0) & 9223372036854775807) | $2 AS key
-                   FROM unnest($1::text[]) AS ids(id) ORDER BY key) locks",
-            &[&ids, &namespace],
-        )
-        .await?;
-    }
-    Ok(())
-}
+// student locks, and acquire both before roster row locks. The shared barrier also
+// coordinates with older instances that still take it exclusively.
+const LEDGER_BARRIER: &str = "attendance-ledger";
 
 pub(crate) async fn lock_event_ids(tx: &Transaction<'_>, ids: &[&str]) -> Result<(), Error> {
-    lock_ids(tx, ids, i64::MIN).await
+    let ids: Vec<_> = ids.iter().map(|&id| id.to_owned()).collect();
+    Ok(sync::lock_uuid_batch(tx, &ids, LEDGER_BARRIER, UuidLockSpace::Primary).await?)
 }
 
 pub(crate) async fn lock_students(tx: &Transaction<'_>, students: &[&str]) -> Result<(), Error> {
-    lock_ids(tx, students, 0).await
+    let students: Vec<_> = students.iter().map(|&id| id.to_owned()).collect();
+    Ok(sync::lock_uuid_batch(tx, &students, LEDGER_BARRIER, UuidLockSpace::Secondary).await?)
 }
 
 async fn lock_batch(tx: &Transaction<'_>, events: &[Value]) -> Result<(), Error> {
@@ -153,25 +141,22 @@ async fn legacy_targets(
 }
 
 fn version(events: &[Value], p: &Value) -> Value {
-    let mut seen = HashSet::new();
-    let mut reversed = HashSet::new();
-    for event in events {
+    // The query returns unique event IDs in database sequence order.
+    let live = sync::uncorrected_events(events.iter().map(|event| {
         let payload = &event["payload"];
-        if payload["kind"] == "reversal" {
-            if seen.contains(&payload["targetId"]) {
-                reversed.insert(&payload["targetId"]);
-            }
+        let kind = if payload["kind"] == "reversal" {
+            ProjectionKind::Correction(payload.get("targetId"))
         } else {
-            seen.insert(&event["id"]);
-        }
-    }
-    let latest = events.iter().rev().find(|event| {
+            ProjectionKind::Event
+        };
+        (&event["id"], kind, event)
+    }));
+    let latest = live.into_iter().rev().find(|event| {
         let payload = &event["payload"];
         payload["kind"] == "attendance"
             && payload["studentId"] == p["studentId"]
             && payload.get("enrollmentId") == p.get("enrollmentId")
             && payload["date"] == p["date"]
-            && !reversed.contains(&event["id"])
     });
     latest.map_or(Value::Null, |event| {
         let status = &event["payload"]["status"];
@@ -436,7 +421,7 @@ pub(crate) async fn apply(
             let p = &event["payload"];
             if record
                 .get("editTime")
-                .is_some_and(|v| !v.as_str().is_some_and(crate::ledger::iso_datetime))
+                .is_some_and(|v| !v.as_str().is_some_and(wire::iso_datetime_allow_year_zero))
             {
                 return Err(Error::Invalid);
             }

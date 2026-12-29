@@ -1,3 +1,4 @@
+﻿import { isAppleMobile } from '@nasooholabi/sanad-core/pwa'
 import { useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { courseNameArCompact, courseNameEn } from './brand/names'
 import { useLanguage } from './useLanguage'
@@ -47,13 +48,6 @@ const copy = {
     aborted: 'تم إلغاء التثبيت أو تعذر إكماله.',
     error: 'تعذر فتح طلب التثبيت. استخدم قائمة المتصفح للتثبيت.',
   },
-}
-
-function isAppleMobile() {
-  return (
-    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  )
 }
 
 export function InstallApp({ station = false }: { station?: boolean }) {
@@ -132,7 +126,7 @@ export function InstallApp({ station = false }: { station?: boolean }) {
           </button>
         )}
       </div>
-      {open && <p className="install-guidance">{isAppleMobile() ? app.ios : app.other}</p>}
+      {open && <p className="install-guidance">{isAppleMobile(navigator) ? app.ios : app.other}</p>}
       {open && station && <p className="install-guidance">{text.station.pairing}</p>}
       {status && (
         <p className="install-guidance" role="status">

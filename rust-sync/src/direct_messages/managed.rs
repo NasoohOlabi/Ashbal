@@ -1,6 +1,10 @@
 //! Optional organization sender. No linked-device commands or personal sessions.
 use super::*;
 use ring::hmac;
+use sanad_core::messaging::{
+    outreach::is_opt_out,
+    whatsapp::{MAX_BATCH, WEBHOOK_LIMIT},
+};
 use std::env;
 
 mod dispatch;
@@ -113,7 +117,7 @@ async fn webhook(
     request: Request,
 ) -> Result<StatusCode, Problem> {
     let (parts, body) = request.into_parts();
-    let bytes = to_bytes(body, 1024 * 1024)
+    let bytes = to_bytes(body, WEBHOOK_LIMIT)
         .await
         .map_err(|_| Problem::TooLarge)?;
     let signature = single_header(&parts.headers, "x-hub-signature-256")
@@ -184,10 +188,7 @@ async fn ingest(tx: &Transaction<'_>, cfg: &Config, payload: &Value) -> Result<(
                     tx.execute("WITH eligible AS (SELECT p.revision,e.course_id FROM wa_permission p JOIN wa_destinations d USING(student,field,phone) JOIN course_enrollments e ON e.student_id=p.student AND e.active JOIN courses c ON c.id=e.course_id AND c.open WHERE p.phone=$1 AND 'general'=ANY(p.purposes) AND NOT EXISTS(SELECT 1 FROM wa_destinations other WHERE other.phone=p.phone AND other.student<>p.student)) UPDATE wa_managed m SET course=e.course_id,permission=e.revision FROM eligible e WHERE m.sender=$2 AND m.provider_id=$3 AND (SELECT count(*) FROM eligible)=1",&[&phone,&cfg.sender,&id]).await?;
                 }
                 tx.execute("INSERT INTO wa_inbox(sender,phone) VALUES($1,$2) ON CONFLICT(sender,phone) DO UPDATE SET closed=false",&[&cfg.sender,&phone]).await?;
-                if matches!(
-                    text.trim().to_lowercase().as_str(),
-                    "stop" | "unsubscribe" | "إيقاف" | "توقف" | "الغاء" | "إلغاء"
-                ) {
+                if is_opt_out(text) {
                     tx.query_one(
                         "SELECT pg_advisory_xact_lock(hashtextextended('wa:destination:'||$1,0))",
                         &[&phone],
@@ -280,7 +281,7 @@ async fn command(
                     return Err(Problem::Conflict);
                 }
             } else {
-                if !admin || input.recipients.is_empty() || input.recipients.len() > 100 {
+                if !admin || input.recipients.is_empty() || input.recipients.len() > MAX_BATCH {
                     return Err(Problem::Forbidden);
                 }
                 if !input.due.is_empty()&&(!ledger::iso_datetime(&input.due)||!tx.query_one("SELECT $1::text::timestamptz BETWEEN now() AND now()+interval '29 days'",&[&input.due]).await?.get::<_,bool>(0)){return Err(Problem::Invalid)}

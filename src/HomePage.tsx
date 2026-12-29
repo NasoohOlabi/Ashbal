@@ -139,7 +139,7 @@ export function HomePage({ onOpenApp, error }: { onOpenApp: () => void; error?: 
           if (connectedUser !== userId) disconnectSocket()
           setSignedIn(!!userId)
           if (!userId) return
-          const account = await getAccount(userId)
+          const account = await getAccount(userId, () => active && request === currentRequest)
           if (!active || request !== currentRequest) return
           const canRead =
             account.canRead &&

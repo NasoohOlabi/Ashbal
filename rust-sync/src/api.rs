@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use axum::{
     Json, Router,
@@ -8,10 +8,13 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, get, post},
 };
-use deadpool_postgres::{Manager, Pool, QueueMode, Runtime};
-use futures_util::StreamExt;
+use deadpool_postgres::Pool;
+use sanad_core::{
+    database::{PoolSettings, pool_no_tls},
+    http::{BodyReadError, bounded_body as read_bounded_body, encoding_quality},
+    security::require_origin,
+};
 use serde_json::{Value, json};
-use tokio_postgres::NoTls;
 
 pub(crate) mod notebook_delta;
 mod notebook_reads;
@@ -101,18 +104,13 @@ pub(crate) fn create(
     if secret.encode_utf16().count() < 32 {
         return Err("BETTER_AUTH_SECRET must contain at least 32 characters".into());
     }
-    let mut db: tokio_postgres::Config = database_url.parse()?;
-    db.connect_timeout(Duration::from_secs(10))
-        .application_name("ashbal-rust-api")
-        .options("-c statement_timeout=15000");
-    let pool = Pool::builder(Manager::new(db, NoTls))
-        .max_size(5)
-        // Reuse a warm connection so occasional reads don't refresh every
-        // Postgres backend opened during a burst.
-        .queue_mode(QueueMode::Lifo)
-        .wait_timeout(Some(Duration::from_secs(10)))
-        .runtime(Runtime::Tokio1)
-        .build()?;
+    let db: tokio_postgres::Config = database_url.parse()?;
+    let settings = PoolSettings {
+        application_name: "ashbal-rust-api".into(),
+        keepalives: db.get_keepalives(),
+        ..PoolSettings::default()
+    };
+    let pool = pool_no_tls(db, &settings)?;
     Ok(Api {
         pool,
         origin: origin.parse()?,
@@ -320,7 +318,13 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
     let from = headers
         .get(header::ORIGIN)
         .filter(|value| !value.is_empty());
-    if *method != Method::GET && *method != Method::HEAD && from != Some(&state.origin) {
+    if *method != Method::GET
+        && *method != Method::HEAD
+        && !state
+            .origin
+            .to_str()
+            .is_ok_and(|origin| require_origin(headers, origin))
+    {
         return error(StatusCode::FORBIDDEN, "Forbidden");
     }
     if from.is_some_and(|value| value != state.origin) {
@@ -545,16 +549,12 @@ pub(crate) fn write_error(problem: Error) -> Response {
 }
 
 async fn bounded_body(body: Body, limit: usize) -> Result<Vec<u8>, Error> {
-    let mut chunks = body.into_data_stream();
-    let mut bytes = Vec::new();
-    while let Some(chunk) = chunks.next().await {
-        let chunk = chunk.map_err(|error| Error::Other(error.into()))?;
-        if chunk.len() > limit - bytes.len() {
-            return Err(Error::TooLarge);
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+    read_bounded_body(body, limit)
+        .await
+        .map_err(|error| match error {
+            BodyReadError::TooLarge => Error::TooLarge,
+            BodyReadError::Read(error) => Error::Other(error.into()),
+        })
 }
 
 async fn read_body(body: Body) -> Result<Value, Error> {
@@ -563,38 +563,7 @@ async fn read_body(body: Body) -> Result<Value, Error> {
 }
 
 fn accepts_gzip(headers: &HeaderMap) -> bool {
-    let mut gzip = None;
-    let mut wildcard = None;
-    for value in headers.get_all(header::ACCEPT_ENCODING) {
-        let Ok(value) = value.to_str() else { continue };
-        for item in value.split(',') {
-            let mut parts = item.trim().split(';');
-            let encoding = parts.next().unwrap_or("").trim();
-            let mut quality = 1.0_f32;
-            for parameter in parts {
-                let Some((name, value)) = parameter.trim().split_once('=') else {
-                    quality = 0.0;
-                    break;
-                };
-                if !name.trim().eq_ignore_ascii_case("q") {
-                    quality = 0.0;
-                    break;
-                }
-                quality = value
-                    .trim()
-                    .parse::<f32>()
-                    .ok()
-                    .filter(|v| (0.0..=1.0).contains(v))
-                    .unwrap_or(0.0);
-            }
-            if encoding.eq_ignore_ascii_case("gzip") {
-                gzip = Some(quality);
-            } else if encoding == "*" {
-                wildcard = Some(quality);
-            }
-        }
-    }
-    gzip.or(wildcard).unwrap_or(0.0) > 0.0
+    encoding_quality(headers, "gzip") > 0.0
 }
 
 async fn notebook_slice(
@@ -1343,5 +1312,15 @@ mod snapshot_encoding_tests {
         assert!(!accepts_gzip(&headers));
         headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("*;q=0.5"));
         assert!(accepts_gzip(&headers));
+        headers.append(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("GZIP;q=0"),
+        );
+        assert!(!accepts_gzip(&headers));
+        headers.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("gzip;q=1;q=0.5, *;q=1"),
+        );
+        assert!(!accepts_gzip(&headers));
     }
 }

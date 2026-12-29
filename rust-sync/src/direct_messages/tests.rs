@@ -77,6 +77,26 @@ fn history_requires_a_valid_exclusive_cursor() {
     assert!(matches!(query.cursor(), Err(Problem::Invalid)));
 }
 
+#[test]
+fn direct_history_keeps_exclusive_sql_boundaries_and_page_order() {
+    assert_eq!(cursor_query(Cursor::Latest), ("sequence > $4", "DESC", 0));
+    assert_eq!(
+        cursor_query(Cursor::Before(52)),
+        ("sequence < $4", "DESC", 52)
+    );
+    assert_eq!(cursor_query(Cursor::After(0)), ("sequence > $4", "ASC", 0));
+
+    let newest = Cursor::Latest.page((1..=51).rev());
+    let oldest = Cursor::Before(52).page((1..=51).rev());
+    assert_eq!(newest.messages, (2..=51).collect::<Vec<_>>());
+    assert_eq!(oldest.messages, newest.messages);
+    assert!(newest.has_more && oldest.has_more);
+
+    let incremental = Cursor::After(0).page(1..=51);
+    assert_eq!(incremental.messages, (1..=50).collect::<Vec<_>>());
+    assert!(incremental.has_more);
+}
+
 #[tokio::test]
 #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn committed_messages_queue_private_push_for_the_recipient_session() {
@@ -161,6 +181,8 @@ async fn committed_messages_queue_private_push_for_the_recipient_session() {
         .request(&subscription, claimed[0].get("language"))
         .unwrap();
     assert_eq!(outbound.headers()["content-encoding"], "aes128gcm");
+    assert_eq!(outbound.headers()["topic"], "ashbal-direct-message");
+    assert_eq!(outbound.headers()["ttl"], "300");
     let decrypted = browser
         .decrypt(outbound.body().unwrap().as_bytes().unwrap())
         .unwrap();

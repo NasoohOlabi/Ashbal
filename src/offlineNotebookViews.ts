@@ -1,3 +1,8 @@
+import {
+  rememberSnapshotView,
+  selectSnapshotView,
+  snapshotViewKey,
+} from '@nasooholabi/sanad-core/indexeddb'
 import { z } from 'zod'
 import { eventSchema, type LedgerEvent } from '../shared/ledger'
 import { neonSnapshotSchema, neonTeacherSchema } from '../shared/neon'
@@ -35,7 +40,7 @@ export type SavedViews = z.infer<typeof savedViewsSchema>
 
 // Request and decoded fields may arrive in different orders.
 export function scopeKey(scope: NotebookFocus) {
-  return JSON.stringify(scope, Object.keys(scope).sort())
+  return snapshotViewKey(scope)
 }
 
 export function rememberView(
@@ -45,14 +50,10 @@ export function rememberView(
 ): SavedViews {
   const catalog = catalogSchema.parse(view)
   if (scope.kind === 'catalog') return { ...previous, catalog, slices: previous?.slices ?? [] }
-  const slice = { scope, changes: [] }
-  let count = 1
-  const slices = (previous?.slices ?? []).filter((entry) => {
-    if (entry.scope.kind !== scope.kind) return true
-    if (scopeKey(entry.scope) === scopeKey(slice.scope)) return false
-    return ++count <= recentPerKind
-  })
-  return { ...previous, catalog, slices: [slice, ...slices] }
+  const slices = rememberSnapshotView(previous?.slices ?? [], scope, recentPerKind).map(
+    (entry) => ({ scope: entry.scope, changes: [...entry.changes] }),
+  )
+  return { ...previous, catalog, slices }
 }
 
 export function selectView(
@@ -73,8 +74,8 @@ export function selectView(
       if (scope.kind === 'summary' || scope.kind === 'register') scope = { kind: 'summary', course }
     }
   }
-  const key = scopeKey(scope)
-  return saved.slices.find((item) => scopeKey(item.scope) === key)
+  const selected = selectSnapshotView(saved.slices, scope)
+  return selected && { scope: selected.scope, changes: [...selected.changes] }
 }
 
 export function savedView(

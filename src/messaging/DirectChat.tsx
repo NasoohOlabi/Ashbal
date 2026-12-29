@@ -1,3 +1,4 @@
+import { composerKey, mergeMessages } from '@nasooholabi/sanad-core/messaging'
 import { Button } from '@base-ui/react/button'
 import { MessageCircle } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -22,12 +23,6 @@ import { messageLabels } from './messageLabels'
 type Chat = { room: DirectRoom; messages: DirectMessage[]; hasOlder: boolean }
 type ChatState = { kind: 'loading' | 'error' | 'denied' } | { kind: 'ready'; chat: Chat }
 type SendState = { kind: 'sending' | 'uncertain'; draft: MessageDraft }
-
-function mergeMessages(existing: DirectMessage[], received: DirectMessage[]) {
-  const byId = new Map(existing.map((message) => [message.id, message]))
-  for (const message of received) byId.set(message.id, message)
-  return [...byId.values()].sort((a, b) => a.sequence - b.sequence)
-}
 
 export function DirectChat({
   userId,
@@ -333,18 +328,10 @@ export function DirectChat({
                 readOnly={delivery !== null}
                 onChange={setInput}
                 onKeyDown={(event) => {
-                  if (
-                    event.key !== 'Enter' ||
-                    event.shiftKey ||
-                    event.ctrlKey ||
-                    event.altKey ||
-                    event.metaKey ||
-                    event.nativeEvent.isComposing ||
-                    event.nativeEvent.keyCode === 229
-                  )
-                    return
+                  const action = composerKey(event.nativeEvent, sendDisabled)
+                  if (action === 'native') return
                   event.preventDefault()
-                  if (!sendDisabled && !event.repeat) event.currentTarget.form?.requestSubmit()
+                  if (action === 'send') event.currentTarget.form?.requestSubmit()
                 }}
                 sendLabel={delivery?.kind === 'uncertain' ? labels.retrySend : labels.send}
                 disabled={sendDisabled}

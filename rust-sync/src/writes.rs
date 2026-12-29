@@ -1,3 +1,6 @@
+use sanad_core::sync::parse_revisions;
+pub(crate) use sanad_core::wire::receipt_fingerprint;
+
 #[derive(Debug)]
 pub(crate) enum StudentNameError {
     LastNameRequired,
@@ -90,10 +93,7 @@ pub(crate) async fn check_revisions(
                 .ok_or(Error::Invalid)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let revisions: Vec<_> = base.split(',').collect();
-    if ids.len() != revisions.len() || revisions.iter().any(|r| r.parse::<u64>().is_err()) {
-        return Err(Error::Invalid);
-    }
+    let revisions = parse_revisions(base, ids.len()).ok_or(Error::Invalid)?;
     let revision = if matches!(table, "teachers" | "groups") {
         "saved.xmin::text"
     } else {
@@ -112,19 +112,6 @@ pub(crate) async fn check_revisions(
         return Err(Error::Conflict);
     }
     Ok(())
-}
-
-// Match PostgreSQL encode(sha256(convert_to(..., 'UTF8')), 'hex') for existing receipts.
-pub(crate) fn receipt_fingerprint(serialized: &str) -> String {
-    use ring::digest::{SHA256, digest};
-    use std::fmt::Write;
-
-    let hash = digest(&SHA256, serialized.as_bytes());
-    let mut hex = String::with_capacity(64);
-    for byte in hash.as_ref() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    hex
 }
 
 #[test]

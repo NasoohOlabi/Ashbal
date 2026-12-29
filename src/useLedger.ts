@@ -1,3 +1,4 @@
+import { createPendingBatchGuard } from '@nasooholabi/sanad-core/sync'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
@@ -24,6 +25,7 @@ import {
   apiUrl,
   getNotebook,
   getNotebookView,
+  isStaleAccountRead,
   savesNetworkData,
   type NotebookFocus,
   type NotebookView,
@@ -56,6 +58,7 @@ import {
   type CommittedNotebook,
 } from './offlineAttendanceStore'
 import { syncOfflineAttendance, syncOfflineStudent } from './offlineAttendanceSync'
+import { prepareOfflineQueues } from './offlineDatabase'
 import { offlineNotebook, overlayNotebook } from './offlineNotebookData'
 import { readCoursePreference } from './queryState'
 import { offlineAttendanceRecordSchema } from '../shared/offlineAttendance'
@@ -83,6 +86,14 @@ export type SaveStudentProfile = (
 const foreignPendingMessage =
   'A pending batch belongs to another account or an old link. Copy the pending batch from browser storage and contact your administrator to reconcile it before saving.'
 const pendingLock = 'halaqa-pending'
+function pendingGuard(key: string) {
+  return createPendingBatchGuard({
+    storage: localStorage,
+    key,
+    prefixes: ['halaqa-pending-v1:', 'halaqa-pending-neon:'],
+    parse: (value) => eventSchema.parse(value),
+  })
+}
 const locksUnavailableMessage =
   'This browser cannot safely coordinate saves between tabs. Use a current browser with Web Locks support.'
 
@@ -436,6 +447,8 @@ export function useLedger(
         grant.account.canWrite !== snapshot.teacher.canWrite ||
         grant.account.expiresAt !== snapshot.teacher.expiresAt)
     ) {
+      await prepareOfflineQueues()
+      if (!isCurrent()) return false
       authorizeLocalGrant(neonUserId, snapshot.teacher)
       cacheKey = snapshotKey(neonUserId)
     }
@@ -593,7 +606,12 @@ export function useLedger(
         }
         return accepted
       } catch (cause) {
-        if (controller.signal.aborted || !isCurrent() || requestedFocus.current.key !== view.key)
+        if (
+          controller.signal.aborted ||
+          !isCurrent() ||
+          requestedFocus.current.key !== view.key ||
+          isStaleAccountRead(cause)
+        )
           return false
         if (cause instanceof NeonRequestError && (cause.status === 401 || cause.status === 403)) {
           if (cause.status === 403) clearOfflineAccess()
@@ -952,7 +970,7 @@ export function useLedger(
         }
         if (!retry) {
           try {
-            localStorage.setItem(key, serialized)
+            pendingGuard(key).persist(JSON.parse(serialized))
           } catch {
             const reason =
               'Could not persist the pending batch. No write was sent; restore browser storage before saving.'
@@ -966,7 +984,7 @@ export function useLedger(
           writeStarted = true
           await postCorrections(neonUserId, batch)
           if (!isCurrent()) return false
-          localStorage.removeItem(key)
+          pendingGuard(key).clear({ key, raw: serialized, records: batch })
           return true
         }
         const cached = confirmed.current
@@ -995,7 +1013,7 @@ export function useLedger(
           const response = await postEvents(neon.userId, remaining)
           if (!isCurrent()) return false
           if (!response) {
-            localStorage.removeItem(key)
+            pendingGuard(key).clear({ key, raw: serialized, records: batch })
             needsRefresh = true
             return true
           }
@@ -1017,7 +1035,7 @@ export function useLedger(
             })
             .catch(() => {})
         if (!isCurrent()) return false
-        localStorage.removeItem(key)
+        pendingGuard(key).clear({ key, raw: serialized, records: batch })
         return true
       })
       if (!saved || !isCurrent()) return false
@@ -1026,7 +1044,7 @@ export function useLedger(
       announceSaved()
       return true
     } catch (cause) {
-      if (!isCurrent()) return false
+      if (!isCurrent() || isStaleAccountRead(cause)) return false
       setError(
         `${errorText(cause)}${writeStarted ? ' The save may already have reached the server. Retry the same pending batch to avoid counting it twice.' : ''}`,
       )
@@ -1161,7 +1179,7 @@ export function useLedger(
       await withPendingLocks(key, () => {
         if (localStorage.getItem(key) !== JSON.stringify(pending))
           throw new Error('The pending batch changed in another tab. Reload before discarding.')
-        localStorage.removeItem(key)
+        pendingGuard(key).clear({ key, raw: JSON.stringify(pending), records: pending })
         setPending([])
         setError('')
       })

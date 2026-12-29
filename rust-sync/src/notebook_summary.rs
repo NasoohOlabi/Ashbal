@@ -127,10 +127,8 @@ impl Fold {
             return;
         }
         match payload {
-            Payload::Note { student_id, .. } => {
-                if !student_id.is_empty() {
-                    *self.notes.entry(student_id.to_owned()).or_default() += 1;
-                }
+            Payload::Note { student_id, .. } if !student_id.is_empty() => {
+                *self.notes.entry(student_id.to_owned()).or_default() += 1;
             }
             Payload::Attendance {
                 student_id,

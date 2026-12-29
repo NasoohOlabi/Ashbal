@@ -1,19 +1,19 @@
-import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { expect, test, vi } from 'vitest-runner'
+import { bundleServiceWorker, serviceWorkerSource } from '../scripts/service-worker'
 
 test('a background push shows a private alert and opens the Messages inbox', async () => {
   const handlers = new Map<string, (event: unknown) => void>()
   const showNotification = vi.fn().mockResolvedValue(undefined)
   const openWindow = vi.fn().mockResolvedValue(undefined)
   const close = vi.fn()
-  runInNewContext(readFileSync('src/serviceWorker.js', 'utf8'), {
-    scope: new URL('https://ashbal.example.test/'),
+  const source = serviceWorkerSource(await bundleServiceWorker(), 'current', ['index.html'])
+  runInNewContext(source, {
     URL,
     self: {
       addEventListener: (type: string, handler: (event: unknown) => void) =>
         handlers.set(type, handler),
-      registration: { showNotification },
+      registration: { scope: 'https://ashbal.example.test/', showNotification },
       clients: { openWindow },
     },
   })

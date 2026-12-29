@@ -6,6 +6,20 @@ The server enforces the [role permissions](roles.md) and grant expiry on each re
 
 See [stale edits](stale-writes.md) for observed revisions, compatibility and offline write ordering.
 
+## Sanad Core integration
+
+The web server and browser use [Sanad Core v0.1.0](https://github.com/NasoohOlabi/sanad-core/releases/tag/v0.1.0). Cargo locks the Git revision and Bun locks the compiled release archive. The archive's SHA-256 is `50b352c549100891f37f6636ef09c52388ae60f3813529364a316f25a3ceb21d`. A clean build needs no sibling checkout.
+
+The Rust web server uses shared HTTP, session, credential, OAuth, messaging, snapshot delta and receipt utilities. Ashbal still checks course, roster and grant permissions in the server routes and applies domain changes in the existing database transactions. A subscription, cached projection or browser claim cannot confer access.
+
+In the browser, [account requests](../src/accountRequest.ts) and [private reads](../src/neon.ts) adapt edit identities, ordered revisions and conditional reads to Ashbal's endpoints. A local cancellation can have status 409. Only an HTTP conflict carries a parsed Ashbal error. A cancelled read cannot supply a previous account's data or send a write again. A successful POST already observed by the browser still reaches its caller if cancellation races the response.
+
+The [session transport](../src/sessionFetch.ts) verifies the destination against the current window's HTTP or HTTPS origin and rejects URL credentials. Requests use the verified absolute URL, same-origin cookies, no referrer and no redirect following. Reads keep `same-origin` mode. For POST, `cors` mode preserves the real Origin in WebKit on pages with a no-referrer policy. The server still rejects a missing, null or foreign Origin. The same guard covers device switching and peer authorization and discovery.
+
+Refreshing a profile name or recording completion of the queue upgrade preserves a pending read for the same grant. A change to the login, grant generation, account ID, role, permissions or expiry invalidates it. Cross-tab checks compare both values in the storage event so a temporary change still takes effect if a second write restores the previous grant. A delayed notice that another tab created the grant triggers a fresh access check unless this tab already validated that exact grant and it still matches shared storage. This protects in-flight drafts and their delivery IDs.
+
+Sanad coordinates role replicas, offline replay, edit dependencies and batched reads. Ashbal keeps the [durable formats and recovery rules](sync-design.md#upgrade-and-rollback), including the exact journal targets, student projections, notebook delta bases and attendance correction IDs. The [browser worker](pwa.md#offline-and-updates) and the site bundle ship together. The public cache stays separate from every account's data.
+
 ## Staff workspace
 
 `src/Workspace.tsx` owns navigation, shared projections and the active notebook. Attendance, roster, student details, summary and history each render in their own `Workspace*.tsx` module. The notebook keeps `useWorkspaceAttendance` mounted across navigation so pending enrollment attempts retain their original request IDs when the teacher returns.

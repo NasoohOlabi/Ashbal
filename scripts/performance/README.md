@@ -201,7 +201,7 @@ Use `-IsolateDatabase` to restore the same fixture into a fresh PostgreSQL conta
 
 For a runtime comparison, run `./scripts/performance/pair.ps1 -ControlImage ashbal-perf:candidate -CandidateImage ashbal-runtime:native-v1 -Label runtime-ab` after preparing the current migrations. The two web containers receive the same requests against separate copies of the small fixture. The report stores response digests and statuses. Add `-KeepRunning` to inspect the two loopback endpoints on ports 48717 and 48727. Stop `ashbal-pair-control` and `ashbal-pair-candidate` and drop `ashbal_pair_control` and `ashbal_pair_candidate` on the disposable `ashbal-perf-db` before re-creating a retained pair.
 
-When Cargo registry downloads are unavailable in Docker, run `cargo fetch --locked --manifest-path rust-sync/Cargo.toml` on the host and use `build.ps1 -UseCachedRuntime`. It builds the frontend with the installed npm packages and builds Rust in an offline Docker container using the host Cargo registry and the same Bookworm compiler as the Dockerfile.
+When Cargo registry downloads are unavailable in Docker, run `cargo fetch --locked --manifest-path rust-sync/Cargo.toml` on the host and use `build.ps1 -UseCachedRuntime`. It builds the frontend with the installed npm packages and builds Rust in an offline Docker container using the host Cargo registry and Git dependency cache and the same Bookworm compiler as the Dockerfile.
 
 ## Notebook memory
 

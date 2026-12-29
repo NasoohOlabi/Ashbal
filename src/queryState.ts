@@ -1,3 +1,12 @@
+import {
+  queryHref as buildQueryHref,
+  readTableStates,
+  sanitizedSearch as cleanSearch,
+  updateTableState,
+  viewLinkFrom as buildViewLink,
+  type SearchPolicy,
+  type TableState,
+} from '@nasooholabi/sanad-core/navigation'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
 import { appViewQueryKeys } from './appViewQueryKeys'
@@ -262,9 +271,24 @@ export function useDawnPeriod() {
   return [period, selectPeriod] as const
 }
 
+const searchPolicy: SearchPolicy = {
+  keys: allowedKeys,
+  normalize: normalizeRoute,
+  tables: {},
+  reset: [
+    {
+      on: ['view', 'tab', 'course', 'courseView', 'student', 'q', 'group'],
+      clear: ['before', 'historyEnd'],
+    },
+    { on: ['view', 'course', 'courseView'], clear: ['rosterGroup', 'rosterGroupView'] },
+  ],
+}
+
 export function sanitizedSearch(search: string) {
-  const query = new URLSearchParams(search)
-  for (const key of [...query.keys()]) if (!allowedKeys.has(key)) query.delete(key)
+  return cleanSearch(search, searchPolicy)
+}
+
+function normalizeRoute(query: URLSearchParams) {
   if (query.get('view') !== 'homework')
     for (const key of [...query.keys()]) if (key.startsWith('homework')) query.delete(key)
   if (!['memorization', 'record-pages'].includes(query.get('view') ?? ''))
@@ -291,10 +315,19 @@ export function sanitizedSearch(search: string) {
     query.set('tab', 'attendance')
     for (const key of ['from', 'to', 'student', 'q', 'group']) query.delete(key)
   }
-  const tables = query.get('tables')
-  if (tables && tables.length <= maxTableStateLength && isLegacyTableState(tables))
-    query.set('tables', encodeTableState(tables))
-  return query
+  if (query.get('settingsSection') !== 'qr-cards') {
+    for (const key of [
+      'qrScope',
+      'qrGroup',
+      'qrCourse',
+      'qrCourseStudents',
+      'qrIncludeInactive',
+      'qrMissingCard',
+      'qrCardFilter',
+      'qrAttended',
+    ])
+      query.delete(key)
+  }
 }
 
 function isSettingsHub(query: URLSearchParams) {
@@ -474,15 +507,8 @@ export function settingsDestination(
   }
 }
 
-function publicHash(hash: string) {
-  const value = hash.startsWith('#') ? hash.slice(1) : hash
-  if (!value || new URLSearchParams(value).has('access')) return ''
-  return `#${value}`
-}
-
 export function viewLinkFrom(url: URL) {
-  const search = sanitizedSearch(url.search).toString()
-  return `${url.origin}${url.pathname}${search ? `?${search}` : ''}${publicHash(url.hash)}`
+  return buildViewLink(url, searchPolicy)
 }
 
 export function currentViewLink() {
@@ -490,45 +516,7 @@ export function currentViewLink() {
 }
 
 export function queryHref(values: Record<string, string>) {
-  const query = sanitizedSearch(window.location.search)
-  if (
-    ['view', 'tab', 'course', 'courseView', 'student', 'q', 'group'].some(
-      (key) => key in values && (query.get(key) ?? '') !== values[key],
-    )
-  ) {
-    query.delete('before')
-    query.delete('historyEnd')
-  }
-  if (
-    ['view', 'course', 'courseView'].some(
-      (key) => key in values && (query.get(key) ?? '') !== values[key],
-    )
-  ) {
-    query.delete('rosterGroup')
-    query.delete('rosterGroupView')
-  }
-  for (const [key, value] of Object.entries(values)) {
-    if (!allowedKeys.has(key)) continue
-    if (value) query.set(key, value)
-    else query.delete(key)
-  }
-  sanitizeMessageNavigation(query)
-  clearSettingsSearchOutsideHub(query)
-  if (query.get('settingsSection') !== 'qr-cards') {
-    for (const key of [
-      'qrScope',
-      'qrGroup',
-      'qrCourse',
-      'qrCourseStudents',
-      'qrIncludeInactive',
-      'qrMissingCard',
-      'qrCardFilter',
-      'qrAttended',
-    ])
-      query.delete(key)
-  }
-  const search = query.toString()
-  return window.location.pathname + (search ? `?${search}` : '')
+  return buildQueryHref(new URL(window.location.href), values, searchPolicy)
 }
 
 function workspaceChain(query: URLSearchParams) {
@@ -824,49 +812,12 @@ export function navigateNotebook(
   navigateWorkspaceTab(notebookDestination(tab, defaultCourse, values))
 }
 
-const tableStateSchema = z.object({
-  sorting: z.array(z.object({ id: z.string().max(100), desc: z.boolean() })).max(30),
-  filters: z.array(z.object({ id: z.string().max(100), value: z.string().max(200) })).max(30),
-})
-type TableState = z.infer<typeof tableStateSchema>
 const emptyTableState: TableState = { sorting: [], filters: [] }
-const maxTableStateLength = 10000
 
-function isLegacyTableState(value: string) {
-  return value.trimStart().startsWith('{')
-}
-
-function encodeTableState(json: string) {
-  // Some share targets decode URL escapes before detecting links in pasted text.
-  const bytes = Array.from(new TextEncoder().encode(json), (byte) => String.fromCharCode(byte))
-  return btoa(bytes.join('')).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-}
-
-function readTableStates(search: string) {
-  const raw = new URLSearchParams(search).get('tables')
-  // UTF-8 can use three bytes per UTF-16 code unit, then Base64 uses four characters per three bytes.
-  if (!raw || raw.length > maxTableStateLength * 4) return {}
-  try {
-    const json = isLegacyTableState(raw)
-      ? raw
-      : new TextDecoder('utf-8', { fatal: true }).decode(
-          Uint8Array.from(atob(raw.replaceAll('-', '+').replaceAll('_', '/')), (byte) =>
-            byte.charCodeAt(0),
-          ),
-        )
-    if (json.length > maxTableStateLength) return {}
-    return z.record(z.string().max(100), tableStateSchema).safeParse(JSON.parse(json)).data ?? {}
-  } catch {
-    return {}
-  }
-}
 export function useTableQuery(id: string) {
   const search = useSyncExternalStore(subscribe, workspaceSearch)
   return readTableStates(search)[id] ?? emptyTableState
 }
 export function setTableQuery(id: string, state: TableState) {
-  const states = readTableStates(window.location.search)
-  if (!state.sorting.length && !state.filters.length) delete states[id]
-  else states[id] = state
-  setQuery({ tables: Object.keys(states).length ? encodeTableState(JSON.stringify(states)) : '' })
+  setQuery({ tables: updateTableState(window.location.search, id, state) })
 }

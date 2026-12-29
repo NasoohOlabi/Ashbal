@@ -7,6 +7,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::digest::{SHA256, digest};
+use sanad_core::http::{encoding_quality, if_none_match};
 
 fn decoded_path(path: &str) -> Option<String> {
     let bytes = path.as_bytes();
@@ -54,45 +55,6 @@ fn content_type(path: &Path) -> &'static str {
         "ttf" => "font/ttf",
         "otf" => "font/otf",
         _ => "application/octet-stream",
-    }
-}
-
-// Explicit coding preferences override the wildcard; invalid quality values are ignored.
-fn encoding_quality(headers: &HeaderMap, coding: &str) -> f32 {
-    let mut explicit = None;
-    let mut wildcard = None;
-    for item in headers
-        .get_all(header::ACCEPT_ENCODING)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-    {
-        let mut parts = item.trim().split(';');
-        let name = parts.next().unwrap_or("").trim();
-        let mut quality = Some(1.0_f32);
-        for parameter in parts {
-            let Some((key, value)) = parameter.trim().split_once('=') else {
-                quality = None;
-                break;
-            };
-            if key.trim().eq_ignore_ascii_case("q") {
-                quality = value
-                    .trim()
-                    .parse::<f32>()
-                    .ok()
-                    .filter(|q| q.is_finite() && (0.0..=1.0).contains(q));
-            }
-        }
-        if name.eq_ignore_ascii_case(coding) {
-            explicit = Some(quality.unwrap_or(0.0));
-        } else if name == "*" {
-            wildcard = Some(quality.unwrap_or(0.0));
-        }
-    }
-    if coding == "identity" {
-        explicit.unwrap_or(if wildcard == Some(0.0) { 0.0 } else { 1.0 })
-    } else {
-        explicit.or(wildcard).unwrap_or(0.0)
     }
 }
 
@@ -170,13 +132,7 @@ pub(crate) fn serve(root: &Path, method: &Method, path: &str, headers: &HeaderMa
         .header(header::CACHE_CONTROL, cache)
         .header("x-content-type-options", "nosniff");
     let response = if let Some(tag) = tag {
-        let unchanged = headers
-            .get_all(header::IF_NONE_MATCH)
-            .iter()
-            .filter_map(|value| value.to_str().ok())
-            .flat_map(|value| value.split(','))
-            .map(str::trim)
-            .any(|value| value == "*" || value.strip_prefix("W/").unwrap_or(value) == &tag[2..]);
+        let unchanged = if_none_match(headers, &tag);
         let response = response.header(header::ETAG, tag);
         if unchanged {
             return response
@@ -314,6 +270,28 @@ mod tests {
         );
         let cached = serve(&root, &Method::GET, "/", &headers);
         assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+        let tag = headers.remove(header::IF_NONE_MATCH).unwrap();
+        headers.insert(
+            header::IF_NONE_MATCH,
+            r#"W/"unrelated,*,opaque-tag""#.parse().unwrap(),
+        );
+        assert_eq!(
+            serve(&root, &Method::GET, "/", &headers).status(),
+            StatusCode::OK
+        );
+        headers.append(
+            header::IF_NONE_MATCH,
+            tag.to_str()
+                .unwrap()
+                .trim_start_matches("W/")
+                .parse()
+                .unwrap(),
+        );
+        let cached = serve(&root, &Method::GET, "/", &headers);
+        assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(cached.headers()[header::ETAG], tag);
+        assert_eq!(cached.headers()[header::CACHE_CONTROL], "no-cache");
+        assert_eq!(cached.headers()[header::VARY], "accept-encoding");
         std::fs::write(root.join("index.html"), "new").unwrap();
         assert_eq!(
             serve(&root, &Method::GET, "/", &headers).status(),

@@ -73,27 +73,21 @@ use axum::{
     Router,
     body::Body,
     extract::Request,
-    http::{Extensions, HeaderMap, StatusCode, Version, header},
+    http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{any, get},
 };
-use futures_util::future::poll_fn;
-use serde::Deserialize;
-use socketioxide::{
-    SocketIo,
-    extract::{SocketRef, TryData},
-    handler::ConnectHandler,
+use futures_util::StreamExt;
+use sanad_core::{
+    database,
+    http::CompressibleJson,
+    notifications::PostgresListener,
+    runtime::{Backoff, shutdown_signal},
+    transport::{self, SocketAuth, SocketGrant, SocketPolicy},
 };
-use tokio_postgres::{AsyncMessage, NoTls};
+use socketioxide::SocketIo;
 use tower::ServiceExt;
-use tower_http::compression::{
-    CompressionLayer, CompressionLevel,
-    predicate::{Predicate, SizeAbove},
-};
-
-#[derive(Clone)]
-struct JsonProjection;
 
 async fn mark_json_projection(req: Request, next: Next) -> Response {
     // Opt in exact read projections only. In particular, keep credentials, pairing
@@ -120,159 +114,44 @@ async fn mark_json_projection(req: Request, next: Next) -> Response {
                 | "/api/public/dawn-milestones"
         );
     let mut response = next.run(req).await;
-    if projection
-        && response.status() == StatusCode::OK
-        && !response.headers().contains_key(header::SET_COOKIE)
-        && response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| value.split(';').next() == Some("application/json"))
-    {
-        response.extensions_mut().insert(JsonProjection);
+    if projection {
+        response.extensions_mut().insert(CompressibleJson);
     }
     response
 }
 
 fn compress_json(app: Router) -> Router {
-    app.layer(middleware::from_fn(mark_json_projection)).layer(
-        CompressionLayer::new()
-            .quality(CompressionLevel::Fastest)
-            .compress_when(SizeAbove::new(1024).and(
-                |_: StatusCode, _: Version, _: &HeaderMap, extensions: &Extensions| {
-                    extensions.get::<JsonProjection>().is_some()
-                },
-            )),
-    )
+    sanad_core::http::compress_json(app.layer(middleware::from_fn(mark_json_projection)))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all_fields = "camelCase", untagged)]
-enum Auth {
-    Browser { user_id: String },
-    Desktop { token: String },
-}
-
-async fn gate(
-    req: Request,
-    next: Next,
-    origin: String,
-    mut shutdown: tokio::sync::watch::Receiver<()>,
-) -> Response {
-    if req.uri().path().starts_with("/socket.io") && req.uri().path() != "/socket.io/" {
-        return StatusCode::NOT_FOUND.into_response();
+fn workspace_listener(database_url: &str) -> Result<PostgresListener, Box<dyn std::error::Error>> {
+    let mut config: tokio_postgres::Config = database_url.parse()?;
+    if config.get_application_name().is_none() {
+        config.application_name("ashbal-rust-workspace-listener");
     }
-    if req.uri().path() == "/socket.io/" {
-        let h = req.headers();
-        if h.get(header::ORIGIN)
-            .is_some_and(|v| !v.is_empty() && v.as_bytes() != origin.as_bytes())
-            || h.get("sec-fetch-site")
-                .is_some_and(|v| !v.is_empty() && v.as_bytes() != b"same-origin")
-        {
-            return (StatusCode::FORBIDDEN, "Forbidden").into_response();
-        }
-        if !h.contains_key(header::COOKIE)
-            && !h
-                .get(header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .is_some_and(|v| v.starts_with("Bearer "))
-        {
-            return (
-                StatusCode::FORBIDDEN,
-                axum::Json(serde_json::json!({"code": 4, "message": {}})),
-            )
-                .into_response();
-        }
-        if req.method() == axum::http::Method::GET {
-            // A pending Engine.IO poll can outlive its disconnected Socket.IO namespace.
-            return tokio::select! {
-                response = next.run(req) => response,
-                _ = shutdown.changed() => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-            };
-        }
-    }
-    next.run(req).await
+    Ok(PostgresListener::new(
+        config,
+        &["wartaq_workspace_changed"],
+    )?)
 }
 
-async fn listen(database_url: String, io: SocketIo) {
-    let mut delay = 250;
+async fn listen(listener: PostgresListener, io: SocketIo) {
+    let mut delay = Backoff::default();
     loop {
-        let result = async {
-            let mut config: tokio_postgres::Config = database_url.parse()?;
-            let url = url::Url::parse(&database_url)?;
-            if !url.query_pairs().any(|(key, _)| key == "application_name") {
-                config.application_name("ashbal-rust-workspace-listener");
-            }
-            let (client, mut connection) =
-                tokio::time::timeout(Duration::from_secs(10), config.connect(NoTls)).await??;
-            let startup = async {
-                let query = client.batch_execute("LISTEN wartaq_workspace_changed");
-                tokio::pin!(query);
-                loop {
-                    tokio::select! {
-                        result = &mut query => break result.map_err(|_| "LISTEN failed"),
-                        message = poll_fn(|cx| connection.poll_message(cx)) => {
-                            if !matches!(message, Some(Ok(_))) { break Err("listener disconnected"); }
-                        }
-                    }
-                }
-            };
-            tokio::time::timeout(Duration::from_secs(10), startup).await??;
-            delay = 250;
+        if let Ok(mut notifications) = listener.subscribe_no_tls().await {
+            delay.reset();
+            // Always repair changes missed during a disconnect before forwarding new hints.
             let _ = io.emit("workspace:changed", &[(); 0]).await;
-            while let Some(message) = poll_fn(|cx| connection.poll_message(cx)).await {
-                match message {
-                    Ok(AsyncMessage::Notification(n)) if n.channel() == "wartaq_workspace_changed" => {
-                        if n.payload() == "ledger" {
-                            let _ = io.emit("workspace:changed", &"ledger").await;
-                        } else {
-                            let _ = io.emit("workspace:changed", &[(); 0]).await;
-                        }
-                    }
-                    Ok(_) => {},
-                    Err(_) => break,
+            while let Some(Ok(notice)) = notifications.next().await {
+                if notice.payload() == "ledger" {
+                    let _ = io.emit("workspace:changed", &"ledger").await;
+                } else {
+                    let _ = io.emit("workspace:changed", &[(); 0]).await;
                 }
             }
-            Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
         }
-        .await;
-        let _ = result;
         eprintln!("Workspace notification listener disconnected");
-        tokio::time::sleep(Duration::from_millis(delay)).await;
-        delay = (delay * 2).min(10_000);
-    }
-}
-
-async fn shutdown_signal() {
-    #[cfg(unix)]
-    {
-        let mut terminate =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                .expect("signal handler");
-        tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = terminate.recv() => {} }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
-}
-
-async fn reclaim_memory(pool: deadpool_postgres::Pool) {
-    loop {
-        tokio::time::sleep(Duration::from_secs(15)).await;
-        if pool.status().size == 0 {
-            continue;
-        }
-        production_db::retire_idle(&pool, Duration::from_secs(120));
-
-        // Large reads can leave free pages below live allocations in several
-        // arenas. Return them off the request path, including after cancellations.
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        let _ = tokio::task::spawn_blocking(|| {
-            // SAFETY: glibc's malloc_trim is thread-safe and takes only a padding size.
-            unsafe { libc::malloc_trim(0) };
-        })
-        .await;
+        tokio::time::sleep(delay.next_delay()).await;
     }
 }
 
@@ -316,63 +195,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assistant_agent,
         assistant_build,
     );
-    let (socket_service, io) = SocketIo::builder().max_payload(4096).build_svc();
-    io.ns(
-        "/",
-        (async || {}).with({
-            let pool = pool.clone();
-            let issuer = format!("{origin}/api/auth");
-            move |socket: SocketRef, TryData(auth): TryData<Auth>| {
-                let api = api.clone();
-                let pool = pool.clone();
-                let issuer = issuer.clone();
-                async move {
-                    match auth.map_err(|_| "Unauthorized")? {
-                        Auth::Browser { user_id } => {
-                            if socket
-                                .req_parts()
-                                .headers
-                                .contains_key(header::AUTHORIZATION)
-                                || !(1..=128).contains(&user_id.encode_utf16().count())
-                                || !api
-                                    .authorize_socket(&socket.req_parts().headers, &user_id)
-                                    .await
-                            {
-                                return Err("Unauthorized");
-                            }
-                        }
-                        Auth::Desktop { token } => {
-                            let headers = &socket.req_parts().headers;
-                            if headers
-                                .get(header::AUTHORIZATION)
-                                .and_then(|h| h.to_str().ok())
-                                != Some(format!("Bearer {token}").as_str())
-                            {
-                                return Err("Unauthorized");
-                            }
-                            let Some((_, expires)) =
-                                oauth_grant::attendance_courses(&pool, &issuer, headers, false)
-                                    .await
-                                    .map_err(|_| "Unauthorized")?
-                            else {
-                                return Err("Unauthorized");
-                            };
-                            let delay =
-                                expires.saturating_sub(oauth::now_seconds() as i64).max(0) as u64;
-                            tokio::spawn(async move {
-                                tokio::time::sleep(Duration::from_secs(delay)).await;
-                                let _ = socket.disconnect();
-                            });
-                        }
-                    }
-                    Ok(())
-                }
-            }
-        }),
-    );
+    let (stop_polls, shutdown) = tokio::sync::watch::channel(false);
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     let address = listener.local_addr()?;
-    let task = tokio::spawn(listen(database_url, io.clone()));
+    let notifications = workspace_listener(&database_url)?;
     tokio::spawn(assistant::expire(pool.clone()));
     let mut app = Router::new()
         .merge(routes)
@@ -466,7 +292,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
     );
     if production {
-        tokio::spawn(reclaim_memory(pool.clone()));
+        tokio::spawn(database::maintain_pool(
+            pool.clone(),
+            Duration::from_secs(120),
+            Duration::from_secs(15),
+            true,
+            shutdown.clone(),
+        ));
         tokio::spawn(production_db::maintain(pool.clone()));
         app = app.route(
             "/health",
@@ -540,23 +372,54 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }));
     app = compress_json(app);
-    let (stop_polls, shutdown) = tokio::sync::watch::channel(());
-    let app = app
-        .route_service("/socket.io/", socket_service)
-        .layer(middleware::from_fn(move |req, next| {
-            gate(req, next, origin.clone(), shutdown.clone())
-        }));
+    let issuer = format!("{origin}/api/auth");
+    let (app, io) = transport::attach(
+        app,
+        SocketPolicy::BrowserOrBearer,
+        &origin,
+        None,
+        shutdown,
+        move |auth, headers| {
+            let api = api.clone();
+            let issuer = issuer.clone();
+            async move {
+                match auth {
+                    SocketAuth::Browser { user_id } => api
+                        .authorize_socket(&headers, &user_id)
+                        .await
+                        .then(SocketGrant::default),
+                    SocketAuth::Desktop { .. } => {
+                        // Sanad binds the handshake token to Authorization. Recheck the
+                        // attendance grant and use its absolute expiration for disconnect.
+                        let (_, expires) =
+                            oauth_grant::attendance_courses(api.pool(), &issuer, &headers, false)
+                                .await
+                                .ok()??;
+                        let expiry = std::time::UNIX_EPOCH
+                            .checked_add(Duration::from_secs(expires.try_into().ok()?))?;
+                        Some(SocketGrant {
+                            expires_at: Some(expiry),
+                            ..Default::default()
+                        })
+                    }
+                }
+            }
+        },
+    )?;
+    let task = tokio::spawn(listen(notifications, io.clone()));
     println!("Listening on http://127.0.0.1:{}", address.port());
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
-        shutdown_signal().await;
+        shutdown_signal()
+            .await
+            .expect("install shutdown signal handler");
         task.abort();
         // Let pending polls consume their Engine.IO close packets before canceling them.
         let _ = tokio::time::timeout(Duration::from_secs(2), io.close()).await;
-        drop(stop_polls);
+        stop_polls.send_replace(true);
     })
     .await?;
     Ok(())

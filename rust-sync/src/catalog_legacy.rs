@@ -1,3 +1,6 @@
+use sanad_core::wire::{
+    bounded, encoded_scalar, iso_datetime_allow_year_zero as iso_datetime, js_trim,
+};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
@@ -16,7 +19,8 @@ fn grade(body: &Value, key: &str) -> Result<Option<String>, Error> {
         Some(value) => value
             .as_f64()
             .filter(|n| (0.0..=100.0).contains(n))
-            .map(|n| Some(ryu_js::Buffer::new().format_finite(n).to_owned()))
+            .and_then(|_| encoded_scalar(value))
+            .map(Some)
             .ok_or(Error::Invalid),
         None => Err(Error::Invalid),
     }
@@ -32,12 +36,11 @@ fn history(value: &Value) -> Result<&Vec<Value>, Error> {
                 item["result"].as_str(),
                 Some("pass" | "fail" | "calculated")
             )
-            || !item["note"].as_str().is_some_and(|s| {
-                let n = ledger::js_trim(s).encode_utf16().count();
-                (1..=2000).contains(&n)
-            })
+            || !item["note"]
+                .as_str()
+                .is_some_and(|s| bounded(js_trim(s), 1, 2000))
             || item["actor"].as_str().is_none_or(|s| s.is_empty())
-            || !item["at"].as_str().is_some_and(ledger::iso_datetime)
+            || !item["at"].as_str().is_some_and(iso_datetime)
         {
             return Err(Error::Invalid);
         }
@@ -64,15 +67,15 @@ pub(crate) async fn apply(
                 .ok_or(Error::Invalid)?;
             let note = body["note"]
                 .as_str()
-                .map(ledger::js_trim)
-                .filter(|s| (1..=2000).contains(&s.encode_utf16().count()))
+                .map(js_trim)
+                .filter(|s| bounded(s, 1, 2000))
                 .ok_or(Error::Invalid)?;
             let row = tx.query_opt("SELECT grade_decisions FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE", &[&id]).await?.ok_or(Error::Invalid)?;
             let decisions: Value = row.get(0);
             let decisions = history(&decisions)?;
             if let Some(existing) = decisions.iter().find(|d| d["requestId"] == request) {
                 if existing["result"] != result
-                    || existing["note"].as_str().map(ledger::js_trim) != Some(note)
+                    || existing["note"].as_str().map(js_trim) != Some(note)
                     || existing["actor"] != subject
                 {
                     return Err(Error::Conflict);
@@ -86,8 +89,8 @@ pub(crate) async fn apply(
             let student = uuid(&body, "studentId")?;
             let level = body["level"]
                 .as_str()
-                .map(ledger::js_trim)
-                .filter(|s| s.encode_utf16().count() <= 200)
+                .map(js_trim)
+                .filter(|s| bounded(s, 0, 200))
                 .ok_or(Error::Invalid)?;
             let _ = level;
             let practical = grade(&body, "practical")?;
@@ -128,11 +131,7 @@ pub(crate) async fn apply(
                 return Err(Error::Invalid);
             }
             let open = body["open"].as_bool().ok_or(Error::Invalid)?;
-            tx.query_one(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                &[&id],
-            )
-            .await?;
+            crate::catalog::lock_catalog_key(tx, id).await?;
             if tx
                 .execute(
                     "UPDATE courses SET open = $2 WHERE id = $1::text::uuid",

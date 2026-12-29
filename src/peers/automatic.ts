@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { scheduleExpiry } from './expiry'
+import { sessionFetch } from '../sessionFetch'
+import {
+  createSignalCodec,
+  schedulePeerExpiry as scheduleExpiry,
+} from '@nasooholabi/sanad-core/peer'
 import {
   PeerDeniedError,
   prepareIdentity,
@@ -9,7 +13,6 @@ import {
 } from './identity'
 import type { PeerActions, PeerView } from './model'
 import { metric, metricsHeader, resetMetrics } from './metrics'
-import { createSignalCodec } from './signal'
 import { maxPeers } from './transport'
 
 const prefix = 'ASHBAL-PEERS-1:'
@@ -19,10 +22,10 @@ const rendezvousSchema = z.object({
   peers: z.array(publicKey),
   inbox: z.array(z.object({ from: publicKey, code: z.string().max(1400).startsWith(prefix) })),
 })
-const { readSignal } = createSignalCodec(z.int().min(1).max(maxPeers), {
+const { readSignal } = createSignalCodec({
   prefix,
-  maxMessageSize: 8192,
-  errorMessage: 'Peer pairing failed',
+  maxPeers,
+  maxMessageBytes: 8192,
 })
 
 const fastPoll = 1500
@@ -405,7 +408,7 @@ export function autoConnect({
     const report = lastPollSucceeded ? metricsHeader(performance.now()) : {}
     lastPollSucceeded = false
     try {
-      const response = await fetch(endpoint, {
+      const response = await sessionFetch(endpoint, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -413,8 +416,6 @@ export function autoConnect({
           ...report,
         },
         body: JSON.stringify(body),
-        credentials: 'same-origin',
-        mode: 'same-origin',
         cache: 'no-store',
         redirect: 'manual',
         signal: controller.signal,
