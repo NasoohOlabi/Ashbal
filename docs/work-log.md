@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Follow the student's memorization direction
+
+J10 now suggests one uncompleted page. Start backward at 604, continue backward after consecutive descending pages, and start forward in a new section such as 582. Same-day entries use database sequence. Only the student summary changed. All 159 Rust web tests passed with disposable PostgreSQL, including the direction examples. The HTTP regression runs in CI. No live student records were used.
+
 ## 2026-12-29 Asia/Damascus - Open My points from the entire row
 
 Students can open their breakdown from the star, total or padding without a duplicate details button. Disabled courses keep a static summary. The agent instructions, coding standards and verification skill now cover single-destination rows and cards.
