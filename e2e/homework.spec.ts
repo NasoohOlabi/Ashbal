@@ -280,7 +280,29 @@ for (const language of ['en', 'ar'] as const) {
       await switcher.click()
       await expect(page.locator('.workspace-course-menu')).not.toContainText('Past course')
       await expect(page.locator('.workspace-course-menu')).toContainText('Synthetic course')
+      const menu = page.locator('.workspace-course-menu')
+      const action = menu.getByRole('button', {
+        name: ar ? 'تعيين كافتراضية: Synthetic course' : 'Make default: Synthetic course',
+      })
+      await expect(action).toHaveText('')
+      await expect(action.locator('svg')).toBeVisible()
+      const icon = await action.boundingBox()
+      const name = await menu
+        .getByRole('button', { name: 'Synthetic course', exact: true })
+        .boundingBox()
+      if (!icon || !name) throw new Error('Missing course controls')
+      expect(Math.min(icon.width, icon.height)).toBeGreaterThanOrEqual(44)
+      expect(ar ? icon.x + icon.width <= name.x : name.x + name.width <= icon.x).toBe(true)
+      await action.press('Enter')
+      await expect(switcher).toHaveText('Other course')
       await switcher.click()
+      const reset = menu.getByRole('button', {
+        name: ar
+          ? 'استخدام الدورة الافتراضية للجميع: Synthetic course'
+          : 'Use global default: Synthetic course',
+      })
+      await expect(reset).toHaveAttribute('aria-pressed', 'true')
+      await reset.click()
       const failure = page.getByText(ar ? /تعذّر تحميل الواجبات/ : /Could not load homework/)
       await expect(failure).toBeVisible()
       availability = 'empty'
@@ -296,7 +318,7 @@ for (const language of ['en', 'ar'] as const) {
       await switcher.click()
       await page
         .locator('.workspace-course-menu')
-        .getByRole('button', { name: 'Synthetic course' })
+        .getByRole('button', { name: 'Synthetic course', exact: true })
         .click()
       await expect(homeworkTab).toBeEnabled()
       const row = page.locator('.student-suggestion + .student-homework:has(+ .student-score)')
@@ -354,7 +376,7 @@ for (const language of ['en', 'ar'] as const) {
       await switcher.click()
       await page
         .locator('.workspace-course-menu')
-        .getByRole('button', { name: 'Attendance only' })
+        .getByRole('button', { name: 'Attendance only', exact: true })
         .click()
       await expect(
         page.getByText(

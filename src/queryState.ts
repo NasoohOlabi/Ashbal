@@ -773,8 +773,12 @@ export function useCoursePreference(
   function chooseDefault(course: string) {
     if (accountId) saveCoursePreference(accountId, course)
     setSavedCourse(course)
-    const scope = course || (defaultsReady ? globalDefault || 'none' : '')
-    if (view === 'notebook' && courseParam !== scope) setQuery({ course: scope, student: '' })
+    if (view !== 'notebook') return
+    // Keep an implicit unscoped notebook open when saving its first preference.
+    if (course && courseParam === null) setQuery({ course: 'none' })
+    if (course || courseParam !== personalDefault) return
+    const scope = defaultsReady ? globalDefault || 'none' : ''
+    if (courseParam !== scope) setQuery({ course: scope, student: '' })
   }
   return {
     ready:

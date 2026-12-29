@@ -1614,7 +1614,11 @@ button.student-calendar-day {
   color: var(--site-ink);
   box-shadow: 0 8px 24px #393d2833;
 }
-.workspace-course-menu button {
+.workspace-course-row {
+  display: flex;
+}
+.workspace-course-row button {
+  min-width: 0;
   display: block;
   width: 100%;
   padding: 0.5rem;
@@ -1625,8 +1629,15 @@ button.student-calendar-day {
   min-height: 44px;
   overflow-wrap: anywhere;
 }
-.workspace-course-menu button[aria-pressed='true'] {
+.workspace-course-row .workspace-course-default {
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+}
+.workspace-course-row[data-selected='true'] {
   background: #ece9d2;
+}
+.workspace-course-row button[aria-pressed='true'] {
   font-weight: 700;
 }
 
@@ -1635,7 +1646,8 @@ button.student-calendar-day {
   color: var(--dark-text);
   border: 1px solid var(--dark-border);
 }
-:root[data-theme='dark'] .workspace-course-menu button:is(:hover, [aria-pressed='true']) {
+:root[data-theme='dark'] .workspace-course-row[data-selected='true'],
+:root[data-theme='dark'] .workspace-course-row button:hover {
   background: var(--dark-active);
 }
 
