@@ -1,6 +1,6 @@
 import { Button } from '@base-ui/react/button'
 import { ChevronDown, ChevronUp, RefreshCw, Save, Trash2, X } from 'lucide-react'
-import { Fragment, useMemo, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { adjacentPageGroups, pageRange, pageRanges } from './pageRanges'
 import { NeonRequestError, request } from './neon'
@@ -14,6 +14,7 @@ import { projectRecord, studentMemorizationReplica } from './memorizationModel'
 import { memorizationRecordSchema } from '../shared/workspaceEdits'
 import { useRoleReplica } from './useRoleReplica'
 import { useWorkspaceEdits } from './useWorkspaceEdits'
+import { useWorkspaceToastManager, type ToastRequest } from './useWorkspaceToast'
 import { visibleEdit } from './workspaceProjection'
 import './memorization.css'
 import './memorizationBrowser.css'
@@ -100,13 +101,18 @@ export function StudentMemorization({
   }, [confirmed, entries, definition.kind])
   const [writeError, setError] = useState('')
   const error = writeError || (!data && readError ? 'load' : '')
-  const [message, setMessage] = useState('')
+  const { show, dismiss } = useWorkspaceToastManager()
   const [busy, setBusy] = useState(false)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [date, setDate] = useState(today)
   const [credit, setCredit] = useState<string | null>(null)
-  const [undo, setUndo] = useState('')
+  const [undo, setUndo] = useState<(ToastRequest & { id: string }) | null>(null)
+  useEffect(() => {
+    if (!undo || !canWrite) return
+    show(undo)
+    return () => dismiss(undo.id)
+  }, [undo, canWrite, show, dismiss])
   const [expanded, setExpanded] = useState<string[]>([])
   const key = `ashbal-memorization-pending:${userId}:${studentId}`
   const [pending, setPending] = useState<Pending | null>(() => {
@@ -130,7 +136,7 @@ export function StudentMemorization({
   async function send(item: Pending, saved = false) {
     if (busy || !canWrite) return
     setError('')
-    setMessage('')
+    setUndo(null)
     const local = delivery && item.type === 'record'
     if (!saved && !local) {
       try {
@@ -152,9 +158,25 @@ export function StudentMemorization({
       if (!local || saved) sessionStorage.removeItem(key)
       setPending(null)
       if (!local) await load()
-      setUndo(item.type === 'record' && !queued ? item.body.id : '')
-      setMessage(tr('Saved.', 'تم الحفظ.'))
-      if (mode === 'list' && item.type === 'record') window.scrollTo(0, 0)
+      const message = tr('Saved.', 'تم الحفظ.')
+      if (item.type === 'record' && !queued) {
+        const eventId = item.body.id
+        setUndo({
+          id: eventId,
+          kind: 'success',
+          message,
+          action: {
+            label: tr('Undo', 'تراجع'),
+            onClick: () =>
+              void send({
+                type: 'correct',
+                body: { id: crypto.randomUUID(), studentId, eventId, kind: 'undo' },
+              }),
+          },
+        })
+      } else {
+        show({ id: item.body.id, kind: 'success', message })
+      }
       if (item.type === 'record') {
         if (mode === 'list')
           setQuery({
@@ -171,10 +193,7 @@ export function StudentMemorization({
       if (cause instanceof NeonRequestError && [400, 401, 403, 404, 409].includes(cause.status)) {
         sessionStorage.removeItem(key)
         setPending(null)
-        if (cause.status === 409) {
-          setUndo('')
-          await load()
-        }
+        if (cause.status === 409) await load()
         setError(cause.status === 409 && item.type === 'record' ? 'duplicate' : 'rejected')
       } else {
         setError(local ? 'storage' : 'save')
@@ -261,24 +280,6 @@ export function StudentMemorization({
           <p>{studentName}</p>
         </WorkspacePageHeader>
       ) : null}
-      {message && (
-        <div role="status" className="memo-feedback">
-          {message}
-          {undo && canWrite && (
-            <button
-              disabled={busy || !!pending}
-              onClick={() =>
-                void send({
-                  type: 'correct',
-                  body: { id: crypto.randomUUID(), studentId, eventId: undo, kind: 'undo' },
-                })
-              }
-            >
-              {tr('Undo', 'تراجع')}
-            </button>
-          )}
-        </div>
-      )}
       {error && (
         <p role="alert">
           {errorText}{' '}
