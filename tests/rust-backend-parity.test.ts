@@ -2001,6 +2001,7 @@ parity(
           ],
         )
         const myPoints = rust.origin + '/api/points/records?kind=manual'
+        const progress: string[] = []
         try {
           const response = await fetch(myPoints + '&scope=self', { headers: student })
           expect(response.status).toBe(200)
@@ -2008,13 +2009,37 @@ parity(
             records: [{ studentId, points: 7, reason: 'Practice' }],
             summary: { manual: 7, suggestedPage: 43 },
           })
+          for (const [page, suggestedPage] of [
+            [604, 603],
+            [603, 602],
+            [582, 583],
+          ] as const) {
+            const id = uuid()
+            progress.push(id)
+            await pool.query(
+              "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload) VALUES ($1,$2,$3,'Instructor',now(),$4)",
+              [
+                id,
+                teacherId,
+                studentId,
+                { kind: 'memorization', studentId, page, memorizedOn: '2026-11-16' },
+              ],
+            )
+            const overview = await fetch(
+              rust.origin + '/api/points/records?kind=pages&scope=self',
+              {
+                headers: student,
+              },
+            )
+            expect(await overview.json()).toMatchObject({ summary: { suggestedPage } })
+          }
           expect((await fetch(myPoints + '&scope=active', { headers: student })).status).toBe(403)
           expect(
             (await fetch(myPoints + '&scope=self&student=' + peer, { headers: student })).status,
           ).toBe(400)
         } finally {
           await pool.query('DELETE FROM events WHERE id=ANY($1::uuid[])', [
-            [ownPoint, ownPage, peerPage],
+            [ownPoint, ownPage, peerPage, ...progress],
           ])
         }
         const firstPortal = await fetch(portalUrl, { headers: student })
