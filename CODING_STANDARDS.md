@@ -27,4 +27,5 @@ Review-time standards for judgement calls that static linters cannot enforce aut
 
 - **Reuse existing primitives:** Build on `@base-ui/react`, `src/WorkspaceSections.tsx`, `WorkspacePageHeader`, shared table toolbar/header components, and existing panel/action patterns instead of introducing bespoke one-off chrome.
 - **Numeric inputs:** Prefer text inputs with numeric `inputMode` plus explicit validation over `<input type="number">`.
+- **Single-destination rows and cards:** Use one native link or button across the full surface with visible keyboard focus. The existing heading names the destination. Reject redundant detail buttons, icons or tooltips. Keep independent actions outside the target and unavailable summaries static.
 - **Buttons vs. links:** Default to icon-only buttons (including Back and Export) with a localized accessible name, localized tooltip, ≥44 × 44 px touch target, and RTL-mirrored directional icons. Keep visible text labels on record and destination links.

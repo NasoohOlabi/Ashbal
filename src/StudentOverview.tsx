@@ -88,41 +88,36 @@ export function StudentOverview({
               </small>
             </div>
           </div>
-          <div className="student-score">
-            <Emblem icon={Star} />
-            <div>
-              <strong>{ar ? 'نقاطي' : 'My points'}</strong>
-              <p>
-                {disabled ? (
-                  ar ? (
-                    'النقاط غير مفعّلة لهذه الدورة'
-                  ) : (
-                    'Points are off for this course'
-                  )
-                ) : (
-                  <bdi>
-                    {new Intl.NumberFormat(language).format(
-                      summary.pages * 10 +
-                        summary.assessments * 300 +
-                        summary.manual +
-                        (summary.homework ?? 0),
-                    )}
-                  </bdi>
-                )}
-              </p>
-              {!disabled && (
-                <button
-                  type="button"
-                  className="secondary min-h-11"
-                  onClick={() =>
-                    openChildView({ view: 'points', course: course || 'all', pointsView: 'pages' })
-                  }
-                >
-                  {ar ? 'تفاصيل النقاط' : 'Points details'}
-                </button>
-              )}
+          {disabled ? (
+            <div className="student-score">
+              <Emblem icon={Star} />
+              <div>
+                <strong>{ar ? 'نقاطي' : 'My points'}</strong>
+                <p>{ar ? 'النقاط غير مفعّلة لهذه الدورة' : 'Points are off for this course'}</p>
+              </div>
             </div>
-          </div>
+          ) : (
+            <button
+              type="button"
+              className="student-score"
+              onClick={() =>
+                openChildView({ view: 'points', course: course || 'all', pointsView: 'pages' })
+              }
+            >
+              <Emblem icon={Star} />
+              <span>
+                <strong>{ar ? 'نقاطي' : 'My points'}</strong>
+                <bdi className="block">
+                  {new Intl.NumberFormat(language).format(
+                    summary.pages * 10 +
+                      summary.assessments * 300 +
+                      summary.manual +
+                      (summary.homework ?? 0),
+                  )}
+                </bdi>
+              </span>
+            </button>
+          )}
         </div>
       )}
     </section>

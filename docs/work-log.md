@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Open My points from the entire row
+
+Students can open their breakdown from the star, total or padding without a duplicate details button. Disabled courses keep a static summary. The agent instructions, coding standards and verification skill now cover single-destination rows and cards.
+
+All nine focused student browser cases passed across desktop, portrait and landscape after correcting Arabic text encoding. The synthetic checks cover zero points, keyboard navigation with a positive total and disabled courses. Physical devices and live accounts were not exercised.
+
 ## 2026-12-29 Asia/Damascus - Adopt Sanad Core 0.1.0
 
 The browser uses the [compiled release](architecture.md#sanad-core-integration) for account-scoped reads, edit identities, revisions, replay, projections, offline storage, messaging, realtime updates, peer sessions and browser recovery. Ashbal keeps its permission checks, notebook deltas, Arabic and English interfaces and private inbox notification rules. The new [version 3 migration](sync-design.md#upgrade-and-rollback) isolates a writer's attendance and student edits on a shared login. Ambiguous rows stay on the device for authorized reconciliation.

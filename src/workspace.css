@@ -2119,7 +2119,7 @@ button.student-calendar-day {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
-.student-overview-grid > div {
+.student-overview-grid > * {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -2132,6 +2132,16 @@ button.student-calendar-day {
 }
 .student-score {
   --ink: var(--dark-excused, #945605);
+}
+button.student-score {
+  text-align: start;
+}
+button.student-score:hover {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+button.student-score:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -4px;
 }
 .student-emblem {
   position: relative;
