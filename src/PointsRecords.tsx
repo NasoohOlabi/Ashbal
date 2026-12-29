@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button } from '@base-ui/react/button'
 import { ChevronsDown, RotateCw } from 'lucide-react'
 import { z } from 'zod'
@@ -9,43 +9,15 @@ import { studentDisplayName } from './studentSearch'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { readPointsCache, writePointsCache } from './pointsCache'
 
-import { verseRangeSchema } from './pointsQueue'
+import { schemas, summarySchema, type PointsSummary } from './pointsRecordSchemas'
+import type { useStudentOverview } from './useStudentOverview'
 import { surahChoices } from './pointPages'
 import { subscribeWorkspaceChanges } from './syncStream'
-const base = {
-  id: z.string(),
-  studentId: z.string(),
-  studentName: z.string(),
-  firstName: z.string().nullable().optional(),
-  lastName: z.string().nullable().optional(),
-  nameQualifier: z.string().nullable().optional(),
-  date: z.iso.date(),
-  teacherName: z.string().nullable(),
-}
-const schemas = {
-  pages: z.union([
-    z.object({ ...base, pageNumber: z.number() }),
-    z.object({ ...base, verses: verseRangeSchema }),
-  ]),
-  manual: z.object({ ...base, points: z.number(), reason: z.string() }),
-  cst: z.object({ ...base, sabr: z.string(), mark: z.string().nullable() }),
-  homework: z.object({
-    ...base,
-    points: z.number(),
-    label: z.object({ ar: z.string(), en: z.string() }),
-  }),
-}
 type Kind = keyof typeof schemas
 type RecordRow = z.infer<(typeof schemas)[Kind]>
 type Scope = 'mine' | 'active' | 'self'
-const summarySchema = z.object({
-  pages: z.number(),
-  assessments: z.number(),
-  manual: z.number(),
-  homework: z.number().optional(),
-})
 type RecordPage = {
-  summary?: z.infer<typeof summarySchema>
+  summary?: PointsSummary
   records: RecordRow[]
   nextBefore: string | null
 }
@@ -85,6 +57,8 @@ export function PointsRecords({
   scope,
   offline,
   refresh,
+  active = true,
+  overview,
   pendingIds,
 }: {
   kind: Kind
@@ -94,20 +68,25 @@ export function PointsRecords({
   scope?: Scope
   offline: boolean
   refresh?: number
+  active?: boolean
+  overview?: ReturnType<typeof useStudentOverview>
   pendingIds?: Set<string>
 }) {
   const self = scope === 'self'
   const firstPath = recordsPath(kind, course, scope)
-  const [page, setPage] = useState<RecordPage | null>(() => cachedPage(kind, userId, firstPath))
+  const [page, setPage] = useState<RecordPage | null>(
+    () => overview?.data ?? cachedPage(kind, userId, firstPath),
+  )
   const [loading, setLoading] = useState(!offline)
   const [failed, setFailed] = useState<'initial' | 'more' | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const sharedPages = !!overview
   useEffect(() => {
-    if (offline || (!self && kind !== 'homework')) return
+    if (offline || sharedPages || (!self && kind !== 'homework')) return
     return subscribeWorkspaceChanges(userId, () => setAttempt((value) => value + 1), {
       skipInitial: true,
     })
-  }, [offline, self, kind, userId])
+  }, [offline, self, kind, userId, sharedPages])
   const request = useRef<AbortController | null>(null)
   // A read can see an accepted operation before its original receipt arrives.
   const records = page?.records.filter((row) => !pendingIds?.has(row.id)) ?? []
@@ -115,6 +94,11 @@ export function PointsRecords({
   const tr = (en: string, arabic: string) => (ar ? arabic : en)
   const notify = useWorkspaceToast()
   const failureMessage = tr('Could not load records.', 'تعذر تحميل السجلات.')
+  const reportFailure = useEffectEvent(() => {
+    if (active) notify({ id: 'points-load-records', kind: 'error', message: failureMessage })
+  })
+  const firstPage = overview?.data
+  const overviewFailed = !!overview?.error
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect
     setFailed(null)
@@ -125,6 +109,13 @@ export function PointsRecords({
     }
     const abort = new AbortController()
     request.current = abort
+    if (sharedPages) {
+      // Attendance already fetches the complete first page with the suggestion.
+      if (firstPage) setPage(firstPage)
+      if (overviewFailed) setFailed('initial')
+      setLoading(!firstPage && !overviewFailed)
+      return () => abort.abort()
+    }
     setLoading(true)
     void accountFetch(firstPath, userId, undefined, undefined, undefined, abort.signal)
       .then(async (response) => {
@@ -144,7 +135,7 @@ export function PointsRecords({
       .catch(() => {
         if (!abort.signal.aborted) {
           setFailed('initial')
-          notify({ id: 'points-load-records', kind: 'error', message: failureMessage })
+          reportFailure()
         }
       })
       .finally(() => {
@@ -154,7 +145,7 @@ export function PointsRecords({
       abort.abort()
       request.current = null
     }
-  }, [kind, firstPath, offline, userId, attempt, refresh, notify, failureMessage])
+  }, [kind, firstPath, offline, userId, attempt, refresh, sharedPages, firstPage, overviewFailed])
   const nextPath = next ? recordsPath(kind, course, scope, next) : null
   const cachedNext = offline && nextPath ? cachedPage(kind, userId, nextPath) : null
   const connectionRequired = offline && (!page || (nextPath && !cachedNext))
@@ -193,6 +184,7 @@ export function PointsRecords({
       if (!signal.aborted) setLoading(false)
     }
   }
+  if (!active) return null
   const groups = adjacentPageGroups(
     records,
     (record) => ('pageNumber' in record ? record.pageNumber : 0),
@@ -206,35 +198,6 @@ export function PointsRecords({
   )
   return (
     <div className="panel points-records" data-self={self}>
-      {self && page?.summary && (
-        <div className="student-total">
-          <div>
-            {tr('Total points', 'مجموع النقاط')}{' '}
-            <strong>
-              <bdi>
-                {page.summary.pages * 10 +
-                  page.summary.assessments * 300 +
-                  page.summary.manual +
-                  (offline ? 0 : (page.summary.homework ?? 0))}
-              </bdi>
-            </strong>
-          </div>
-          <div>
-            {tr('Pages', 'الصفحات')} <bdi dir="ltr">{page.summary.pages} × 10</bdi>
-          </div>
-          <div>
-            {tr('Assessments', 'السبر')} <bdi dir="ltr">{page.summary.assessments} × 300</bdi>
-          </div>
-          <div>
-            {tr('Manual points', 'نقاط يدوية')} <bdi dir="ltr">{page.summary.manual}</bdi>
-          </div>
-          {!offline && page.summary.homework !== undefined && (
-            <div>
-              {tr('Homework points', 'نقاط الواجبات')} <bdi>{page.summary.homework}</bdi>
-            </div>
-          )}
-        </div>
-      )}
       {!offline && loading && !page && <p role="status">{tr('Loading…', 'جارٍ التحميل…')}</p>}
       {connectionRequired && (
         <p role="status">
@@ -250,12 +213,18 @@ export function PointsRecords({
           className="icon-button"
           aria-label={tr('Retry', 'إعادة المحاولة')}
           title={tr('Retry', 'إعادة المحاولة')}
-          onClick={() => (failed === 'more' ? void loadMore() : setAttempt((value) => value + 1))}
+          onClick={() =>
+            failed === 'more'
+              ? void loadMore()
+              : overview
+                ? overview.retry()
+                : setAttempt((value) => value + 1)
+          }
         >
           <RotateCw aria-hidden="true" />
         </Button>
       )}
-      {!loading && !failed && page && page.records.length === 0 && (
+      {(self || (!loading && !failed)) && page && page.records.length === 0 && (
         <p>{tr('No records yet.', 'لا توجد سجلات بعد.')}</p>
       )}
       {groups.length > 0 && (

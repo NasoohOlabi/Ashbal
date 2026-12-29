@@ -18,6 +18,16 @@ The week now stays on one row in Day and Last 7 days. All 18 homework cases pass
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/week-before and week-final for Day and Last 7 days. The student flow in e2e/homework.spec.ts checks the single row, date selection and tab state.
 - UI approved — Independent Codex visual_review agent reviewed all 12 revised pairs and confirmed the selected date stands out from hover, the landscape link clears the week, and navigation fits in both languages.
 
+## 2026-12-29 Asia/Damascus - Keep the My points summary above the tabs
+
+Students saw the same summary disappear and reload when changing lists. The browser test reproduced four loading messages in four switches. Attendance and My points now share the initial pages response. My points keeps the four lists in memory for the current student and course. No new browser storage is used.
+
+Checked J10 with synthetic accounts in English and Arabic on desktop, phone and Android landscape, including empty courses, switching during disconnection and saved attendance after reload. Physical devices and production student accounts were not exercised.
+
+- UI placement — My homework remains in student navigation. The Homework tab shows earned credit. The four detail tabs sit between one shared total and the selected records.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/points-before348` and `.artifacts/verification/points-after348`. All three projects passed the student access journey in `e2e/roles.spec.ts`, including navigation uniqueness, tile alignment, and switching without loading flashes.
+- UI approved — Codex reviewer `visual_review` inspected all ten pairs and confirmed aligned two-column tiles, mirrored Arabic navigation, one homework destination and readable details after scrolling in landscape.
+
 ## 2026-12-29 Asia/Damascus - Explain missing student homework
 
 Students now see only active enrollments in the picker. Each assignment due today opens from a tappable row between memorization and points in the student overview. The same row opens My homework on days without assignments. Course publication and published cards specify active enrollment. Refresh retries a failed homework lookup. Existing history and authorization rules are unchanged.

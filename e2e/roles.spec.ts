@@ -157,6 +157,8 @@ for (const language of ['en', 'ar']) {
       await page.route('**/api/points/records?*', (route) =>
         route.fulfill({
           json: {
+            records: [],
+            nextBefore: null,
             summary: { pages: 0, assessments: 0, manual: 0, suggestedPage: null },
           },
         }),
@@ -208,6 +210,7 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
     'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2244%22 height=%2244%22%3E%3Crect width=%2244%22 height=%2244%22 fill=%22teal%22/%3E%3C/svg%3E',
   )
   const paths: string[] = []
+  let pageReads = 0
   let denied = false
   let hasGlobalCourse = false
   await page.route(`${api}/**`, async (route) => {
@@ -268,12 +271,24 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
       const params = new URL(req.url()).searchParams
       expect(params.get('scope')).toBe('self')
       expect(req.method()).toBe('GET')
+      if (params.get('kind') === 'pages') pageReads++
+      if (params.get('course') === courseId)
+        return route.fulfill({
+          headers,
+          json: {
+            records: [],
+            nextBefore: null,
+            summary: { pages: 0, assessments: 0, manual: 0, homework: 0 },
+          },
+        })
       const detail =
         params.get('kind') === 'manual'
           ? { points: 7, reason: 'Practice' }
           : params.get('kind') === 'cst'
             ? { sabr: 'First assessment', mark: '95' }
-            : { pageNumber: 42 }
+            : params.get('kind') === 'homework'
+              ? { points: 5, label: { en: 'Practice journal', ar: 'سجل التدريب' } }
+              : { pageNumber: 42 }
       return route.fulfill({
         headers,
         json: {
@@ -321,11 +336,14 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await expect(page.getByRole('heading', { name: 'My attendance' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Memorization and points' })).toContainText('43')
   await expect(page.getByRole('region', { name: 'Memorization and points' })).toContainText('322')
+  const overviewReads = pageReads
   await page
     .locator('.student-overview')
     .getByRole('button', { name: /My points.*322/ })
     .press('Enter')
   await expect(page.getByRole('heading', { name: 'My points' })).toBeVisible()
+  await expect(page.getByRole('tabpanel', { name: 'Pages' })).toContainText('42')
+  expect(pageReads).toBe(overviewReads)
   await page
     .locator('nav[data-student=true]')
     .getByRole('button', { name: 'My attendance' })
@@ -397,6 +415,52 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
         await expect(tile).toHaveCSS('background-color', darkBackground)
         await expect(tile).toHaveCSS('color', darkText)
       }
+      const tabs = page.getByRole('tablist')
+      const total = page.locator('.student-total')
+      const panel = page.getByRole('tabpanel')
+      const card = await total.elementHandle()
+      expect((await total.boundingBox())!.width).toBeCloseTo((await tabs.boundingBox())!.width, 0)
+      const requests = paths.filter((path) => path === '/api/points/records').length
+      const flashes = await page.evaluateHandle(() => {
+        const loading: string[] = []
+        const observer = new MutationObserver((changes) => {
+          for (const change of changes)
+            for (const node of change.addedNodes)
+              if (/Loading…|جارٍ التحميل…/.test(node.textContent ?? ''))
+                loading.push(node.textContent ?? '')
+        })
+        observer.observe(document.querySelector('main')!, { childList: true, subtree: true })
+        return { loading, observer }
+      })
+      for (const [name, detail] of [
+        [ar ? 'نقاط يدوية' : 'Manual points', 'Practice'],
+        [ar ? 'الواجبات' : 'Homework', ar ? 'سجل التدريب' : 'Practice journal'],
+        [ar ? 'سبر أوقاف' : 'Awqaf assessment', 'First assessment'],
+        [ar ? 'الصفحات' : 'Pages', '42'],
+      ]) {
+        await tabs.getByRole('tab', { name }).click()
+        await expect(panel.locator('tbody')).toContainText(detail)
+        await expect(panel.locator('tbody tr')).toHaveCount(1)
+        await expect(total.locator('strong')).toHaveText('322')
+      }
+      await studentNav.getByRole('button', { name: ar ? 'حضوري' : 'My attendance' }).click()
+      await expect(page.locator('.student-overview')).toContainText('322')
+      await studentNav.getByRole('button', { name: ar ? 'نقاطي' : 'My points' }).click()
+      await expect(panel.locator('tbody')).toContainText('42')
+      expect(
+        await flashes.evaluate(({ loading, observer }) => {
+          observer.disconnect()
+          return loading
+        }),
+      ).toEqual([])
+      expect(paths.filter((path) => path === '/api/points/records')).toHaveLength(requests)
+      expect(await card.evaluate((element) => element.isConnected)).toBe(true)
+      expect(
+        (await total.boundingBox())!.y + (await total.boundingBox())!.height,
+      ).toBeLessThanOrEqual((await tabs.boundingBox())!.y + 1)
+      expect(
+        (await tabs.boundingBox())!.y + (await tabs.boundingBox())!.height,
+      ).toBeLessThanOrEqual((await panel.boundingBox())!.y + 1)
       const homework = { name: ar ? 'واجباتي' : 'My homework', exact: true }
       await expect(studentNav.getByRole('button', homework)).toBeVisible()
       await expect(page.getByRole('button', homework)).toHaveCount(1)
@@ -411,20 +475,21 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
       expect(third.y).toBeGreaterThan(first.y)
       expect(first.x).not.toBe(second.x)
       expect([third.x, fourth.x]).toEqual([first.x, second.x])
-      await testInfo.attach(`my-points-${ar ? 'ar' : 'en'}-${width}`, {
-        body: await page.screenshot({
-          path: testInfo.outputPath(`points-${ar ? 'ar' : 'en'}-${width}.png`),
-        }),
-        contentType: 'image/png',
-      })
-      if (height === 360) {
-        await testInfo.attach(`points-grid-${ar ? 'ar' : 'en'}`, {
-          body: await page.locator('.student-total').screenshot(),
+      const title = page.getByRole('heading', { name: ar ? 'نقاطي' : 'My points' })
+      await title.evaluate((node) => node.scrollIntoView({ block: 'start', behavior: 'instant' }))
+      const label = `points-${ar ? 'ar' : 'en'}-${width}`
+      for (const position of height < 800 ? ['top', 'details'] : ['top']) {
+        if (position === 'details')
+          await page
+            .locator('.points tbody')
+            .evaluate((node) => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+        await testInfo.attach(`${label}-${position}`, {
+          body: await page.screenshot({
+            scale: 'css',
+            path: testInfo.outputPath(`${label}-${position}.png`),
+          }),
           contentType: 'image/png',
         })
-        await page
-          .getByRole('heading', { name: ar ? 'نقاطي' : 'My points' })
-          .scrollIntoViewIfNeeded()
       }
     }
     await clickAccountAction(page, ar ? 'فاتح' : 'Light')
@@ -478,6 +543,27 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await expect(page.locator('.workspace-course-name')).toHaveText('Synthetic course')
   await expect(page.getByText('2026-11-12')).toBeVisible()
   await expect(page.getByText('2026-11-14')).toHaveCount(0)
+  await studentNav.getByRole('button', { name: 'My points' }).click()
+  await expect(page.locator('.student-total strong')).toHaveText('0')
+  for (const name of ['Homework', 'Manual points', 'Awqaf assessment', 'Pages']) {
+    await page.getByRole('tab', { name }).click()
+    await expect(page.getByRole('tabpanel', { name })).toHaveText('No records yet.')
+  }
+  await page.getByLabel(/Change course/).click()
+  await page.getByRole('button', { name: 'All points', exact: true }).click()
+  await expect(page.locator('.student-total strong')).toHaveText('322')
+  await expect(page.getByRole('tabpanel', { name: 'Pages' })).toContainText('42')
+  await page.getByRole('tab', { name: 'Homework' }).click()
+  await expect(page.getByRole('tabpanel', { name: 'Homework' })).toContainText('Practice journal')
+  await page.context().setOffline(true)
+  await page.getByRole('tab', { name: 'Pages' }).click()
+  await expect(page.getByRole('tabpanel', { name: 'Pages' })).toContainText('42')
+  await page.getByRole('tab', { name: 'Homework' }).click()
+  await expect(page.getByRole('tabpanel', { name: 'Homework' })).toContainText('Practice journal')
+  await expect(page.locator('.student-total strong')).toHaveText('322')
+  await page.context().setOffline(false)
+  await page.goto(`${origin}/?page=app`)
+  await expect(page.locator('.workspace-course-name')).toHaveText('Synthetic course')
   await page.getByLabel(/Change course/).click()
   await page.getByRole('button', { name: 'All courses', exact: true }).click()
   await expect(page.getByText('2026-11-14')).toBeVisible()

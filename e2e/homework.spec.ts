@@ -136,7 +136,11 @@ for (const language of ['en', 'ar'] as const) {
             return route.fulfill({ json: { accounts: [] } })
           case '/api/points/records':
             return route.fulfill({
-              json: { summary: { pages: 1, assessments: 0, manual: 0, suggestedPage: 43 } },
+              json: {
+                records: [],
+                nextBefore: null,
+                summary: { pages: 1, assessments: 0, manual: 0, suggestedPage: 43 },
+              },
             })
           case '/api/student/attendance':
             return route.fulfill({

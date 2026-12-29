@@ -48,7 +48,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J07** Recipient invite link → first sign-in and profile completion
 - **J08** Profile menu → Profile settings
 - **J09** Profile menu/public controls → language, theme, [first install, cache recovery and updates](journeys/public-and-access.md#first-install-and-updates)
-- **J10** Student app → [Attendance, forward and backward memorization suggestions, full My points row opening the breakdown in light and dark mode, plus filtering saved history after a restart](journeys/public-and-access.md)
+- **J10** Student app → [Attendance, forward and backward memorization suggestions, full My points row opening the shared total above four detail tabs in light and dark mode, plus filtering saved history after a restart](journeys/public-and-access.md)
 
 ## Teacher and staff notebook
 

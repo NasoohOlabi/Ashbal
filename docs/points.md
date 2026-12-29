@@ -4,7 +4,7 @@ Before going offline, open each list you need and use **Load more** for older re
 
 Offline saves stay on this device until Ashbal can send them. Check the pending count in Points and reconnect before signing out, switching accounts or clearing site data. These actions can remove unsent entries. Reconnecting retries the original requests. Review any remaining failures in Points before entering the same work again.
 
-Students open **My points** online for their own read-only lists. The total uses 10 per complete page, 300 per assessment and the saved manual amounts. **All points** includes uncredited entries and excludes courses with points turned off.
+Students open **My points** online for their own read-only lists. One summary sits above the tabs. It adds 10 per complete page, 300 per assessment, manual points and homework credit. Attendance supplies the first page of memorization records. Opening My points loads the other lists in parallel. Loaded lists remain in memory during a connection interruption. A new session or course needs a connection. **All points** includes uncredited entries and excludes courses with points turned off.
 
 Homework points are attributed to the assignment's course and activity date. My points uses the student's latest saved homework total. Staff points, the course Excel tally and the named standings use approved homework credit. A correction replaces the award for that day. A course with points turned off still shows the homework grade. [Homework journeys](journeys/homework.md).
 
