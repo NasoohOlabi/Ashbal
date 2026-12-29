@@ -9,6 +9,7 @@ import {
   BookOpenCheck,
   House,
   MessagesSquare,
+  Pin,
   Settings,
   Star,
   UserRound,
@@ -166,7 +167,7 @@ export function WorkspaceNavigation({
         : roster
           ? { id: 'all', name: ar ? 'جميع الطلاب' : 'All students' }
           : { id: 'none', name: ar ? 'السجل السابق / بلا دورة' : 'Previous / no course' }
-  const selectedCourse = courses?.find((course) => course.id === currentCourse)
+  const selectedId = !currentCourse || currentCourse === 'none' ? generalCourse.id : currentCourse
   const notebookCourse =
     query.view === 'notebook' ||
     query.view === 'qr-scanner' ||
@@ -283,7 +284,7 @@ export function WorkspaceNavigation({
               </summary>
               <div className="workspace-course-menu">
                 {[
-                  generalCourse,
+                  { ...generalCourse, closed: true },
                   ...courses.filter(
                     (course) =>
                       student ||
@@ -292,57 +293,62 @@ export function WorkspaceNavigation({
                       course.id === currentCourse ||
                       course.id === defaultCourse,
                   ),
-                ].map((course) => (
-                  <button
-                    key={course.id}
-                    type="button"
-                    aria-pressed={
-                      (!currentCourse || currentCourse === 'none'
-                        ? generalCourse.id
-                        : currentCourse) === course.id
-                    }
-                    onClick={() => {
-                      setQuery({
-                        course: course.id,
-                        ...(points && query.pointsView === 'homework'
-                          ? { homeworkOccurrence: '', homeworkGroup: '' }
-                          : {}),
-                        ...(student && homework && course.id !== currentCourse
-                          ? { homeworkAssignment: '' }
-                          : {}),
-                        ...(query.view === 'student' ? {} : { student: '' }),
-                      })
-                      closeSwitcher()
-                    }}
-                    dir="auto"
-                  >
-                    {course.name}
-                  </button>
-                ))}
-                {selectedCourse &&
-                  !selectedCourse.closed &&
-                  selectedCourse.id !== personalDefault && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        chooseDefault(selectedCourse.id)
-                        closeSwitcher()
-                      }}
+                ].map((course) => {
+                  const active = course.id === personalDefault
+                  const action = active
+                    ? ar
+                      ? 'استخدام الدورة الافتراضية للجميع'
+                      : 'Use global default'
+                    : ar
+                      ? 'تعيين كافتراضية'
+                      : 'Make default'
+                  return (
+                    <div
+                      className="workspace-course-row"
+                      key={course.id}
+                      data-selected={course.id === selectedId}
                     >
-                      {language === 'ar' ? 'تعيين كافتراضية' : 'Make default'}
-                    </button>
-                  )}
-                {personalDefault && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      chooseDefault('')
-                      closeSwitcher()
-                    }}
-                  >
-                    {ar ? 'استخدام الدورة الافتراضية للجميع' : 'Use global default'}
-                  </button>
-                )}
+                      <button
+                        type="button"
+                        aria-pressed={course.id === selectedId}
+                        onClick={() => {
+                          setQuery({
+                            course: course.id,
+                            ...(points && query.pointsView === 'homework'
+                              ? { homeworkOccurrence: '', homeworkGroup: '' }
+                              : {}),
+                            ...(student && homework && course.id !== currentCourse
+                              ? { homeworkAssignment: '' }
+                              : {}),
+                            ...(query.view === 'student' ? {} : { student: '' }),
+                          })
+                          closeSwitcher()
+                        }}
+                      >
+                        <bdi>{course.name}</bdi>
+                      </button>
+                      {(active || !course.closed) && (
+                        <button
+                          className="workspace-course-default"
+                          type="button"
+                          title={action}
+                          aria-label={`${action}: ${course.name}`}
+                          aria-pressed={active}
+                          onClick={() => {
+                            chooseDefault(active ? '' : course.id)
+                            closeSwitcher()
+                          }}
+                        >
+                          <Pin
+                            size={18}
+                            fill={active ? 'currentColor' : 'none'}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             </details>
             {query.view === 'student' && query.course && (

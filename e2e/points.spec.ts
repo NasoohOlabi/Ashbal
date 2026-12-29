@@ -333,7 +333,7 @@ for (const ar of [false, true]) {
     await changeCourse.click()
     await expect(page.getByRole('button', { name: closedCourse.name })).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.getByRole('button', { name: secondCourse.name }).click()
+    await page.getByRole('button', { name: secondCourse.name, exact: true }).click()
     await expect(page.getByText(t('No records yet.', 'لا توجد سجلات بعد.'))).toBeVisible()
     await page.getByRole('tab', { name: t('Manual points', 'نقاط يدوية') }).click()
     await expect(page.getByText(t('No records yet.', 'لا توجد سجلات بعد.'))).toBeVisible()

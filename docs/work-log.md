@@ -16,6 +16,16 @@ J47 keeps the assignment preview and pause confirmation separate. Archived sched
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/hw-before` and `hw-reviewed`, with final report attachments in `hw-verified` from `e2e/homework.spec.ts`. A width regression on archive expansion was fixed and covered.
 - UI approved — Independent visual_review agent inspected all 42 screenshots and confirmed mirrored controls, a single preview target and an unclipped archive. The existing floating copy link can cross a badge at the portrait viewport edge while scrolling.
 
+## 2026-12-30 Asia/Damascus - Set a personal default from each course row
+
+J23 replaces the separate default rows with one icon per eligible course. Saving another course leaves the current selection intact. Clearing the current default restores the shared choice. Local verification passed with 525 tests and 20 skips. All eight focused student and course preference cases passed on the updated base. The browser checks used synthetic data.
+
+- UI placement — Course names still switch courses. A separate 44px icon sits at the left of each Arabic row and the right of each English row. Its fill shows the personal choice independently of the current row highlight.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/course-icon/` (baseline and updated). `e2e/homework.spec.ts` checks icon-only content, keyboard activation, position, target size, selection and reset.
+- UI approved — Independent reviewer screen_check confirmed all six pairs show correctly mirrored controls, a distinct filled default and current highlight, no clipping and unchanged navigation.
+
+CI exposed ambiguous course and default button queries. The courses and Points tests now match the intended accessible name exactly. All ten affected desktop and mobile cases passed locally.
+
 ## 2026-12-30 Asia/Damascus - Review homework from Points
 
 J46 moves staff review out of assignment management. The bell opens both queues across courses. Each queue pages separately under the existing reviewer permissions. Approval and undo refresh the bell and both lists. The student points view is unchanged. All 159 Rust web tests passed against disposable PostgreSQL, including reviewed membership before and after approval. All 18 synthetic homework cases passed. Physical phones and live accounts were not exercised.
