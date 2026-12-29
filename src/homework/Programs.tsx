@@ -34,11 +34,13 @@ type Catalog = z.infer<typeof programsSchema>
 type Program = Catalog['programs'][number]
 
 export function Programs({
+  creationHost,
   assistantHost,
   userId,
   canWrite,
   course,
 }: {
+  creationHost: HTMLElement | null
   assistantHost: RefObject<HTMLElement | null>
   userId: string
   canWrite: boolean
@@ -96,7 +98,12 @@ export function Programs({
     }
   }
   const catalog = data.data
+  const createLabel = ar ? 'إنشاء مع المساعد' : 'Create with assistant'
+  const assignments = catalog?.assignments.filter((item) => !item.retired) ?? []
+  const archivedAssignments = catalog?.assignments.filter((item) => item.retired) ?? []
+  const archivedForms = catalog?.programs.filter((item) => item.retired) ?? []
   const savedForms = catalog?.programs
+    .filter((item) => !item.retired)
     .map((program) => {
       const schedules = catalog.assignments.filter((item) => item.program === program.id)
       const draft = JSON.stringify(program.draft)
@@ -107,31 +114,36 @@ export function Programs({
         program,
         schedules,
         changed,
-        needsPublication: !program.retired && (!schedules.length || changed),
+        needsPublication: !schedules.length || changed,
       }
     })
     .sort((a, b) => Number(b.needsPublication) - Number(a.needsPublication))
   const draftsFirst = savedForms?.some((item) => item.needsPublication)
-  const publishedAssignments = catalog && catalog.assignments.length > 0 && (
+  const publishedAssignments = catalog && assignments.length > 0 && (
     <section className="homework-program-section">
       <h2 className="homework-icon-label">
         <CalendarDays size={20} aria-hidden="true" />
         {ar ? 'الواجبات المنشورة' : 'Published assignments'}
       </h2>
       <div className="homework-card-grid">
-        {catalog.assignments.map((assignment) => {
+        {assignments.map((assignment) => {
           const confirming = pause?.assignment === assignment.id
           return (
             <AssignmentCard
               key={assignment.id}
               catalog={catalog}
               assignment={assignment}
-              canWrite={canWrite}
-              confirming={confirming}
-              pending={pending}
               preview={setPreview}
-              pause={() => void pauseAssignment(assignment.id, assignment.revision)}
-              cancel={() => setPause(undefined)}
+              controls={
+                canWrite
+                  ? {
+                      confirming,
+                      pending,
+                      pause: () => void pauseAssignment(assignment.id, assignment.revision),
+                      cancel: () => setPause(undefined),
+                    }
+                  : undefined
+              }
             />
           )
         })}
@@ -140,22 +152,25 @@ export function Programs({
   )
   return (
     <section className="homework-programs">
-      <div className="homework-controls">
-        <button
-          className="primary homework-icon-label"
-          disabled={!canWrite || !catalog}
-          onClick={() =>
-            setAssistantDraft(
-              ar
-                ? 'ساعدني في إعداد مسودة واجب' + target + '. '
-                : 'Help me draft a homework assignment' + target + '. ',
-            )
-          }
-        >
-          <Sparkles size={18} aria-hidden="true" />
-          {ar ? 'إنشاء مع المساعد' : 'Create with assistant'}
-        </button>
-      </div>
+      {creationHost &&
+        createPortal(
+          <button
+            aria-label={createLabel}
+            title={createLabel}
+            className="primary homework-create"
+            disabled={!canWrite || !catalog}
+            onClick={() =>
+              setAssistantDraft(
+                ar
+                  ? 'ساعدني في إعداد مسودة واجب' + target + '. '
+                  : 'Help me draft a homework assignment' + target + '. ',
+              )
+            }
+          >
+            <Sparkles size={18} aria-hidden="true" />
+          </button>,
+          creationHost,
+        )}
       {(data.error || error) && (
         <p role="alert">
           {ar ? 'تعذر تحديث الواجبات.' : 'Could not update assignments.'}{' '}
@@ -199,7 +214,7 @@ export function Programs({
               <FileText size={20} aria-hidden="true" />
               {ar ? 'النماذج المحفوظة' : 'Saved forms'}
             </h2>
-            {catalog.programs.length === 0 && (
+            {!savedForms?.length && (
               <p className="muted">
                 {ar
                   ? 'ابدأ مع المساعد أو اختر قالبًا أدناه.'
@@ -217,36 +232,28 @@ export function Programs({
                     <header className="homework-card-header">
                       <h4>{program.draft.label[language]}</h4>
                       <span className="homework-status">
-                        {program.retired ? (
-                          <Archive size={15} aria-hidden="true" />
-                        ) : (
-                          <FileText size={15} aria-hidden="true" />
-                        )}
-                        {program.retired
+                        <FileText size={15} aria-hidden="true" />
+                        {schedules.length === 0
                           ? ar
-                            ? 'مؤرشف'
-                            : 'Archived'
-                          : schedules.length === 0
+                            ? 'مسودة'
+                            : 'Draft'
+                          : changed
                             ? ar
-                              ? 'مسودة'
-                              : 'Draft'
-                            : changed
-                              ? ar
-                                ? 'تعديلات غير منشورة'
-                                : 'Unpublished changes'
-                              : ar
-                                ? 'له جدول نشر'
-                                : 'Has published schedule'}
+                              ? 'تعديلات غير منشورة'
+                              : 'Unpublished changes'
+                            : ar
+                              ? 'له جدول نشر'
+                              : 'Has published schedule'}
                       </span>
                     </header>
-                    {!program.retired && schedules.length === 0 && (
+                    {schedules.length === 0 && (
                       <p className="muted">
                         {ar
                           ? 'يظهر هذا النموذج للطلاب بعد نشره لدورة.'
                           : 'Students can see this form once you publish it to a course.'}
                       </p>
                     )}
-                    {canWrite && !program.retired && changed && (
+                    {canWrite && changed && (
                       <p className="muted">
                         {ar
                           ? 'لتطبيق التعديلات على واجب منشور، حدّد موعد التحديث مع المساعد.'
@@ -254,7 +261,7 @@ export function Programs({
                       </p>
                     )}
                     <div className="homework-controls">
-                      {!program.retired && canWrite && (
+                      {canWrite && (
                         <button
                           className={
                             schedules.length
@@ -285,7 +292,7 @@ export function Programs({
                         {ar ? 'معاينة' : 'Preview'}
                       </button>
                     </div>
-                    {!program.retired && canWrite && (
+                    {canWrite && (
                       <div className="homework-controls homework-card-tools">
                         <button
                           className="secondary homework-icon-label"
@@ -373,6 +380,31 @@ export function Programs({
               ))}
             </div>
           </section>
+          {(archivedForms.length > 0 || archivedAssignments.length > 0) && (
+            <details className="homework-archive">
+              <summary>{ar ? 'الواجبات المؤرشفة' : 'Archived homework'}</summary>
+              <div className="homework-card-grid">
+                {archivedAssignments.map((assignment) => (
+                  <AssignmentCard
+                    key={assignment.id}
+                    catalog={catalog}
+                    assignment={assignment}
+                    preview={setPreview}
+                  />
+                ))}
+                {archivedForms.map((program) => (
+                  <button
+                    className="panel homework-card homework-archived-form"
+                    key={program.id}
+                    onClick={() => setPreview(program.draft)}
+                  >
+                    <FileText size={18} aria-hidden="true" />
+                    {program.draft.label[language]}
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
           {publishing && (
             <PublishForm
               catalog={catalog}
@@ -417,22 +449,15 @@ export function Programs({
 function AssignmentCard({
   catalog,
   assignment,
-  canWrite,
-  confirming,
-  pending,
   preview,
-  pause,
-  cancel,
+  controls,
 }: {
   catalog: Catalog
   assignment: Catalog['assignments'][number]
-  canWrite: boolean
-  confirming: boolean
-  pending: boolean
   preview: (form: Form) => void
-  pause: () => void
-  cancel: () => void
+  controls?: { confirming: boolean; pending: boolean; pause: () => void; cancel: () => void }
 }) {
+  const confirming = controls?.confirming
   const { language } = useLanguage()
   const ar = language === 'ar'
   const program = catalog.programs.find((item) => item.id === assignment.program)
@@ -490,44 +515,68 @@ function AssignmentCard({
         : ar
           ? 'يوميًا'
           : 'Daily'
+  const label =
+    form?.label[language] ?? program?.draft.label[language] ?? (ar ? 'واجب' : 'Assignment')
+  const pauseLabel = ar ? 'إيقاف مؤقت' : 'Pause'
   return (
-    <article className="panel homework-card">
+    <article className="panel homework-card homework-assignment">
       <header className="homework-card-header">
         <h4>
-          {form?.label[language] ?? program?.draft.label[language] ?? (ar ? 'واجب' : 'Assignment')}
+          {form ? (
+            <button className="homework-inspect" onClick={() => preview(form)}>
+              {label}
+            </button>
+          ) : (
+            label
+          )}
         </h4>
         <span className="homework-status">
           <StatusIcon size={15} aria-hidden="true" />
           {status}
         </span>
       </header>
-      <p className="homework-icon-label muted">
-        <Users size={16} aria-hidden="true" />
-        <span>
-          <strong>
-            <bdi>{courseName ?? (ar ? 'دورة غير متاحة' : 'Unavailable course')}</bdi>
-          </strong>{' '}
-          · <bdi>{audience}</bdi>
-        </span>
-      </p>
-      <p className="homework-icon-label muted">
-        <Clock size={16} aria-hidden="true" />
-        <span>
-          {frequency} · {assignment.cadence !== 'once' && (ar ? 'بدءًا من ' : 'Starts ')}
-          <bdi>{formatDay(assignment.startsOn, language)}</bdi>
-          {assignment.endsOn && assignment.endsOn !== assignment.startsOn && (
-            <>
-              {' '}
-              – <bdi>{formatDay(assignment.endsOn, language)}</bdi>
-            </>
+      <div className="homework-assignment-body">
+        <div className="homework-description">
+          <p className="homework-icon-label muted">
+            <Users size={16} aria-hidden="true" />
+            <span>
+              <strong>
+                <bdi>{courseName ?? (ar ? 'دورة غير متاحة' : 'Unavailable course')}</bdi>
+              </strong>{' '}
+              · <bdi>{audience}</bdi>
+            </span>
+          </p>
+          <p className="homework-icon-label muted">
+            <Clock size={16} aria-hidden="true" />
+            <span>
+              {frequency} · {assignment.cadence !== 'once' && (ar ? 'بدءًا من ' : 'Starts ')}
+              <bdi>{formatDay(assignment.startsOn, language)}</bdi>
+              {assignment.endsOn && assignment.endsOn !== assignment.startsOn && (
+                <>
+                  {' '}
+                  – <bdi>{formatDay(assignment.endsOn, language)}</bdi>
+                </>
+              )}
+            </span>
+          </p>
+          {latest && todayVersion && latest.version !== todayVersion.version && (
+            <p className="muted">
+              {ar ? 'تحديث النموذج في' : 'Form update on'} {formatDay(latest.date, language)}
+            </p>
           )}
-        </span>
-      </p>
-      {latest && todayVersion && latest.version !== todayVersion.version && (
-        <p className="muted">
-          {ar ? 'تحديث النموذج في' : 'Form update on'} {formatDay(latest.date, language)}
-        </p>
-      )}
+        </div>
+        {controls && !assignment.retired && !assignment.paused && !ended && !confirming && (
+          <button
+            className="secondary homework-pause"
+            aria-label={pauseLabel}
+            title={pauseLabel}
+            disabled={controls.pending}
+            onClick={controls.pause}
+          >
+            <Pause size={18} aria-hidden="true" />
+          </button>
+        )}
+      </div>
       {confirming && (
         <p className="muted homework-pause-note">
           {ar
@@ -542,25 +591,21 @@ function AssignmentCard({
             : 'Students cannot submit new reports for this assignment.'}
         </p>
       )}
-      <div className="homework-controls">
-        {form && (
-          <button className="secondary homework-icon-label" onClick={() => preview(form)}>
-            <Eye size={17} aria-hidden="true" />
-            {ar ? 'معاينة' : 'Preview'}
-          </button>
-        )}
-        {!assignment.retired && !assignment.paused && !ended && canWrite && (
-          <button className="secondary homework-icon-label" disabled={pending} onClick={pause}>
+      {controls && confirming && (
+        <div className="homework-controls">
+          <button
+            className="secondary homework-icon-label"
+            disabled={controls.pending}
+            onClick={controls.pause}
+          >
             <Pause size={17} aria-hidden="true" />
-            {confirming ? (ar ? 'تأكيد الإيقاف' : 'Confirm pause') : ar ? 'إيقاف مؤقت' : 'Pause'}
+            {ar ? 'تأكيد الإيقاف' : 'Confirm pause'}
           </button>
-        )}
-        {confirming && (
-          <button className="secondary" disabled={pending} onClick={cancel}>
+          <button className="secondary" disabled={controls.pending} onClick={controls.cancel}>
             {ar ? 'إلغاء' : 'Cancel'}
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </article>
   )
 }

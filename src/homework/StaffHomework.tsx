@@ -285,10 +285,14 @@ export function StaffHomework({
   const ar = language === 'ar'
   const query = useQueryState()
   const view = query.homeworkView === 'day' ? 'summary' : query.homeworkView
+  const [creationHost, setCreationHost] = useState<HTMLDivElement | null>(null)
   const title = ar ? 'الواجبات' : 'Homework'
   return (
     <section className="homework">
-      <WorkspacePageHeader title={title} />
+      <WorkspacePageHeader
+        title={title}
+        actions={!offline && administrator && view === 'programs' && <div ref={setCreationHost} />}
+      />
       {offline ? (
         <p>{ar ? 'اتصل بالإنترنت لفتح الواجبات.' : 'Connect to open homework.'}</p>
       ) : (
@@ -350,6 +354,7 @@ export function StaffHomework({
           />
           {view === 'programs' && administrator ? (
             <Programs
+              creationHost={creationHost}
               assistantHost={assistantHost}
               userId={userId}
               canWrite={canWrite}

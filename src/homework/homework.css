@@ -869,6 +869,64 @@
 .homework-programs :is(button, input, select, textarea):focus-visible {
   outline-color: var(--workspace-accent);
 }
+.homework .homework-create,
+.homework .homework-pause {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+}
+.homework-assignment {
+  position: relative;
+}
+.homework .homework-inspect {
+  min-height: 0;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+}
+.homework-inspect::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 1rem;
+}
+.homework .homework-inspect:focus-visible {
+  outline: none;
+}
+.homework-inspect:focus-visible::after {
+  outline: 2px solid var(--workspace-accent);
+  outline-offset: 3px;
+}
+.homework-inspect:hover {
+  text-decoration: underline;
+}
+.homework-assignment-body,
+.homework .homework-archived-form {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  text-align: start;
+}
+.homework-description {
+  flex: 1;
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.homework-assignment :is(.homework-pause, .homework-controls button) {
+  position: relative;
+  flex: none;
+}
+.homework-archive {
+  min-width: 0;
+}
+.homework-archive summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 0.65rem;
+  color: var(--workspace-muted);
+}
 .homework-card-tools {
   gap: 0 0.4rem;
   border-block-start: 1px solid var(--workspace-line);
