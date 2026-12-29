@@ -64,6 +64,7 @@ function digits(value: string) {
 export function StudentMemorization({
   studentId,
   studentName,
+  administrator,
   userId,
   courseId = '',
   canWrite,
@@ -74,6 +75,7 @@ export function StudentMemorization({
 }: {
   studentId: string
   studentName: string
+  administrator: boolean
   userId: string
   courseId?: string
   canWrite: boolean
@@ -120,7 +122,11 @@ export function StudentMemorization({
   const initialCredit =
     data?.enrollments.find((e) => e.id === memoScope && e.active && e.open)?.id ??
     (preselectCourse && selected?.active && selected.open ? selected.id : '')
-  const creditValue = credit ?? initialCredit
+  const creditValue = administrator
+    ? (credit ?? initialCredit)
+    : selected?.active && selected.open
+      ? selected.id
+      : ''
   async function send(item: Pending, saved = false) {
     if (busy || !canWrite) return
     setError('')
@@ -349,8 +355,14 @@ export function StudentMemorization({
           </label>
           <label>
             {tr('Course credit', 'احتساب الدورة')}
-            <select value={creditValue} onChange={(event) => setCredit(event.target.value)}>
-              <option value="">{tr('Without a course', 'بلا دورة')}</option>
+            <select
+              disabled={!administrator}
+              value={creditValue}
+              onChange={(event) => setCredit(event.target.value)}
+            >
+              <option value="" disabled={!administrator}>
+                {tr('Without a course', 'بلا دورة')}
+              </option>
               {data.enrollments
                 .filter((item) => item.active && item.open)
                 .map((item) => (
@@ -363,7 +375,7 @@ export function StudentMemorization({
           <div className="memorization-actions">
             <button
               className="primary icon-button"
-              disabled={!canWrite || busy || !!pending}
+              disabled={!canWrite || busy || !!pending || (!administrator && !creditValue)}
               aria-label={tr('Save pages', 'حفظ الصفحات')}
               title={tr('Save pages', 'حفظ الصفحات')}
             >
@@ -383,10 +395,14 @@ export function StudentMemorization({
       ) : (
         <>
           <MemorizationBrowser
-            {...{ data, studentId, studentName, onBack }}
-            initial={initialCredit}
+            {...{ data, studentId, studentName, administrator, onBack }}
+            initial={creditValue}
             onRange={onRecord}
-            write={canWrite && !pending && !busy ? (item) => void send(item) : undefined}
+            write={
+              canWrite && (administrator || !!creditValue) && !pending && !busy
+                ? (item) => void send(item)
+                : undefined
+            }
           />
           <details className="memo-history" open={showHistory}>
             <summary>{tr('Page history and corrections', 'سجل الصفحات والتصحيحات')}</summary>
@@ -460,6 +476,7 @@ export function StudentMemorization({
                                     aria-label={`${tr('Course credit for page', 'احتساب الصفحة')} ${page.page}`}
                                     value={page.enrollmentId ?? ''}
                                     disabled={
+                                      !administrator ||
                                       !canWrite ||
                                       busy ||
                                       !!pending ||
@@ -479,7 +496,9 @@ export function StudentMemorization({
                                       })
                                     }
                                   >
-                                    <option value="">{tr('Without a course', 'بلا دورة')}</option>
+                                    <option value="" disabled={!administrator}>
+                                      {tr('Without a course', 'بلا دورة')}
+                                    </option>
                                     {data.enrollments
                                       .filter(
                                         (item) =>

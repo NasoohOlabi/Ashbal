@@ -127,7 +127,8 @@ export function HomeEntryForm({
   const outOfScope =
     pending &&
     (pendingDate !== date || pending.courseId !== courseId || pending.body.teacherId !== teacherId)
-  const needsCredit = onlineEntry && !pending && !!courseId && !enrollmentId
+  const needsCredit =
+    onlineEntry && !pending && (!!courseId || action === 'points') && !enrollmentId
   const savingBlocked =
     !canWrite || (onlineEntry && offline) || stored === 'storage' || !!outOfScope || needsCredit
   const saveLabel = pending ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')

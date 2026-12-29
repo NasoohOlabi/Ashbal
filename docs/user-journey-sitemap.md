@@ -1,5 +1,7 @@
 # Ashbal user journey sitemap
 
+J10, J23, J28 and J30 cover [course selection and credit](journeys/notebook-and-courses.md). Check old aggregate links, unavailable courses and the administrator’s general roster. J45 covers [homework in the selected course](journeys/homework.md).
+
 Verify [homepage, sign-in, launcher and notebook identity](journeys/public-and-access.md#site-identity) separately for each [deployed masjid](masjid-customization.md).
 
 For a Sanad Core upgrade, check [account changes during reads](journeys/public-and-access.md#account-changes-during-reads), [queued edits from an earlier build and recovery after a failed save](journeys/notebook-and-courses.md#offline-saves-and-recovery) and [private inbox delivery](journeys/messages-and-assistant.md#direct-message-notifications). The [upgrade and rollback notes](sync-design.md#upgrade-and-rollback) list the storage formats these checks protect.

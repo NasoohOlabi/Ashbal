@@ -704,7 +704,11 @@ export type InvitedCoursePreference = { courseId: string; clear: () => void }
 
 export function useCoursePreference(
   accountId: string | undefined,
-  { loaded, defaultsReady }: { loaded: boolean; defaultsReady: boolean },
+  {
+    loaded,
+    defaultsReady,
+    required = false,
+  }: { loaded: boolean; defaultsReady: boolean; required?: boolean },
   courses: { id: string; open: boolean; globalDefault?: boolean; pointsEnabled?: boolean }[],
   {
     view,
@@ -726,29 +730,47 @@ export function useCoursePreference(
     invitedCourse || (courses.some((entry) => entry.id === savedCourse) ? savedCourse : '')
   const globalDefault = courses.find((entry) => entry.open && entry.globalDefault)?.id ?? ''
   // Cached views can render immediately, but the URL must wait for the confirmed global choice.
-  const defaultCourse = personalDefault || (defaultsReady ? globalDefault : '')
+  const fallback = courses.find((entry) => entry.open)?.id ?? courses[0]?.id ?? ''
+  const defaultCourse =
+    personalDefault || (defaultsReady ? globalDefault || (required ? fallback : '') : '')
+  const selected = courses.find((entry) => entry.id === course)
   const pointsCourse =
-    view === 'points' && courseScope !== 'all'
-      ? ((
-          courses.find((entry) => entry.id === course) ??
-          courses.find((entry) => entry.open && entry.pointsEnabled !== false)
-        )?.id ?? '')
+    view === 'points'
+      ? selected?.id ||
+        (required
+          ? defaultCourse
+          : courses.find((entry) => entry.open && entry.pointsEnabled !== false)?.id) ||
+        ''
       : ''
-  useEffect(() => {
-    if (loaded && view === 'points' && courseScope !== 'all' && pointsCourse !== courseScope)
-      setQuery({ course: pointsCourse })
-  }, [loaded, view, courseScope, pointsCourse])
   const implicit = !!accountId && view === 'notebook' && courseParam === null
-  const applyDefault = loaded && implicit && !!defaultCourse && !waitingForInvitationCourse
+  const needsCourse = required && !selected
+  const applyDefault =
+    loaded &&
+    (implicit || needsCourse) &&
+    (!required || defaultsReady) &&
+    view !== 'points' &&
+    !!defaultCourse &&
+    !waitingForInvitationCourse
   const invalidCourse =
     loaded &&
     defaultsReady &&
     !!accountId &&
     view !== 'points' &&
+    !required &&
     !!courseParam &&
     courseScope !== 'all' &&
     courseScope !== 'none' &&
-    !courses.some((entry) => entry.id === course)
+    !selected
+  const applyPoints =
+    loaded &&
+    !waitingForInvitationCourse &&
+    view === 'points' &&
+    (!required || defaultsReady) &&
+    !!pointsCourse &&
+    pointsCourse !== courseScope
+  useEffect(() => {
+    if (applyPoints) setQuery({ course: pointsCourse })
+  }, [applyPoints, pointsCourse])
   const clearInvitation = invitation?.clear
   useEffect(() => {
     if (clearInvitation && !waitingForInvitationCourse) {
@@ -773,16 +795,18 @@ export function useCoursePreference(
   function chooseDefault(course: string) {
     if (accountId) saveCoursePreference(accountId, course)
     setSavedCourse(course)
-    const scope = course || (defaultsReady ? globalDefault || 'none' : '')
+    const scope = course || (defaultsReady ? globalDefault || (required ? fallback : 'none') : '')
     if (view === 'notebook' && courseParam !== scope) setQuery({ course: scope, student: '' })
   }
   return {
     ready:
       !waitingForInvitationCourse &&
       !applyDefault &&
+      !applyPoints &&
       !invalidCourse &&
       (!implicit || !!personalDefault || defaultsReady),
-    entryCourse: implicit ? personalDefault || globalDefault : '',
+    entryCourse:
+      implicit || needsCourse ? personalDefault || globalDefault || (required ? fallback : '') : '',
     defaultCourse,
     personalDefault,
     chooseDefault,

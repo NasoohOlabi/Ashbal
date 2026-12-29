@@ -44,7 +44,7 @@ export function StudentAttendance({
   const { language, t } = useLanguage()
   const ar = language === 'ar'
   const query = useQueryState()
-  const { data, error, loading, refresh } = useRoleReplica(
+  const { data, error, loading, initialReadPending, refresh } = useRoleReplica(
     studentAttendanceReplica,
     userId,
     accountId,
@@ -52,18 +52,18 @@ export function StudentAttendance({
   const courses = data?.courses?.filter((entry) => entry.enrolled !== false) ?? []
   const preference = useCoursePreference(
     userId,
-    { loaded: !!data?.courses, defaultsReady: !loading || !!cached?.offline },
+    { required: true, loaded: !!data, defaultsReady: !initialReadPending || !!cached?.offline },
     courses,
     query,
   )
   const points = query.view === 'points'
   const homework = query.view === 'homework'
-  const courseId = points ? preference.pointsCourse : query.course || preference.entryCourse
+  const courseId = courses.find((entry) => entry.id === query.course)?.id || preference.entryCourse
   const course = courses.find((entry) => entry.id === courseId)
   const disabled = course?.pointsEnabled === false
-  const overview = useStudentOverview(userId, courseId, !!data && !disabled && !cached)
+  const overview = useStudentOverview(userId, courseId, !!course && !disabled && !cached)
   const attendance = (data?.attendance ?? [])
-    .filter((item) => !data?.courses || !courseId || item.courseId === courseId)
+    .filter((item) => !!course && item.courseId === courseId)
     .sort((a, b) => b.date.localeCompare(a.date))
   const attendanceTable = useDataTable('portal-attendance', attendance, [
     {
@@ -81,21 +81,25 @@ export function StudentAttendance({
   ])
   const visibleRows = useVisibleRows(attendanceTable.rows)
   const today = attendanceToday()
-  const homeworkCourses = useHomework(homeworkPath('mine'), userId, mineSchema, !cached)
+  const homeworkCourses = useHomework(
+    homeworkPath('mine', { course: courseId }),
+    userId,
+    mineSchema,
+    !!course && !cached,
+  )
   const assignments = homeworkCourses.data?.assignments.filter(
-    (assignment) => !courseId || assignment.courseId === courseId,
+    (assignment) => assignment.courseId === courseId,
   )
   const due = assignments?.filter((assignment) => assignment.due) ?? []
-  const homeworkCourse = courseId || (due.length === 1 ? due[0].courseId : '')
   const homeworkData = useHomework(
     homeworkPath('mine', {
-      ...(homeworkCourse ? { course: homeworkCourse } : {}),
+      course: courseId,
       through: query.homeworkDate || today,
       ...(query.homeworkAssignment ? { assignment: query.homeworkAssignment } : {}),
     }),
     userId,
     mineSchema,
-    homework && !cached,
+    homework && !!course && !cached,
   )
   function openHomework(targetCourse: string, assignment = '') {
     openChildView({
@@ -103,7 +107,7 @@ export function StudentAttendance({
       homeworkView: 'day',
       homeworkDate: '',
       homeworkAssignment: assignment,
-      course: targetCourse || 'all',
+      course: targetCourse || courseId,
     })
   }
   return (
@@ -111,6 +115,7 @@ export function StudentAttendance({
       <WorkspaceNavigation
         administrator={false}
         student
+        noCourses={!course}
         homeworkAvailable={!!assignments?.length}
         contentReady={!loading || !!cached?.offline}
         pointsEnabled={course?.pointsEnabled}
@@ -128,10 +133,34 @@ export function StudentAttendance({
         leave={signOut}
       />
       <main id="main-content" className="workspace-main" tabIndex={-1}>
-        {homework ? (
+        {!course ? (
+          <section className="panel">
+            <p role="status">
+              {!data
+                ? error || cached
+                  ? ar
+                    ? 'أعد الاتصال لتحميل الدورات.'
+                    : 'Reconnect to load courses.'
+                  : t('Loading records…')
+                : ar
+                  ? 'لست مسجلاً في أي دورة حالياً.'
+                  : 'You are not enrolled in any courses yet.'}
+            </p>
+            <button
+              className="secondary"
+              disabled={loading}
+              onClick={() => {
+                cached?.reconnect()
+                void refresh()
+              }}
+            >
+              {t('Refresh')}
+            </button>
+          </section>
+        ) : homework ? (
           <StudentHomework
             userId={userId}
-            course={homeworkCourse}
+            course={courseId}
             offline={!!cached}
             drafts={drafts}
             mine={homeworkData.data}
@@ -290,15 +319,17 @@ export function StudentAttendance({
             </>
           )
         )}
-        <StudentPoints
-          key={JSON.stringify([courseId, course?.pointsEnabled === false])}
-          overview={overview}
-          visible={points}
-          userId={userId}
-          course={courseId}
-          offline={!!cached}
-          disabled={disabled}
-        />
+        {course && (
+          <StudentPoints
+            key={JSON.stringify([courseId, course?.pointsEnabled === false])}
+            overview={overview}
+            visible={points}
+            userId={userId}
+            course={courseId}
+            offline={!!cached}
+            disabled={disabled}
+          />
+        )}
       </main>
     </div>
   )

@@ -41,6 +41,7 @@ export function WorkspaceNavigation({
   courseName,
   pointsEnabled = true,
   homeworkAvailable,
+  noCourses = false,
   courses,
   currentCourse,
   chooseDefault,
@@ -60,6 +61,7 @@ export function WorkspaceNavigation({
   courseName?: string
   pointsEnabled?: boolean
   homeworkAvailable?: boolean
+  noCourses?: boolean
   courses?: { id: string; name: string; closed?: boolean }[]
   currentCourse?: string
   chooseDefault?: (course: string) => void
@@ -158,14 +160,9 @@ export function WorkspaceNavigation({
   const inAttendance =
     query.view === 'qr-scanner' ||
     (query.view === 'notebook' && (query.tab === 'attendance' || query.tab === 'summary'))
-  const generalCourse =
-    student && !points
-      ? { id: 'all', name: ar ? 'جميع الدورات' : 'All courses' }
-      : points
-        ? { id: 'all', name: ar ? 'كل النقاط' : 'All points' }
-        : roster
-          ? { id: 'all', name: ar ? 'جميع الطلاب' : 'All students' }
-          : { id: 'none', name: ar ? 'السجل السابق / بلا دورة' : 'Previous / no course' }
+  const generalCourse = roster
+    ? { id: 'all', name: ar ? 'جميع الطلاب' : 'All students' }
+    : { id: 'none', name: ar ? 'السجل السابق / بلا دورة' : 'Previous / no course' }
   const selectedCourse = courses?.find((course) => course.id === currentCourse)
   const notebookCourse =
     query.view === 'notebook' ||
@@ -247,12 +244,16 @@ export function WorkspaceNavigation({
           )}
           <AshbalLogo markOnly />
         </div>
-        {!student && !offline && profile?.accounts?.currentUserId && (
-          <HomeworkBell
-            key={profile.accounts.currentUserId}
-            userId={profile.accounts.currentUserId}
-          />
-        )}
+        {!student &&
+          !offline &&
+          (administrator || query.course) &&
+          profile?.accounts?.currentUserId && (
+            <HomeworkBell
+              key={profile.accounts.currentUserId + query.course}
+              course={query.course}
+              userId={profile.accounts.currentUserId}
+            />
+          )}
         <ProfileMenu profile={profile} offline={offline} leave={leave} disabled={disabled} />
         {courses && chooseDefault && (
           <div className="workspace-course-controls" data-numbered={courseNumber !== undefined}>
@@ -270,7 +271,7 @@ export function WorkspaceNavigation({
                 <span dir="auto">
                   {courseNumber ??
                     courseName ??
-                    (generalCourse.id === 'all'
+                    (administrator && generalCourse.id === 'all'
                       ? generalCourse.name
                       : query.view === 'history'
                         ? ar
@@ -283,7 +284,7 @@ export function WorkspaceNavigation({
               </summary>
               <div className="workspace-course-menu">
                 {[
-                  generalCourse,
+                  ...(administrator && !points ? [generalCourse] : []),
                   ...courses.filter(
                     (course) =>
                       student ||
@@ -304,6 +305,7 @@ export function WorkspaceNavigation({
                     onClick={() => {
                       setQuery({
                         course: course.id,
+                        ...(homework ? { homeworkAssignment: '', homeworkDate: '' } : {}),
                         ...(query.view === 'student' ? {} : { student: '' }),
                       })
                       closeSwitcher()
@@ -339,7 +341,7 @@ export function WorkspaceNavigation({
                 )}
               </div>
             </details>
-            {query.view === 'student' && query.course && (
+            {administrator && query.view === 'student' && query.course && (
               <button
                 type="button"
                 className="workspace-course-clear"
@@ -365,7 +367,9 @@ export function WorkspaceNavigation({
         data-student={student}
         data-homework={student && homeworkAvailable !== undefined}
       >
-        {student ? (
+        {noCourses ? (
+          messagesLink
+        ) : student ? (
           <>
             <button
               className={
@@ -375,7 +379,13 @@ export function WorkspaceNavigation({
                 query.view !== 'profile' && !messages && !points && !homework ? 'page' : undefined
               }
               onClick={() =>
-                navigateWorkspaceTab(notebookDestination('dashboard', notebookCourse, { q: '' }))
+                navigateWorkspaceTab(
+                  notebookDestination(
+                    'dashboard',
+                    currentCourse || query.course || notebookCourse,
+                    { q: '' },
+                  ),
+                )
               }
             >
               <AshbalIcon name="attendance" />
@@ -392,7 +402,7 @@ export function WorkspaceNavigation({
                     homeworkView: 'day',
                     homeworkDate: '',
                     homeworkAssignment: '',
-                    course: currentCourse || 'all',
+                    course: currentCourse || query.course,
                   })
                 }
               >
@@ -402,12 +412,13 @@ export function WorkspaceNavigation({
             )}
             <button
               disabled={!pointsEnabled}
+              title={pointsUnavailable}
               className={points ? 'active' : ''}
               aria-current={points ? 'page' : undefined}
               onClick={() =>
                 navigateWorkspaceTab({
                   view: 'points',
-                  course: currentCourse || 'all',
+                  course: currentCourse || query.course,
                   pointsView: '',
                   pointsAction: '',
                   student: '',

@@ -499,7 +499,11 @@ function Notebook({
   const { refresh } = ledger
   const preference = useCoursePreference(
     userId,
-    { loaded: ledger.catalogReady, defaultsReady: ledger.serverLoaded || ledger.offline },
+    {
+      required: access.role === 'teacher',
+      loaded: ledger.catalogReady,
+      defaultsReady: ledger.serverLoaded || ledger.offline,
+    },
     ledger.courses,
     route,
     invitedCourse && {
@@ -615,14 +619,7 @@ function Notebook({
   const { isConfirmedEvent } = ledger
   const selectedCourse = ledger.courses.find((course) => course.id === query.course)
   const pointsEnabled = selectedCourse?.pointsEnabled !== false
-  const pointsDisabledCourses = useMemo(
-    () =>
-      new Set(
-        ledger.courses.filter((course) => course.pointsEnabled === false).map(({ id }) => id),
-      ),
-    [ledger.courses],
-  )
-  const disabledNotebookPoints = !pointsEnabled && query.view === 'points'
+  const disabledNotebookPoints = !!selectedCourse && !pointsEnabled && query.view === 'points'
   const disabledCourseSection =
     !pointsEnabled &&
     administrator &&
@@ -847,7 +844,6 @@ function Notebook({
           q: '',
           group: '',
           student: '',
-          ...(studentScope === 'inactive' && { course: 'all' }),
         })
       }
     />
@@ -931,7 +927,10 @@ function Notebook({
       </main>
     )
   const switchingSection =
-    !reviewChanges && (!ledger.loaded || (!preference.ready && !previewDefault))
+    !reviewChanges &&
+    (!ledger.loaded ||
+      (!preference.ready && !previewDefault) ||
+      (!administrator && ledger.courses.length > 0 && !selectedCourse))
   if (
     !switchingSection &&
     (disabledNotebookPoints ||
@@ -1038,12 +1037,13 @@ function Notebook({
       }
       personalDefault={preference.personalDefault}
       courses={
-        showCourseSwitcher && (!switchingSection || ledger.courses.length > 0)
+        showCourseSwitcher && ((administrator && !switchingSection) || ledger.courses.length > 0)
           ? ledger.courses
               .filter((course) => query.view !== 'points' || course.pointsEnabled !== false)
               .map((course) => ({ id: course.id, name: course.name, closed: !course.open }))
           : undefined
       }
+      noCourses={!administrator && !ledger.courses.length}
       currentCourse={query.courseScope}
       chooseDefault={showCourseSwitcher ? preference.chooseDefault : undefined}
       courseName={selectedCourse?.name}
@@ -1083,6 +1083,25 @@ function Notebook({
           ) : (
             <p role="status">{t('Loading records…')}</p>
           )}
+        </main>
+      </div>
+    )
+  if (
+    (!administrator && !ledger.courses.length && !reviewChanges) ||
+    (query.view === 'points' && !preference.pointsCourse)
+  )
+    return (
+      <div className="workspace">
+        {navigation}
+        <main id="main-content" className="workspace-main" tabIndex={-1}>
+          <section className="panel">
+            <p role="status">
+              {language === 'ar' ? 'لا توجد دورات متاحة حالياً.' : 'No courses available yet.'}
+            </p>
+            <button className="secondary" disabled={ledger.busy} onClick={() => void refresh()}>
+              {t('Refresh')}
+            </button>
+          </section>
         </main>
       </div>
     )
@@ -1173,7 +1192,6 @@ function Notebook({
             userId={userId}
             canWrite={access.canWrite}
             course={preference.pointsCourse}
-            pointsDisabledCourses={pointsDisabledCourses}
             back={pointsBack}
             teacherId={administrator ? undefined : access.id}
             administrator={administrator ? access : undefined}
@@ -1189,12 +1207,13 @@ function Notebook({
         <main id="main-content" tabIndex={-1} className="workspace-main">
           {student ? (
             <StudentMemorization
-              key={student.studentId}
+              key={student.studentId + query.course}
               studentId={student.studentId}
               studentName={studentDisplayName(student)}
               userId={userId}
               courseId={query.course}
-              preselectCourse={fromCourseMemorization}
+              administrator={administrator}
+              preselectCourse={!administrator || fromCourseMemorization}
               canWrite={student.active && access.canWrite}
               mode={query.view === 'record-pages' ? 'record' : 'list'}
               onRecord={() => openChildView({ view: 'record-pages' })}

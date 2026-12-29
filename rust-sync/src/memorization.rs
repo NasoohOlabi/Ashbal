@@ -502,6 +502,9 @@ pub(crate) async fn write(
             .filter(|d| date(d))
             .ok_or(Error::Invalid)?;
         let en = optional_uuid(v, "enrollmentId")?;
+        if en.is_none() && !grant.is_admin() {
+            return Err(Error::Forbidden);
+        }
         enrollment(tx, student, en).await?;
         if let Some(verses) = v.get("verses") {
             strict(verses, &["surah", "from", "to"])?;
@@ -577,7 +580,11 @@ pub(crate) async fn write(
             .find(|r| r.get::<_, String>(0) == target && !r.get::<_, bool>(4))
             .ok_or(Error::Conflict)?;
         let en = if kind == "credit" {
-            optional_uuid(v, "enrollmentId")?
+            let credit = optional_uuid(v, "enrollmentId")?;
+            if credit.is_none() && !grant.is_admin() {
+                return Err(Error::Forbidden);
+            }
+            credit
         } else {
             None
         };
@@ -753,7 +760,12 @@ pub(crate) async fn points_write(
     if let Some(teacher) = teacher {
         approved_teacher(tx, teacher).await?;
     }
-    enrollment(tx, student, course_credit).await?;
+    // Honor exact retries of legacy entries above, but require a course for new awards.
+    let credit = course_credit.ok_or(Error::Invalid)?;
+    enrollment(tx, student, Some(credit)).await?;
+    if tx.query_opt("SELECT 1 FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.id=$1::text::uuid AND c.points_enabled FOR SHARE OF c", &[&credit]).await?.is_none() {
+        return Err(Error::Forbidden);
+    }
     let instructor = teacher.unwrap_or(grant.id());
     let inserted = tx.execute("INSERT INTO events(id,teacher_id,student_id,actor,client_time,payload,enrollment_id) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),$5,$6::text::uuid) ON CONFLICT (id) DO NOTHING", &[&id,&instructor,&student,&actor,&payload,&course_credit]).await?;
     if inserted == 0 {

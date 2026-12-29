@@ -188,7 +188,6 @@ export async function verifyOfflinePoints(page: Page, info: TestInfo, language: 
       } else {
         await page.getByLabel(t('Assessment', 'السبر'), { exact: true }).fill(assessment)
       }
-      await page.getByLabel(t('Course credit', 'احتساب الدورة')).selectOption(enrollment.id)
     }
     await page.getByLabel(t('Date', 'التاريخ'), { exact: true }).fill(date)
     await save.scrollIntoViewIfNeeded()

@@ -163,9 +163,9 @@ export async function verifyCoursePointsVisibility(
   await points.click()
   await changeCourse.click()
   await expect(courseMenu.getByRole('button', { name: dayCourse.name, exact: true })).toHaveCount(0)
-  await courseMenu
-    .getByRole('button', { name: ar ? 'كل النقاط' : 'All points', exact: true })
-    .click()
+  await expect(
+    courseMenu.getByRole('button', { name: ar ? 'كل النقاط' : 'All points', exact: true }),
+  ).toHaveCount(0)
   await expect(points).toHaveAttribute('aria-current', 'page')
 
   await page.goto(`${settingsLink}&courseView=edit`)

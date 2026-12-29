@@ -364,9 +364,13 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
         .unwrap()
     );
     assert_eq!(
-        crate::api::points_records::read(&tx, &pupil, "kind=homework&scope=self")
-            .await
-            .unwrap()["summary"]["homework"],
+        crate::api::points_records::read(
+            &tx,
+            &pupil,
+            &format!("kind=homework&scope=self&course={course}")
+        )
+        .await
+        .unwrap()["summary"]["homework"],
         8
     );
     let standings = |metric: &str| format!("course={course}&metric={metric}");

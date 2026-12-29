@@ -141,9 +141,7 @@ export function StudentOverview({
             <button
               type="button"
               className="student-score"
-              onClick={() =>
-                openChildView({ view: 'points', course: course || 'all', pointsView: 'pages' })
-              }
+              onClick={() => openChildView({ view: 'points', course, pointsView: 'pages' })}
             >
               <Emblem icon={Star} />
               <span>

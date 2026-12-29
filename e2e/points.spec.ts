@@ -141,7 +141,6 @@ for (const interruption of ['late receipt', 'closed tab', 'connection reset'] as
       await page.getByRole('option', { name: learner.name, exact: true }).click()
       await page.getByLabel('Points', { exact: true }).fill('7')
       await page.getByLabel('Reason').fill(reason)
-      await page.getByLabel('Course credit').selectOption(credit.id)
       const pending = (tab: Page) => tab.getByRole('list', { name: 'Pending point entries' })
       let current = page
       try {
@@ -340,34 +339,21 @@ for (const ar of [false, true]) {
     await page.reload()
     await expect(page).toHaveURL(new RegExp(`course=${secondCourse.id}`))
     await changeCourse.click()
-    await page.getByRole('button', { name: t('All points', 'كل النقاط') }).click()
+    await expect(page.getByRole('button', { name: t('All points', 'كل النقاط') })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Synthetic course' }).click()
     await expect(page.getByText('Earlier bonus')).toBeVisible()
-    await page.reload()
-    await expect(page).toHaveURL(/course=all/)
-    await expect(page.getByText('Earlier bonus')).toBeVisible()
-
     await page.getByRole('tab', { name: t('Pages', 'الصفحات'), exact: true }).click()
     await page.getByRole('button', { name: t('Add pages', 'إضافة صفحات'), exact: true }).click()
     const studentField = page.getByRole('combobox', { name: t('Student', 'الطالب') })
     const from = page.getByLabel(t('From page or surah', 'من صفحة أو سورة'))
     const save = page.getByRole('button', { name: t('Save', 'حفظ'), exact: true })
-    for (const [name, selectedCourse, pageNumber] of [
-      ['Synthetic course', courseId, 5],
-      [t('All points', 'كل النقاط'), 'all', 6],
-    ] as const) {
-      await studentField.click()
-      await page.getByRole('option', { name: student.name, exact: true }).click()
-      await from.fill(String(pageNumber))
-      await changeCourse.click()
-      await page.getByRole('button', { name, exact: true }).click()
-      await expect(page).toHaveURL(new RegExp(`course=${selectedCourse}(?:&|$)`))
-      await expect(page).toHaveURL(/pointsAction=add/)
-      await save.click()
-      await expect(studentField).toBeFocused()
-    }
+    await studentField.click()
+    await page.getByRole('option', { name: student.name, exact: true }).click()
+    await from.fill('5')
+    await save.click()
+    await expect(studentField).toBeFocused()
     expect(writes).toEqual([
       expect.objectContaining({ studentId: student.id, fromPage: 5, enrollmentId: courseCredit }),
-      expect.objectContaining({ studentId: student.id, fromPage: 6, enrollmentId: null }),
     ])
   })
 }
@@ -381,6 +367,9 @@ test('prefills the signed-in teacher and allows another instructor when history 
       json: {
         students: [{ ...student, teacherId: other.id }],
         teachers: [other, signedIn],
+        enrollments: [
+          { id: courseCredit, studentId: student.id, courseId, courseName: 'Synthetic course' },
+        ],
       },
     }),
   )
@@ -417,11 +406,17 @@ test('prefills the signed-in teacher and allows another instructor when history 
   ])
 })
 
-test('keeps Points usable when all courses are closed', async ({ page }) => {
+test('a teacher without courses cannot open aggregate records', async ({ page }) => {
+  await mockSyntheticNotebook(page, { role: 'teacher', courses: [] })
+  await page.goto('/?page=app&view=points&course=all')
+  await expect(page.getByText('No courses available yet.')).toBeVisible()
+  await expect(page.locator('.points, .workspace-course-switcher')).toHaveCount(0)
+})
+
+test('does not open unscoped Points when all courses are closed', async ({ page }) => {
   await pointsFixtures(page, { courses: [closedCourse] })
   await page.goto('/?page=app&view=points')
-  await expect(page.getByLabel('Change course')).toHaveText('All points')
-  await expect(page.getByText('11 → 12', { exact: true })).toBeVisible()
+  await expect(page.getByText('No courses available yet.')).toBeVisible()
 })
 
 test('records manual points with exact retry and an Awqaf assessment with a blank mark', async ({
@@ -441,7 +436,6 @@ test('records manual points with exact retry and an Awqaf assessment with a blan
   await teacherField.press('Tab')
   await page.getByLabel('Points', { exact: true }).fill('٧')
   await page.getByLabel('Reason').fill('Helped a classmate')
-  await page.getByLabel('Course credit').selectOption(courseCredit)
   await save.click()
   await expect(page.locator('[data-workspace-toast][data-kind="error"]:visible')).toContainText(
     'Retry the same request',
@@ -475,7 +469,6 @@ test('records manual points with exact retry and an Awqaf assessment with a blan
   await studentField.press('Tab')
   await expect(page.getByLabel('Assessment', { exact: true })).toBeFocused()
   await page.getByLabel('Assessment', { exact: true }).fill('Revision assessment')
-  await page.getByLabel('Course credit').selectOption(courseCredit)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => writes.length).toBe(3)
   expect(writes[2]).toEqual(

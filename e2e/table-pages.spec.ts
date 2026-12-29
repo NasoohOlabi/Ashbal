@@ -186,6 +186,7 @@ async function syntheticTables(
     if (path === '/api/student/attendance')
       return route.fulfill({
         json: {
+          courses: [{ id: courseId, name: 'Alpha course', open: true }],
           student: {
             studentId: studentIds[0],
             name: 'Synthetic student',
@@ -193,9 +194,9 @@ async function syntheticTables(
             groupName: 'Assigned A',
           },
           attendance: [
-            { date: '2026-11-14', status: 'absent', course: 'Zebra course' },
-            { date: '2026-11-12', status: 'present', course: 'Alpha course' },
-            { date: '2026-11-13', status: 'excused', course: 'Alpha course' },
+            { courseId, date: '2026-11-14', status: 'absent', course: 'Alpha course' },
+            { courseId, date: '2026-11-12', status: 'present', course: 'Alpha course' },
+            { courseId, date: '2026-11-13', status: 'excused', course: 'Alpha course' },
           ],
         },
       })

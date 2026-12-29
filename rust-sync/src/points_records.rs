@@ -62,6 +62,13 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
     if student != (scope.as_deref() == Some("self")) {
         return Err(Error::Forbidden);
     }
+    let course = course.ok_or(Error::Invalid)?;
+    if student && tx.query_opt(
+        "SELECT 1 FROM course_enrollments WHERE student_id=$1::text::uuid AND course_id=$2::text::uuid AND active",
+        &[&grant.id(), &course],
+    ).await?.is_none() {
+        return Err(Error::Forbidden);
+    }
     // Sequence is the server's immutable order; the extra row establishes continuation.
     let homework = if kind == "homework" || (student && before.is_none()) {
         crate::homework::installed(tx).await?
@@ -80,7 +87,7 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
             JOIN homework_versions v ON v.program_id=o.program_id AND v.version=o.version
             WHERE c.points_enabled AND o.receipt_sequence IS NOT NULL
               AND ($4::bigint IS NULL OR o.receipt_sequence<$4)
-              AND ($5::text IS NULL OR c.id=$5::text::uuid)
+              AND c.id=$5::text::uuid
               AND (NOT $6 OR s.active)
               AND CASE WHEN $7 THEN s.id=$2::text::uuid AND o.answers<>'{}'
                 ELSE ($1 OR homework_reviewer(ce)=$2::text::uuid) AND o.official_answers<>'{}' END
@@ -124,9 +131,9 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         FROM selected e JOIN students s ON s.id=e.student_id
         LEFT JOIN course_enrollments ce ON ce.id=e.enrollment_id
         LEFT JOIN courses c ON c.id=ce.course_id
-        WHERE (NOT $7 OR e.enrollment_id IS NULL OR c.points_enabled)
+        WHERE (NOT $7 OR c.points_enabled)
           AND ($4::bigint IS NULL OR e.sequence < $4)
-          AND ($5::text IS NULL OR ce.course_id=$5::text::uuid)
+          AND ce.course_id=$5::text::uuid
         ORDER BY e.sequence DESC LIMIT 101
     "#,
             &[
@@ -216,7 +223,7 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
             "(SELECT COALESCE(sum(o.personal_points),0)
               FROM homework_occurrences o JOIN course_enrollments en ON en.id=o.enrollment_id
               JOIN courses hc ON hc.id=en.course_id AND hc.points_enabled
-              WHERE en.student_id=$1::text::uuid AND ($2::text IS NULL OR hc.id=$2::text::uuid))"
+              WHERE en.student_id=$1::text::uuid AND hc.id=$2::text::uuid)"
         } else {
             "0::bigint"
         };
@@ -240,8 +247,8 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
               {homework_points}
             FROM items i LEFT JOIN course_enrollments ce ON ce.id=i.enrollment_id
             LEFT JOIN courses c ON c.id=ce.course_id
-            WHERE (i.enrollment_id IS NULL OR c.points_enabled)
-              AND ($2::text IS NULL OR ce.course_id=$2::text::uuid)
+            WHERE c.points_enabled
+              AND ce.course_id=$2::text::uuid
         "#), &[&grant.id(), &course]).await?;
         result["summary"] = json!({"pages":row.get::<_,i64>(0),"assessments":row.get::<_,i64>(1),"manual":row.get::<_,f64>(2)});
         if homework {
