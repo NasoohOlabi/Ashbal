@@ -8,6 +8,8 @@ J23 replaces the separate default rows with one icon per eligible course. Saving
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/course-icon/` (baseline and updated). `e2e/homework.spec.ts` checks icon-only content, keyboard activation, position, target size, selection and reset.
 - UI approved — Independent reviewer screen_check confirmed all six pairs show correctly mirrored controls, a distinct filled default and current highlight, no clipping and unchanged navigation.
 
+CI exposed ambiguous course and default button queries. The courses and Points tests now match the intended accessible name exactly. All ten affected desktop and mobile cases passed locally.
+
 ## 2026-12-30 Asia/Damascus - Keep student activities scoped to the selected course
 
 - UI placement — My attendance keeps the three existing overview positions. Unavailable activities show static explanations. My homework and My points stay in navigation with native disabled states.
