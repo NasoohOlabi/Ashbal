@@ -106,8 +106,8 @@ export function StudentOverview({
             >
               <Emblem icon={Star} />
               <span>
-                <strong>{ar ? 'نقاطي' : 'My points'}</strong>
-                <bdi className="block">
+                <strong className="block">{ar ? 'نقاطي' : 'My points'}</strong>
+                <bdi>
                   {new Intl.NumberFormat(language).format(
                     summary.pages * 10 +
                       summary.assessments * 300 +
