@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Shorten attendance reminders
+
+Session reminders now use yesterday, the day before yesterday, recent weekday names and relative day counts in English and Arabic. Labels follow the current day in Damascus. `bun run verify` passed (436 tests, 20 skipped). Six synthetic browser checks passed on desktop, phone portrait and Android landscape, and four offline checks passed on desktop and phone portrait. The offline coverage audit passed.
+
 ## 2026-12-29 Asia/Damascus - Illustrate My attendance
 
 Added book and star illustrations to distinguish memorization and points, with icons for identity, attendance totals and the empty course. The student data and navigation are unchanged. Added bilingual synthetic coverage for the empty course with points off. All nine focused Playwright cases passed on desktop, phone and Android landscape after correcting the Arabic fixture encoding. Browser checks used emulated devices. After CI flagged the missing offline mappings, linked both empty states to the student portal coverage. The audit passed for 432 cases and all four mapped offline checks passed.

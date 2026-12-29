@@ -9,14 +9,14 @@ import { useLanguage } from './useLanguage'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { attendanceExitDuration, AttendanceRows } from './AttendanceRows'
 import type { Attendance, projectEvents, Payload, Status } from '../shared/ledger'
-import { setQuery, useQueryState } from './queryState'
+import { attendanceToday, setQuery, useQueryState } from './queryState'
 import { dawnCourseName } from './Courses'
 import dawnLantern from './assets/dawn-lantern.png'
 import type { Enrollment, NeonRosterStudent } from '../shared/neon'
 import { countAttendance, studentGroup } from './workspaceStudentSearch'
 import { Empty } from './WorkspaceEmpty'
 import type { AttendanceMarks, EnrollmentStatus } from './useWorkspaceAttendance'
-import { absenceHints } from './absenceHints'
+import { absenceHintDayFormatter, absenceHints } from './absenceHints'
 export function AttendanceView({
   searchScope,
   searchReady,
@@ -95,10 +95,15 @@ export function AttendanceView({
     if (top > 16) window.scrollBy({ top: top - 8, behavior: 'instant' })
   }
   const clearSearch = language === 'ar' ? 'مسح البحث' : 'Clear search'
-  const hints = useMemo(
-    () => absenceHints(projected.effectiveAttendance, date),
-    [projected.effectiveAttendance, date],
-  )
+  const today = attendanceToday()
+  const hints = useMemo(() => {
+    const hints = absenceHints(projected.effectiveAttendance, date)
+    const formatDay = absenceHintDayFormatter(today, language)
+    const list = new Intl.ListFormat(language, { type: 'conjunction' })
+    return new Map(
+      Array.from(hints, ([studentId, dates]) => [studentId, list.format(dates.map(formatDay))]),
+    )
+  }, [projected.effectiveAttendance, date, today, language])
   const current = useMemo(
     () =>
       new Map(
@@ -312,7 +317,7 @@ export function AttendanceView({
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
     name: studentDisplayName(student),
-    checkDates: hints.get(student.studentId)?.join(language === 'ar' ? '، ' : ', '),
+    checkDates: hints.get(student.studentId),
     exiting: retainedRows[student.studentId]?.exiting ?? false,
     groupName: studentGroup(student),
     teacherName: teacherName(student),
