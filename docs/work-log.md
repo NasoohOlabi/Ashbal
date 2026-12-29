@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Clarify homework publication
+
+The homework workspace now uses shared navigation and card styles to distinguish saved forms, templates and published assignments. Administrators can review the course, audience and dates and publish an assistant-saved form from its card. The server requires the saved rubric and revision and checks the audience again at confirmation. The browser fixtures use synthetic data. The disposable PostgreSQL suite checks the transition from a private draft to a form available to an eligible student and verifies confirmation retries.
+
+The visual review led to draft-first ordering, compact phone navigation, explicit start dates and theme-aware status colors. The landscape and homework browser run passed 96 cases before these refinements. The final 18 homework browser checks passed on desktop, phone portrait and Android landscape in both languages. `bun run verify`, Rust Clippy, all 142 Rust web tests and the shared crate test passed. The database and browser checks use disposable fixtures.
+
 ## 2026-12-29 Asia/Damascus - Group the last two days in attendance hints
 
 The attendance list now says “آخر يومين” or “the last two days” when both previous calendar days need checking. Other pairs retain individual labels. Five focused unit checks and six synthetic English and Arabic browser cases passed across desktop, phone portrait and Android landscape.

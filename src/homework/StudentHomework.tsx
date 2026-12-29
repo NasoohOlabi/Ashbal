@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type CSSProperties } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ClipboardList } from 'lucide-react'
 import { Radio } from '@base-ui/react/radio'
 import { RadioGroup } from '@base-ui/react/radio-group'
 import { setQuery, useQueryState } from '../queryState'
@@ -77,7 +77,12 @@ export function StudentHomework({
           </button>
         </p>
       ) : assignments.length === 0 ? (
-        <p>{ar ? 'لا واجبات لهذه الدورة.' : 'No homework for this course.'}</p>
+        <p className="panel homework-icon-label">
+          <ClipboardList size={20} aria-hidden="true" />
+          {ar
+            ? 'لا واجبات منشورة لك في هذه الدورة.'
+            : 'No homework has been published for you in this course.'}
+        </p>
       ) : (
         <>
           <p className="homework-identity">

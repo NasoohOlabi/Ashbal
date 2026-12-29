@@ -20,7 +20,7 @@
 .homework input:not([type='checkbox']) {
   min-height: 44px;
 }
-.homework .secondary,
+.homework .secondary:not(.homework-programs *),
 .homework-inbox .secondary {
   border: 0;
   box-shadow: none;
@@ -32,7 +32,7 @@
   outline: 2px solid #23ab84;
   outline-offset: 3px;
 }
-.homework .secondary:hover,
+.homework .secondary:not(.homework-programs *):hover,
 .homework .secondary[aria-pressed='true'],
 .homework .secondary[aria-current] {
   color: var(--homework-green);
@@ -509,8 +509,7 @@
   min-height: 44px;
 }
 .homework-notification,
-.homework-report-row,
-.homework-program-row {
+.homework-report-row {
   display: flex;
   align-items: center;
   gap: 0.55rem;
@@ -675,10 +674,139 @@
   z-index: 5;
 }
 .homework-programs {
+  display: grid;
+  gap: 1.25rem;
   min-width: 0;
 }
-.homework-program-row {
+.homework-program-section,
+.homework-card-grid,
+.homework-card,
+.homework-publish-fields {
+  display: grid;
+  min-width: 0;
+  gap: 0.65rem;
+}
+.homework-card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  max-inline-size: 64rem;
+  align-items: start;
+}
+.homework .homework-card {
+  padding: clamp(0.75rem, 2vw, 1.125rem);
+  overflow-wrap: anywhere;
+}
+.homework .homework-card[data-draft='true'] {
+  border-inline-start: 4px solid var(--workspace-accent);
+}
+.homework .homework-template {
+  background: var(--workspace-soft);
+}
+.homework .homework-program-section > h2,
+.homework-card :is(h4, p) {
+  margin: 0;
+}
+.homework-card h4,
+.homework-programs :is(h2, h3) {
+  font-weight: 650;
+}
+.homework-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.homework-icon-label,
+.homework-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.homework-icon-label > svg,
+.homework-status > svg {
+  flex: none;
+}
+.homework-status {
+  background: var(--workspace-soft);
+  border: 1px solid var(--workspace-line);
+  border-radius: 999px;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.8rem;
+}
+.homework-programs :is(button, input, select, textarea):focus-visible {
+  outline-color: var(--workspace-accent);
+}
+.homework-card-tools {
+  gap: 0 0.4rem;
+  border-block-start: 1px solid var(--workspace-line);
+  padding-block-start: 0.25rem;
+}
+@media (max-width: 480px) {
+  .homework-sections .homework-icon-label {
+    gap: 0.25rem;
+  }
+  .homework-sections svg {
+    width: 0.875rem;
+  }
+}
+.homework-card-tools button.secondary {
+  padding-inline: 0.4rem;
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.875rem;
+}
+.homework-pause-note {
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  background: var(--workspace-soft);
+}
+.homework-form-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  height: fit-content;
+  max-height: calc(100dvh - 2rem);
+  max-width: 40rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 1rem;
+  border: 1px solid var(--workspace-line);
+}
+.homework-form-dialog .homework-publish-fields {
+  margin-block-start: 0.75rem;
+}
+.homework-publish-fields fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.homework-publish-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.5rem;
+  grid-column: 1 / -1;
+}
+.homework-form-dialog :is(button, input, select) {
+  min-height: 44px;
+}
+.homework-form-dialog .homework-field :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--workspace-line);
+  background: var(--workspace-soft);
+}
+.homework-preview-section {
+  border-block-start: 1px solid var(--workspace-line);
+  padding-block: 0.65rem;
+}
+.homework-preview-section h3 {
+  font-weight: 650;
+}
+.homework-preview-section li {
+  display: grid;
+  gap: 0.15rem;
+  padding-block: 0.35rem;
 }
 .homework-course-student {
   border-block-end: 1px solid var(--homework-line);
@@ -742,6 +870,11 @@
   }
   .homework-course-days > * {
     grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 700px), (max-height: 420px) {
+  .homework:has(.homework-programs) {
+    padding-block-end: 4rem;
   }
 }
 @media (max-height: 420px) {

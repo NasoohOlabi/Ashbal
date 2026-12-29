@@ -5,6 +5,7 @@ use super::{
     model::{Answer, Answers, Rubric},
     presets::catalog,
     report::{Operation, Report},
+    stored,
 };
 
 fn daily() -> Rubric {
@@ -218,42 +219,65 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
         .await
         .unwrap()
         .get(0);
-    let preview = super::assistant(&tx,"synthetic-admin","preview_homework_program",json!({"candidate":{
-      "operation":"publish","rubric":daily(),"template":"daily",
-      "schedule":{"course":course,"audience":{"kind":"group","id":group},"cadence":{"kind":"daily"},"startsOn":day},
-    }})).await.unwrap();
-    assert_eq!(preview["context"]["count"], 1);
-    assert!(preview["context"].get("audienceSnapshot").is_none());
-    let unpublished: bool = tx
-        .query_one(
-            "SELECT NOT EXISTS(SELECT FROM homework_assignments WHERE course_id=$1::text::uuid)",
-            &[&course],
-        )
-        .await
-        .unwrap()
-        .get(0);
-    assert!(unpublished);
-    let confirmation = json!({"proposal":preview["proposal"]});
-    let activated = super::assistant(
+    let draft = super::assistant(
+        &tx,
+        "synthetic-admin",
+        "preview_homework_program",
+        json!({"candidate":{"operation":"create","rubric":daily(),"template":"daily"}}),
+    )
+    .await
+    .unwrap();
+    let draft = super::assistant(
         &tx,
         "synthetic-admin",
         "confirm_homework_program",
-        confirmation.clone(),
+        json!({"proposal":draft["proposal"]}),
+    )
+    .await
+    .unwrap();
+    let candidate = json!({
+      "operation":"publish","rubric":daily(),"program":draft["result"]["program"],"expectedRevision":1,
+      "schedule":{"course":course,"audience":{"kind":"group","id":group},"cadence":{"kind":"daily"},"startsOn":day},
+    });
+    let mut edited = candidate.clone();
+    edited["rubric"]["cap"] = json!(1);
+    assert!(matches!(
+        super::programs::propose(&tx, "synthetic-admin", stored(edited).unwrap(), false).await,
+        Err(crate::writes::Error::Conflict)
+    ));
+    let preview =
+        super::programs::propose(&tx, "synthetic-admin", stored(candidate).unwrap(), false)
+            .await
+            .unwrap();
+    assert_eq!(preview["context"]["count"], 1);
+    assert!(preview["context"].get("audienceSnapshot").is_none());
+    let mine = super::request(
+        &mut tx,
+        &pupil,
+        &student_actor,
+        "/api/homework/mine",
+        &format!("course={course}&through={day}"),
+        &[],
+    )
+    .await
+    .unwrap();
+    assert_eq!(mine["assignments"], json!([]));
+    let confirmation = json!({"proposal":preview["proposal"]});
+    let activated = super::programs::confirm(
+        &tx,
+        "synthetic-admin",
+        stored(confirmation.clone()).unwrap(),
+        false,
     )
     .await
     .unwrap();
     assert_eq!(
         activated,
-        super::assistant(
-            &tx,
-            "synthetic-admin",
-            "confirm_homework_program",
-            confirmation
-        )
-        .await
-        .unwrap()
+        super::programs::confirm(&tx, "synthetic-admin", stored(confirmation).unwrap(), false,)
+            .await
+            .unwrap()
     );
-    let assignment = activated["result"]["assignment"].as_str().unwrap();
+    let assignment = activated["assignment"].as_str().unwrap();
     let mine = super::request(
         &mut tx,
         &pupil,

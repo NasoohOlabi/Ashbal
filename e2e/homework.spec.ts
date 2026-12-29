@@ -327,17 +327,72 @@ for (const language of ['en', 'ar'] as const) {
     await page.route('**/api/points/records?*', (route) =>
       route.fulfill({ json: { records: [], nextBefore: null } }),
     )
+    const program = '10000000-0000-4000-8000-000000000051'
+    const assignment = '10000000-0000-4000-8000-000000000052'
+    const proposal = '10000000-0000-4000-8000-000000000053'
+    const draft = { ...form, label: { en: 'Practice journal', ar: 'سجل التدريب' } }
+    const later = shiftDay(date, 1)
+    const existing = { ...form, label: { en: 'Revision exercise', ar: 'تمرين المراجعة' } }
+    const schedule = {
+      course: courseId,
+      audience: 'course',
+      group: null,
+      weekdays: [],
+      endsOn: null,
+      paused: false,
+      retired: false,
+      revision: 1,
+    }
+    let published = false
     await page.route('**/api/homework/programs', (route) =>
       route.fulfill({
         json: {
           today: date,
           templates: [{ id: 'daily', rubric: form }],
-          programs: [],
-          assignments: [],
+          programs: [{ id: program, revision: published ? 2 : 1, retired: false, draft }],
+          assignments: [
+            {
+              ...schedule,
+              id: '10000000-0000-4000-8000-000000000054',
+              program: '10000000-0000-4000-8000-000000000055',
+              cadence: 'once',
+              startsOn: later,
+              versions: [{ date: later, version: 1, rubric: existing }],
+            },
+            ...(published
+              ? [
+                  {
+                    ...schedule,
+                    id: assignment,
+                    program,
+                    cadence: 'daily',
+                    startsOn: date,
+                    versions: [{ date, version: 1, rubric: draft }],
+                  },
+                ]
+              : []),
+          ],
           courses: [{ id: courseId, name: 'Synthetic course' }],
         },
       }),
     )
+    await page.route('**/api/homework/programs/preview', (route) => {
+      expect(route.request().postDataJSON()).toMatchObject({
+        operation: 'publish',
+        program,
+        expectedRevision: 1,
+        rubric: draft,
+        schedule: { course: courseId, startsOn: date, audience: { kind: 'course' } },
+      })
+      return route.fulfill({
+        json: { proposal, context: { courseName: 'Synthetic course', count: 1 } },
+      })
+    })
+    await page.route('**/api/homework/programs/confirm', (route) => {
+      expect(route.request().postDataJSON()).toEqual({ proposal })
+      published = true
+      return route.fulfill({ json: { assignment, effectiveOn: date } })
+    })
     await page.route('**/api/assistant/chats', (route) => route.fulfill({ json: { chats: [] } }))
     const writes: string[] = []
     page.on('request', (request) => {
@@ -400,6 +455,67 @@ for (const language of ['en', 'ar'] as const) {
       contentType: 'image/png',
     })
     expect(writes).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(prompt).toBeHidden()
+    const draftCard = page.getByRole('article').filter({ hasText: draft.label[language] })
+    await expect(draftCard.getByText(ar ? 'مسودة' : 'Draft', { exact: true })).toBeVisible()
+    const sectionHeadings = page
+      .locator('.homework-program-section')
+      .getByRole('heading', { level: 2 })
+    await expect(sectionHeadings.first()).toHaveText(ar ? 'النماذج المحفوظة' : 'Saved forms')
+    await expect(
+      page
+        .getByRole('article')
+        .filter({ hasText: existing.label[language] })
+        .getByText(ar ? 'مجدول' : 'Scheduled', { exact: true }),
+    ).toBeVisible()
+    await draftCard.scrollIntoViewIfNeeded()
+    await testInfo.attach(`saved-homework-${language}`, {
+      body: await page.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
+    await draftCard.getByRole('button', { name: ar ? 'نشر الواجب' : 'Publish assignment' }).click()
+    const publishDialog = page.getByRole('dialog', {
+      name: ar ? 'نشر الواجب' : 'Publish assignment',
+    })
+    await expect(
+      publishDialog.getByRole('combobox', { name: ar ? 'الدورة' : 'Course' }),
+    ).toHaveValue(courseId)
+    await testInfo.attach(`publish-settings-${language}`, {
+      body: await page.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
+    await publishDialog
+      .getByRole('button', { name: ar ? 'راجع النشر' : 'Review publication' })
+      .click()
+    await expect(
+      publishDialog.getByText(ar ? 'كل طلاب الدورة' : 'All students in the course'),
+    ).toBeVisible()
+    await testInfo.attach(`publish-review-${language}`, {
+      body: await page.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
+    expect(published).toBe(false)
+    await publishDialog
+      .getByRole('button', { name: ar ? 'انشر للطلاب' : 'Publish to students' })
+      .click()
+    await expect(publishDialog).toBeHidden()
+    const publishedCard = page
+      .getByRole('article')
+      .filter({ hasText: draft.label[language] })
+      .filter({ hasText: ar ? 'كل طلاب الدورة' : 'All students in the course' })
+    await expect(publishedCard.getByText(ar ? 'منشور' : 'Published', { exact: true })).toBeVisible()
+    await expect(sectionHeadings.first()).toHaveText(
+      ar ? 'الواجبات المنشورة' : 'Published assignments',
+    )
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await publishedCard
+      .getByRole('button', { name: ar ? 'معاينة' : 'Preview', exact: true })
+      .click({ trial: true })
+    await testInfo.attach(`published-homework-${language}`, {
+      body: await page.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
     await page.goBack()
     await expect(homework).toHaveAttribute('aria-selected', 'true')
   })

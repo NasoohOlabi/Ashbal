@@ -12,13 +12,15 @@ Last 7 days shows a weighted grade, coverage and homework points. Group standing
 
 Open the activity bell or **Review homework**. Reading only acknowledges the observed report revision. Confirm an individual row using its checkmark, or choose **Confirm selected** to confirm visible selected rows together. A failed or stale row can be refreshed independently. Open Homework from the book with a checkmark in Student information or from Course sections (Tasks on phones). The Points page also has a Homework tab. Open the student or course Homework page to inspect the date window and compare reported and official scores. In the report select one or more answers to remove, or remove those answers and confirm the rest. The family sees the resulting score and editable fields. The activity bell and standings omit notes and answers.
 
-## J47 · Publish and revise a program
+## J47 · Draft, publish and revise an assignment
 
 The assistant sits beside workspace navigation on desktop and in Android landscape, and above it in phone portrait. The [homework browser tests](../../e2e/homework.spec.ts) verify that navigation clears the dialog and that the composer is reachable after either launch in English and Arabic.
 
-Online administrators with write access can open **Points → Homework → Create homework** even when there are no records. This opens **Homework → Programs**. Choose **Create with assistant** or preview a template and select **Use template**. Both actions open an editable, unsent draft with the selected course name when available. Back returns to the Homework tab in Points.
+Online administrators with write access can open **Points → Homework → Create homework** even when there are no records. This opens **Homework → Manage assignments**. Choose **Create with assistant** or preview a template and select **Use template**. Both actions open an editable, unsent message with the selected course name when available. Back returns to the Homework tab in Points.
 
-Review the rubric, schedule, audience, cap and examples before confirming. Programs and assignments have separate identities, and reports keep the rubric used when they started. The administrator can pause a schedule from Programs while the assistant is unavailable.
+After the assistant saves the form, close the conversation and find the **Draft** card under **Saved forms**. Preview the form, then choose **Publish assignment**. Select an open course, all its students or one group, and a daily or one-time schedule. Review the audience count and dates before choosing **Publish to students**. Students can open and complete the form in **My homework** on an eligible scheduled day. Use the assistant for selected individuals, specific weekdays, and effective-dated changes to an existing schedule.
+
+Published assignment cards show the course, audience, dates and status. Preview the published form from its card and pause an active schedule there. Changes to grading instructions save to the form draft. Schedule those changes with the assistant before they apply to an existing assignment. Reports keep the version used when they started.
 
 ## Verification
 
