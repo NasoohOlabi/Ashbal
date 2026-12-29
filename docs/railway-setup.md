@@ -1,5 +1,7 @@
 # Ashbal on Railway
 
+Before deploying Fast mode, apply [migration 065](../neon/065-assistant-fast-mode.sql) to the selected project's PostgreSQL database with `psql -X -1 -v ON_ERROR_STOP=1`. Existing settings default to off. Deploy the web and Telegram services with Wait for CI. Keep the column on rollback.
+
 ### Direct message notifications
 
 Apply [migration 063](../neon/063-direct-message-push.sql) on the intended project's private PostgreSQL service before enabling notifications. It adds browser subscriptions and a retry queue that coalesces alerts per device. It can run on the previous web build. On each web service that should send notifications, set the server-only `WEB_PUSH_VAPID_KEY` to a persistent base64url P-256 private key. Use a separate key for each site. Generate one with Node's `generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' }).d` and pipe it directly to the target Railway variable with `railway variable set --stdin --skip-deploys`. Keep the private key out of output and browser builds. Deploy the verified web build with **Wait for CI**.

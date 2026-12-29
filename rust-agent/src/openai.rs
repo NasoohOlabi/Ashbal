@@ -52,11 +52,13 @@ const MAX_CALLS_PER_STEP: usize = 8;
 
 /// OpenAI settings accepted for a single assistant turn.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenAiSelection {
     pub model: String,
     pub effort: String,
     pub mode: String,
+    #[serde(default)]
+    pub fast_mode: bool,
 }
 
 impl OpenAiSelection {
@@ -209,6 +211,7 @@ impl OpenAi {
                     }
                     .into(),
                     mode: "standard".into(),
+                    fast_mode: false,
                 })
             }
             Configuration::Override(selection) => Some(selection.clone()),
@@ -503,6 +506,9 @@ fn response_request(
         }
         Configuration::Override(selection) => {
             request["reasoning"] = json!({"effort": selection.effort});
+            if selection.fast_mode {
+                request["service_tier"] = json!("priority");
+            }
             if selection.mode == "pro" {
                 request["reasoning"]["mode"] = json!("pro");
             }
@@ -669,6 +675,7 @@ mod tests {
             model: model.into(),
             effort: effort.into(),
             mode: mode.into(),
+            fast_mode: false,
         }
     }
 
@@ -871,7 +878,8 @@ mod tests {
         let agent = Agent {
             model: Some(Model::OpenAi(provider(DEFAULT_MODEL))),
         };
-        let selected = selection("gpt-6.2-sol", "low", "pro");
+        let mut selected = selection("gpt-6.2-sol", "low", "pro");
+        selected.fast_mode = true;
         let turn = agent.with_openai_selection(&selected)?;
         assert_eq!(turn.openai_selection(), Some(selected.clone()));
         assert_eq!(
@@ -884,6 +892,7 @@ mod tests {
         assert_eq!(provider.authorization, "Bearer fixture-key");
         let request = response_request(&provider.configuration, &[], &[], &Replay::new())?;
         assert_eq!(request["model"], selected.model);
+        assert_eq!(request["service_tier"], "priority");
         assert_eq!(request["reasoning"], json!({"effort":"low","mode":"pro"}));
         assert_eq!(request["max_output_tokens"], 8192);
         assert!(
@@ -977,6 +986,7 @@ mod tests {
         let configuration = Configuration::Override(selection("gpt-6.2-sol", "low", "standard"));
         let initial =
             response_request(&configuration, &history, &definitions, &Replay::new()).unwrap();
+        assert!(initial.get("service_tier").is_none());
         assert_eq!(initial["reasoning"], json!({"effort": "low"}));
         let tools = initial["tools"].as_array().unwrap();
         let (proposal, items) = assistant_message(

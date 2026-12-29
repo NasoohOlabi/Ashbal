@@ -502,3 +502,7 @@ Map both localized toast tests to the existing malformed-response offline covera
 ## 2026-12-19 14:42 Asia/Damascus - PR #230 recovery warnings
 
 Limit the four-second toast to the generic request failure. Preserve actionable save alerts and identify the follow-up dialog by its profile action. All 14 focused browser cases and both offline follow-up cases passed locally with synthetic data.
+
+## 2026-12-29 19:37 Asia/Damascus - Admin Fast mode
+
+Administrators requested Fast mode for assistant replies. Added an English and Arabic switch with a cost notice, a default-off setting in migration 065 and priority processing for site and Telegram turns. All 14 focused browser cases passed with synthetic accounts. Rehearsed the migration on disposable PostgreSQL. No paid inference or real Telegram messages were used.
