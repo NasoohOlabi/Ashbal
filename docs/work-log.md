@@ -10,6 +10,14 @@ J10, J23, J28, J30 and J45. Students and teachers enter an available course or s
 
 Local verification included bun run verify, 159 Rust web tests on disposable PostgreSQL and four Node/Rust backend parity cases. Earlier browser runs exposed stale cached course selection and fixtures expecting aggregate data. The integrated run passed all 19 cases after incorporating #349, including teacher and administrator saves for pages 582–604. Browser checks use synthetic users. Production verification follows merge.
 
+## 2026-12-30 Asia/Damascus - Simplify homework management
+
+J47 keeps the assignment preview and pause confirmation separate. Archived schedules and saved forms move into a collapsed section below Templates. All 18 synthetic homework browser cases passed, including card activation from the icon, text, padding and keyboard, cancelling and confirming pause, and opening both archive item types. No live records or physical devices were used.
+
+- UI placement — The assistant icon shares the Manage page title row. The published card opens the form and the pause icon sits beside the description. Arabic places both icons on the left and English mirrors them.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/hw-before` and `hw-reviewed`, with final report attachments in `hw-verified` from `e2e/homework.spec.ts`. A width regression on archive expansion was fixed and covered.
+- UI approved — Independent visual_review agent inspected all 42 screenshots and confirmed mirrored controls, a single preview target and an unclipped archive. The existing floating copy link can cross a badge at the portrait viewport edge while scrolling.
+
 ## 2026-12-30 Asia/Damascus - Keep the course when returning from Homework
 
 J45 builds on #349. Switching from an assignment to a third course left the old assignment in the URL, then My attendance reopened the default course. Both failures reproduced on main in all six configurations. The fix clears the assignment on a course change and carries the current selection back to Attendance. All 17 focused synthetic browser cases passed, followed by six successful captures checking the active tab. Physical phones and live accounts were not exercised.
