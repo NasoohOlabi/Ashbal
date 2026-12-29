@@ -324,7 +324,11 @@ for (const language of ['en', 'ar'] as const) {
         name: ar ? 'كيف كان التعامل مع الوالدين اليوم؟' : 'How did you treat your parents today?',
       })
       await expect(slider).toHaveAttribute('aria-valuetext', ar ? 'لم يُحدّد' : 'Not set')
-      await slider.scrollIntoViewIfNeeded()
+      await slider.evaluate((node) => node.scrollIntoView({ block: 'center' }))
+      await testInfo.attach(`rating-screen-${language}`, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
       await expect(slider).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       const hint = page.locator('.homework-rating-hint')
       await expect(hint).toHaveText(ar ? 'اسحب أو اضغط للتقييم' : 'Slide or tap to rate')
