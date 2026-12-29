@@ -40,6 +40,30 @@ function request(url: string, mode = 'navigate', headers = new Headers()) {
   return { url, mode, headers, method: 'GET' }
 }
 
+test('homework reminders show fixed private copy and only open homework', async () => {
+  const { handlers, showNotification, openWindow } = await worker()
+  const waitUntil = vi.fn<(task: Promise<unknown>) => void>()
+  const data = {
+    kind: 'ashbal-homework',
+    language: 'ar',
+    url: 'https://evil.example/',
+    answers: 'private',
+  }
+  handlers.get('push')?.({ data: { json: () => data }, waitUntil })
+  await waitUntil.mock.calls.at(-1)?.[0]
+  expect(showNotification).toHaveBeenCalledWith(
+    'تذكير بالواجب',
+    expect.objectContaining({ tag: data.kind, dir: 'rtl' }),
+  )
+  expect(JSON.stringify(showNotification.mock.calls)).not.toContain('private')
+  handlers.get('notificationclick')?.({
+    notification: { tag: data.kind, close: vi.fn(), data },
+    waitUntil,
+  })
+  await waitUntil.mock.calls.at(-1)?.[0]
+  expect(openWindow).toHaveBeenCalledWith('https://ashbal.example.test/?page=app&view=homework')
+})
+
 test('malformed pushes remain private and notification clicks ignore untrusted destinations', async () => {
   const { handlers, showNotification, openWindow } = await worker()
   const waitUntil = vi.fn<(task: Promise<unknown>) => void>()

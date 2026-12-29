@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Save daily homework incrementally
+
+J45 lets families save Fajr and continue later. Student-only drafts use a separate revision and stay outside staff reports and scores. The first complete submission clears the draft. The existing push service attempts one generic reminder per subscribed browser from 21:00 Damascus time for unfinished drafts. Delivery is best effort. No physical device or live provider notification was tested. Applied additive migration 066 to Ashbal production after disposable rehearsal. Local verify passed (526 tests, 20 skipped), Docker Clippy passed and all 159 Rust web tests passed against migrated PostgreSQL. Six browser scenarios passed again in prayer-regression.
+
+- UI placement — Save draft replaces Save day beside the remaining count while the form is incomplete. Saving shows a private draft confirmation and reminder instructions below the note.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/prayer-before and prayer-final. e2e/homework.spec.ts checks two saves and reloads, no early submission, final retry and correction.
+- UI approved — Independent visual_review agent compared the full screens and rechecked all 18 final images. Confirmation clears navigation, Cancel wraps cleanly and RTL mirrors correctly. Existing narrow English prayer labels wrap mid-word in both versions.
+
 ## 2026-12-30 Asia/Damascus - Simplify homework management
 
 J47 keeps the assignment preview and pause confirmation separate. Archived schedules and saved forms move into a collapsed section below Templates. All 18 synthetic homework browser cases passed, including card activation from the icon, text, padding and keyboard, cancelling and confirming pause, and opening both archive item types. No live records or physical devices were used.

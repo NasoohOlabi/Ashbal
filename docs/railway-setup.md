@@ -1,5 +1,7 @@
 # Ashbal on Railway
 
+Before deploying incremental homework drafts, apply [migration 066](../neon/066-homework-drafts.sql) to the selected production database after 063 and 064 with `psql -X -1 -v ON_ERROR_STOP=1`. Retain the table and reminder date on rollback. The web service uses the existing push key and session subscriptions for a daily reminder starting at 21:00 Asia/Damascus.
+
 Before deploying Fast mode, apply [migration 065](../neon/065-assistant-fast-mode.sql) to the selected project's PostgreSQL database with `psql -X -1 -v ON_ERROR_STOP=1`. Existing settings default to off. Deploy the web and Telegram services with Wait for CI. Keep the column on rollback.
 
 ### Direct message notifications
