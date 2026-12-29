@@ -149,6 +149,7 @@ for (const language of ['en', 'ar'] as const) {
                   {
                     id: defaultCourse,
                     name: 'Other course',
+                    pointsEnabled: false,
                     open: true,
                     globalDefault: true,
                     enrolled: true,
@@ -251,6 +252,16 @@ for (const language of ['en', 'ar'] as const) {
       availability = 'empty'
       await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
       await expect(failure).toBeHidden()
+      const all = ar ? 'جميع الدورات' : 'All courses'
+      async function selectCourse(name: string) {
+        await switcher.click()
+        await page
+          .locator('.workspace-course-menu')
+          .getByRole('button', { name, exact: true })
+          .click()
+        await expect(switcher).toHaveText(name)
+      }
+      await selectCourse(all)
       await page
         .getByRole('main')
         .getByRole('button', { name: ar ? 'واجباتي' : 'My homework' })
@@ -261,13 +272,29 @@ for (const language of ['en', 'ar'] as const) {
         ),
       ).toBeVisible()
       await page.goBack()
-      await expect(switcher).toHaveText('Other course')
+      await expect(switcher).toHaveText(all)
       availability = 'due'
       await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
       const row = page.locator('.student-suggestion + .student-homework:has(+ .student-score)')
       const dueToday = row.getByRole('button', {
         name: ar ? 'ابدأ واجب اليوم Synthetic course' : 'Start today’s homework Synthetic course',
       })
+      await expect(dueToday).toBeInViewport({ ratio: 1 })
+      await selectCourse('Other course')
+      const points = page.locator('nav').getByRole('button', { name: ar ? 'نقاطي' : 'My points' })
+      await expect(points).toBeDisabled()
+      await expect(page.locator('.student-homework')).toHaveCount(0)
+      await expect(
+        page.locator('nav').getByRole('button', { name: ar ? 'واجباتي' : 'My homework' }),
+      ).toHaveCount(0)
+      await expect(page.locator('.student-score')).toBeVisible()
+      await testInfo.attach('course-without-points-or-homework', {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      await selectCourse('Synthetic course')
+      await expect(points).toBeEnabled()
+      await dueToday.scrollIntoViewIfNeeded()
       await expect(dueToday).toBeInViewport({ ratio: 1 })
       await expect(page.locator('.student-overview')).toBeInViewport()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -313,7 +340,17 @@ for (const language of ['en', 'ar'] as const) {
         homework.getByRole('tab', { name: ar ? 'سجل اليوم' : 'Day', exact: true }),
       ).toHaveAttribute('aria-selected', 'true')
       await page.goBack()
+      await expect(switcher).toHaveText('Synthetic course')
+      await dueToday.click()
+      await selectCourse('Other course')
+      await expect(page).not.toHaveURL(/homeworkAssignment=/)
+      await expect(prayer).toHaveCount(0)
+      await page
+        .locator('nav')
+        .getByRole('button', { name: ar ? 'حضوري' : 'My attendance' })
+        .click()
       await expect(switcher).toHaveText('Other course')
+      await expect(page).toHaveURL(new RegExp('course=' + defaultCourse))
       await page.goto(`/?page=app&view=homework&course=${courseId}`)
       const guide = page.getByRole('button', {
         name: ar ? 'إرشادات الفجر' : 'Grading guidance for Fajr',

@@ -41,7 +41,7 @@ export function StudentOverview({
         <button
           type="button"
           key={item?.id ?? 'all'}
-          onClick={() => openHomework(item?.courseId ?? '', item?.id)}
+          onClick={() => openHomework(item?.courseId ?? course, item?.id)}
         >
           <Emblem icon={BookOpenCheck} />
           <span>

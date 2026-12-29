@@ -304,6 +304,7 @@ export function WorkspaceNavigation({
                     onClick={() => {
                       setQuery({
                         course: course.id,
+                        ...(student && homework ? { homeworkAssignment: '' } : {}),
                         ...(query.view === 'student' ? {} : { student: '' }),
                       })
                       closeSwitcher()
@@ -375,7 +376,9 @@ export function WorkspaceNavigation({
                 query.view !== 'profile' && !messages && !points && !homework ? 'page' : undefined
               }
               onClick={() =>
-                navigateWorkspaceTab(notebookDestination('dashboard', notebookCourse, { q: '' }))
+                navigateWorkspaceTab(
+                  notebookDestination('dashboard', currentCourse || notebookCourse, { q: '' }),
+                )
               }
             >
               <AshbalIcon name="attendance" />
@@ -400,12 +403,15 @@ export function WorkspaceNavigation({
               </button>
             )}
             <button
+              disabled={!pointsEnabled}
+              title={pointsUnavailable}
+              aria-description={pointsUnavailable}
               className={points ? 'active' : ''}
               aria-current={points ? 'page' : undefined}
               onClick={() =>
                 navigateWorkspaceTab({
                   view: 'points',
-                  course: pointsEnabled ? currentCourse || 'all' : 'all',
+                  course: currentCourse || 'all',
                   pointsView: '',
                   pointsAction: '',
                   student: '',

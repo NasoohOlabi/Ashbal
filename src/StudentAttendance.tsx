@@ -81,11 +81,11 @@ export function StudentAttendance({
   const visibleRows = useVisibleRows(attendanceTable.rows)
   const today = attendanceToday()
   const homeworkCourses = useHomework(homeworkPath('mine'), userId, mineSchema, !cached)
-  const hasHomework = homeworkCourses.data?.assignments.some(
+  const assignments = homeworkCourses.data?.assignments.filter(
     (assignment) => !courseId || assignment.courseId === courseId,
   )
-  const due = homeworkCourses.data?.assignments.filter((assignment) => assignment.due) ?? []
-  const homeworkCourse = courseId || (due.length === 1 ? due[0].courseId : '')
+  const due = assignments?.filter((assignment) => assignment.due)
+  const homeworkCourse = courseId || (due?.length === 1 ? due[0].courseId : '')
   const homeworkData = useHomework(
     homeworkPath('mine', {
       ...(homeworkCourse ? { course: homeworkCourse } : {}),
@@ -110,7 +110,7 @@ export function StudentAttendance({
       <WorkspaceNavigation
         administrator={false}
         student
-        homeworkAvailable={hasHomework || homework}
+        homeworkAvailable={!!assignments?.length || homework}
         contentReady={!loading || !!cached?.offline}
         pointsEnabled={course?.pointsEnabled}
         courses={
@@ -200,7 +200,7 @@ export function StudentAttendance({
               )}
               {(data || homeworkCourses.data) && (
                 <StudentOverview
-                  due={homeworkCourses.data ? due : undefined}
+                  due={courseId && !assignments?.length ? undefined : due}
                   openHomework={openHomework}
                   overview={overview}
                   course={courseId}

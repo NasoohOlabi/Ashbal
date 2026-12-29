@@ -92,7 +92,7 @@ Run `e2e/peer-stations.spec.ts` on desktop, phone and 800 × 360 Android landsca
 
 ## Homework verification
 
-Start a student on a different default course from the one with homework due. Check that a saved inactive course is absent from the picker. Retry a failed homework lookup with Refresh. Verify that the homework row sits between memorization and points in the overview, including Arabic dark mode. Check that **Start today’s homework** names the assigned course, opens the specific assignment and restores the previous course on Back.
+Start a student on a different default course from the one with homework due. Check that a saved inactive course is absent from the picker. Retry a failed homework lookup with Refresh. From All courses, switch to a course without points or assignments. Verify that My points is disabled and neither homework shortcut appears. Switch to the assigned course and check that **Start today’s homework** sits between memorization and points, names the course and opens the assignment. Verify Back, then switch courses inside Homework and return to Attendance. The old assignment must clear and the new course must stay selected. Repeat in Arabic dark mode.
 
 From an empty **Points → Homework** tab, check that a writable online administrator can select **Create homework**. Both **Create with assistant** and **Use template** should open unsent drafts with the selected course name. Check Back returns to the same tab and teachers have no creation button.
 

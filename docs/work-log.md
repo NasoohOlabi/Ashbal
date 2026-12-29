@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Keep student navigation in the selected course
+
+J45 fixes the reported jump to All points and the unrelated homework shown after switching courses. Both homework entry points use the selected course. Switching inside Homework clears the assignment and returning to Attendance retains the course. All courses keeps the combined view. The 17 focused Playwright cases passed with synthetic accounts. Live accounts and physical phones were not exercised.
+
+- UI placement — My points stays in its existing navigation position and is disabled for courses without points. The overview keeps the explanation and omits homework when the course has no assignments.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/scope/`, with course switching covered in `e2e/homework.spec.ts`.
+- UI approved — Independent reviewer visual_review inspected all six pairs and confirmed the muted tab, removal of unrelated homework, clean card alignment and RTL order without overlap or clipping.
+
 ## 2026-12-29 Asia/Damascus - Follow the student's memorization direction
 
 J10 now suggests one uncompleted page. Start backward at 604, continue backward after consecutive descending pages, and start forward in a new section such as 582. Same-day entries use database sequence. Only the student summary changed. All 159 Rust web tests passed with disposable PostgreSQL, including the direction examples. The HTTP regression runs in CI. No live student records were used.
