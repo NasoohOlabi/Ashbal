@@ -289,6 +289,36 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
     .await
     .unwrap();
     assert_eq!(mine["assignments"][0]["calendar"]["scheduled"], 1);
+    tx.batch_execute("SAVEPOINT inactive").await.unwrap();
+    tx.execute(
+        "UPDATE course_enrollments SET active=false WHERE student_id=$1::text::uuid",
+        &[&student],
+    )
+    .await
+    .unwrap();
+    let mut attendance = json!({"attendance":[]});
+    crate::ledger::attach_student_courses(&tx, &student, &mut attendance, Default::default())
+        .await
+        .unwrap();
+    let listed = attendance["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == course)
+        .unwrap();
+    assert_eq!(listed["enrolled"], false);
+    let inactive = super::request(
+        &mut tx,
+        &pupil,
+        &student_actor,
+        "/api/homework/mine",
+        "",
+        &[],
+    )
+    .await
+    .unwrap();
+    assert_eq!(inactive["assignments"], json!([]));
+    tx.batch_execute("ROLLBACK TO inactive").await.unwrap();
     let form = super::request(
         &mut tx,
         &pupil,

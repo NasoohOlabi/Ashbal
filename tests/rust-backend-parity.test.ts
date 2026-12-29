@@ -2092,7 +2092,7 @@ parity(
       })
       const portal = neonStudentAttendanceSchema.parse(await portalResponse.json())
       expect(portal.courses).toContainEqual(
-        expect.objectContaining({ id: globalOnlyCourseId, globalDefault: true }),
+        expect.objectContaining({ id: globalOnlyCourseId, globalDefault: true, enrolled: false }),
       )
       expect(portal.attendance).toEqual([
         expect.objectContaining({ courseId: courseIds[1], enrollmentId: enrollmentIds[1] }),
@@ -2120,6 +2120,7 @@ parity(
         id: courseIds[0],
         name: 'algebra',
         open: false,
+        enrolled: true,
       })
       const adminNotebook = await fetch(`${rust.origin}/api/notebook`, { headers: admin })
       expect(neonSnapshotSchema.parse(await adminNotebook.json()).courses).toContainEqual(
