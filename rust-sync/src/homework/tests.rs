@@ -470,6 +470,17 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
         })
     };
     let actions = "/api/homework/decisions";
+    let reviewed = super::request(
+        &mut tx,
+        &staff,
+        teacher_actor,
+        "/api/homework/reviews",
+        "filter=reviewed",
+        &[],
+    )
+    .await
+    .unwrap();
+    assert_eq!(reviewed["rows"].as_array().unwrap().len(), 0);
     let approval = command(first, "approve", json!([]), 2);
     let approved = super::request(
         &mut tx,
@@ -482,6 +493,17 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
     .await
     .unwrap();
     assert_eq!(approved["results"][0]["outcome"]["status"], "ok");
+    let reviewed = super::request(
+        &mut tx,
+        &staff,
+        teacher_actor,
+        "/api/homework/reviews",
+        "filter=reviewed",
+        &[],
+    )
+    .await
+    .unwrap();
+    assert_eq!(reviewed["rows"].as_array().unwrap().len(), 1);
     let correction = json!({"assignment":assignment,"date":day,"version":1,
         "expectedRevision":approved["results"][0]["outcome"]["revision"],
         "requestId":"10000000-0000-4000-8000-000000000003","answers":[{"key":"fajr","answer":"mosque"}]});

@@ -26,6 +26,14 @@ J23 replaces the separate default rows with one icon per eligible course. Saving
 
 CI exposed ambiguous course and default button queries. The courses and Points tests now match the intended accessible name exactly. All ten affected desktop and mobile cases passed locally.
 
+## 2026-12-30 Asia/Damascus - Review homework from Points
+
+J46 moves staff review out of assignment management. The bell opens both queues across courses. Each queue pages separately under the existing reviewer permissions. Approval and undo refresh the bell and both lists. The student points view is unchanged. All 159 Rust web tests passed against disposable PostgreSQL, including reviewed membership before and after approval. All 18 synthetic homework cases passed. Physical phones and live accounts were not exercised.
+
+- UI placement — Points → Homework shows Awaiting review above Reviewed. The row opens details and its checkmark confirms directly. Create homework still opens assignment management.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots (320px portrait) in .artifacts/verification/beforehw and hwsecond, plus e2e/homework.spec.ts attachments for empty, management, pending and completed states.
+- UI approved — Independent visual_review agent inspected 36 full screens and confirmed readable counts, approval, Undo and points, three management links on one row and no obstructed controls.
+
 ## 2026-12-30 Asia/Damascus - Keep the course when returning from Homework
 
 J45 builds on #349. Switching from an assignment to a third course left the old assignment in the URL, then My attendance reopened the default course. Both failures reproduced on main in all six configurations. The fix clears the assignment on a course change and carries the current selection back to Attendance. All 17 focused synthetic browser cases passed, followed by six successful captures checking the active tab. Physical phones and live accounts were not exercised.
@@ -50,10 +58,10 @@ J29 uses the shared six-second toast for successful saves. Quick recording no lo
 
 ## 2026-12-30 Asia/Damascus - Keep homework reports visible on phones
 
-- UI placement — Review and Course summary keep student search beside the shared sort and filter buttons. Separate popups replace the inline form, and the select-all checkbox stays beside its label.
-- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/{before,after,filters,sort}`. All 24 homework cases and four shared table checks passed, including the toolbar regression in `e2e/homework.spec.ts`.
-- UI approved — Independent screen_check and T3 visual reviewers confirmed both reports fit in portrait, Arabic mirrors correctly and both popups fit without clipping, including the landscape reset control.
-- `bun run verify` passed with 525 tests passing and 20 skipped. Sorting applies to the current page. Browser checks used synthetic data.
+- UI placement — Points → Homework keeps student search and separate sort and filter buttons above Awaiting review and Reviewed. The same toolbar serves Course summary. Select-all stays beside its label.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/{before355,after355,filters355,sort355}`. All 24 synthetic homework browser cases passed, including filtering to Reviewed and sorting in `e2e/homework.spec.ts`.
+- UI approved — Independent points_review reviewer checked all six comparisons and both popups. Arabic mirrored correctly, the reset control fit in landscape and no controls overlapped.
+- Sorting applies to the current page of each section. The offline coverage audit passed for 447 cases. No live records were used.
 
 ## 2026-12-29 Asia/Damascus - Follow the student's memorization direction
 

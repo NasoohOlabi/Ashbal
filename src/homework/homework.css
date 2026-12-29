@@ -1094,3 +1094,25 @@
     position: static;
   }
 }
+
+.homework-review-section h2 {
+  font-size: 1.05rem;
+  margin: 0;
+}
+.homework-review-section p {
+  margin-block: 0.65rem 0;
+}
+.homework-review-section .homework-report-row:last-child {
+  border: 0;
+}
+
+.homework-review-section :is(.homework-check, .homework-select-all) {
+  display: inline-flex;
+}
+.homework-review-section input[type='checkbox'] {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.homework-review-section .homework-text-button {
+  padding: 0.25rem 0;
+}

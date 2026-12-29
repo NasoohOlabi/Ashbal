@@ -273,6 +273,9 @@ export async function homeworkRequest<T>(
   return schema.parse(await response.json())
 }
 
+export const homeworkDecisions = new EventTarget()
+const decisionViews = new Set<z.ZodType>([reviewsSchema, notificationsSchema, courseSummarySchema])
+
 export function useHomework<T>(path: string, userId: string, schema: z.ZodType<T>, active = true) {
   const [results, setResults] = useState<{
     path: string
@@ -299,7 +302,10 @@ export function useHomework<T>(path: string, userId: string, schema: z.ZodType<T
     }
     load()
     const unsubscribe = subscribeWorkspaceChanges(userId, load, { skipInitial: true })
+    const reports = decisionViews.has(schema)
+    if (reports) homeworkDecisions.addEventListener(userId, load)
     return () => {
+      if (reports) homeworkDecisions.removeEventListener(userId, load)
       unsubscribe()
       request?.abort()
     }

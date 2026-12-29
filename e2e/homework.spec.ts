@@ -582,6 +582,9 @@ for (const language of ['en', 'ar'] as const) {
     await page.route('**/api/points/records?*', (route) =>
       route.fulfill({ json: { records: [], nextBefore: null } }),
     )
+    await page.route('**/api/homework/reviews?*', (route) =>
+      route.fulfill({ json: { rows: [], next: null, unread: 0, outstanding: 0 } }),
+    )
     const program = '10000000-0000-4000-8000-000000000051'
     const assignment = '10000000-0000-4000-8000-000000000052'
     const proposal = '10000000-0000-4000-8000-000000000053'
@@ -689,7 +692,9 @@ for (const language of ['en', 'ar'] as const) {
     await page.goto(`/?page=app&view=points&course=${courseId}`)
     const homework = page.getByRole('tab', { name: ar ? 'الواجبات' : 'Homework' })
     await homework.click()
-    await expect(page.getByText(ar ? 'لا توجد سجلات بعد.' : 'No records yet.')).toBeVisible()
+    await expect(
+      page.getByText(ar ? 'لا توجد واجبات بانتظار المراجعة.' : 'No homework awaiting review.'),
+    ).toBeVisible()
     const create = page.getByRole('button', { name: ar ? 'إنشاء واجب' : 'Create homework' })
     await expect(create).toBeInViewport({ ratio: 1 })
     await expect(create).toHaveText(ar ? 'إنشاء واجب' : 'Create homework')
@@ -705,6 +710,13 @@ for (const language of ['en', 'ar'] as const) {
         url.searchParams.get('course') === courseId,
     )
     await expect(page.getByText(label[language], { exact: true })).toBeVisible()
+    await testInfo.attach(`manage-homework-${language}`, {
+      body: await page.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
+    await expect(
+      page.getByRole('link', { name: ar ? 'مراجعة الواجبات' : 'Review homework' }),
+    ).toHaveCount(0)
     const dialog = page.locator('.site-assistant-dialog')
     const prompt = dialog.locator('textarea')
     async function expectAssistantBesideNavigation() {
@@ -938,7 +950,10 @@ for (const language of ['en', 'ar'] as const) {
       }
       return route.fulfill({
         json: {
-          rows: [row, { ...row, id: student.studentId, student: 'Amal', grade: 90 }],
+          rows:
+            new URL(route.request().url()).searchParams.get('filter') === 'reviewed'
+              ? []
+              : [row, { ...row, id: student.studentId, student: 'Amal', grade: 90 }],
           unread: 2,
           outstanding: 2,
           next: null,
@@ -956,17 +971,20 @@ for (const language of ['en', 'ar'] as const) {
         true,
       )
     }
-    await capture('after')
+    await capture('after355')
     const filters = ar ? 'خيارات التصفية' : 'Filter options'
     const sort = ar ? 'خيارات الفرز' : 'Sort options'
     const status = page.getByLabel(ar ? 'حالة السجل' : 'Report status')
     await expect(status).toBeHidden()
     await page.getByRole('button', { name: filters }).click()
-    await expect(status).toHaveValue('outstanding')
-    await capture('filters')
+    await expect(status).toHaveValue('all')
+    await capture('filters355')
     await expect(
       page.getByRole('button', { name: ar ? 'مسح التصفية' : 'Clear filters' }),
     ).toBeInViewport({ ratio: 1 })
+    await status.selectOption('reviewed')
+    await expect(page.locator('.homework-review-section')).toHaveCount(1)
+    await expect(page.locator('.homework-report-row')).toHaveCount(0)
     await status.selectOption('unread')
     await page.getByLabel(ar ? 'نوع السجل' : 'Report type').selectOption('changed')
     await expect(page).toHaveURL(/homeworkType=changed/)
@@ -977,14 +995,14 @@ for (const language of ['en', 'ar'] as const) {
     await page.getByLabel(ar ? 'إضافة عمود' : 'Add column').selectOption('name')
     const first = page.locator('.homework-report-row').first()
     await expect(first).toContainText('Amal')
-    await capture('sort')
+    await capture('sort355')
     await page.getByRole('button', { name: /Sort direction|اتجاه الفرز/ }).click()
     await expect(first).toContainText(student.name)
     await page.keyboard.press('Escape')
     await page.getByRole('searchbox').fill('Amal')
     await expect(page.locator('.homework-report-row')).toHaveCount(1)
     await page.getByRole('searchbox').clear()
-    await page.getByRole('link', { name: ar ? 'ملخص الدورة' : 'Course summary' }).click()
+    await page.goto(`/?page=app&view=homework&homeworkView=summary&course=${courseId}`)
     await expect(page.locator('.homework-course-student')).toHaveCount(2)
     await page.getByRole('button', { name: filters }).click()
     await page.getByLabel(ar ? 'الفترة' : 'Date range').selectOption('custom')
@@ -1005,6 +1023,9 @@ for (const language of ['en', 'ar'] as const) {
       language,
     )
     await mockSyntheticNotebook(page, { role: 'teacher' })
+    await page.route('**/api/points/records?*', (route) =>
+      route.fulfill({ json: { records: [], nextBefore: null } }),
+    )
     let approved = false
     await page.route('**/api/homework/**', (route) => {
       const url = new URL(route.request().url())
@@ -1012,6 +1033,11 @@ for (const language of ['en', 'ar'] as const) {
         id: assignment,
         date,
         sequence: '1',
+        studentId: student.studentId,
+        rubric: form,
+        answers: { fajr: 'mosque' },
+        officialAnswers: approved ? { fajr: 'mosque' } : {},
+        pending: approved ? [] : ['fajr'],
         reportRevision: assignment,
         revision: assignment,
         unread: !approved,
@@ -1030,8 +1056,8 @@ for (const language of ['en', 'ar'] as const) {
       }
       if (url.pathname.endsWith('/decisions')) {
         const [decision] = route.request().postDataJSON()
-        expect(decision.operation).toBe('approve')
-        approved = true
+        expect(decision.operation).toBe(approved ? 'undo' : 'approve')
+        approved = decision.operation === 'approve'
         return route.fulfill({
           json: {
             results: [
@@ -1046,7 +1072,10 @@ for (const language of ['en', 'ar'] as const) {
       }
       return route.fulfill({
         json: {
-          rows: approved && url.searchParams.get('filter') === 'outstanding' ? [] : [notice],
+          rows:
+            url.searchParams.get('filter') === (approved ? 'outstanding' : 'reviewed')
+              ? []
+              : [notice],
           unread: approved ? 0 : 1,
           outstanding: approved ? 0 : 1,
           next: null,
@@ -1061,10 +1090,46 @@ for (const language of ['en', 'ar'] as const) {
     await page
       .getByLabel(ar ? 'النشاط، 1 غير مقروءة' : 'Activity, 1 unread', { exact: true })
       .click()
+    await page.getByRole('button', { name: ar ? 'مراجعة الواجبات 1' : 'Review homework 1' }).click()
+    await expect(page).toHaveURL(
+      (url) =>
+        url.searchParams.get('view') === 'points' &&
+        url.searchParams.get('pointsView') === 'homework' &&
+        url.searchParams.get('course') === 'all',
+    )
+    const pending = page.getByRole('region', { name: ar ? 'بانتظار المراجعة' : 'Awaiting review' })
+    const reviewed = page.getByRole('region', { name: ar ? 'تمت المراجعة' : 'Reviewed' })
+    await expect(pending.getByText(student.name)).toBeVisible()
+    await expect(
+      reviewed.getByText(ar ? 'لم تتم مراجعة أي واجب بعد.' : 'No homework reviewed yet.'),
+    ).toBeVisible()
+    await pending.scrollIntoViewIfNeeded()
+    await testInfo.attach(`pending-${language}`, {
+      body: await page.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
+    await pending
+      .getByRole('button', { name: ar ? `تأكيد ${student.name}` : `Confirm ${student.name}` })
+      .click()
+    await expect(reviewed.getByText(student.name)).toBeVisible()
+    await expect(pending.getByText(student.name)).toHaveCount(0)
+    await expect(reviewed).toContainText(ar ? '8 نقطة' : '8 points')
+    await reviewed.scrollIntoViewIfNeeded()
+    await testInfo.attach(`done-${language}`, {
+      body: await page.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await pending.getByRole('button', { name: ar ? 'تراجع' : 'Undo' }).click()
+    await expect(pending.getByText(student.name)).toBeVisible()
+    await page
+      .getByLabel(ar ? 'النشاط، 1 غير مقروءة' : 'Activity, 1 unread', { exact: true })
+      .click()
     await page
       .getByRole('button', { name: ar ? 'تحتاج مراجعة' : 'Needs review', exact: true })
       .click()
     await page
+      .locator('.homework-inbox')
       .getByRole('button', {
         name: ar ? `تأكيد ${student.name}` : `Confirm ${student.name}`,
         exact: true,
@@ -1074,7 +1139,7 @@ for (const language of ['en', 'ar'] as const) {
       page.getByLabel(ar ? 'النشاط، 0 غير مقروءة' : 'Activity, 0 unread', { exact: true }),
     ).toBeVisible()
     await expect(
-      page.getByRole('button', {
+      page.locator('.homework-inbox').getByRole('button', {
         name: ar ? `تأكيد ${student.name}` : `Confirm ${student.name}`,
         exact: true,
       }),
@@ -1082,5 +1147,16 @@ for (const language of ['en', 'ar'] as const) {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true)
+    await page
+      .getByLabel(ar ? 'النشاط، 0 غير مقروءة' : 'Activity, 0 unread', { exact: true })
+      .click()
+    await reviewed.getByText(student.name).click()
+    await expect(
+      page.getByRole('region', { name: ar ? 'تفاصيل الواجب' : 'Report details' }),
+    ).toBeVisible()
+    await page.goBack()
+    await expect(reviewed.getByText(student.name)).toBeVisible()
+    await page.goto(`/?page=app&view=homework&homeworkView=reviews&course=${courseId}`)
+    await expect(reviewed.getByText(student.name)).toBeVisible()
   })
 }
