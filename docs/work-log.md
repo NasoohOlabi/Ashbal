@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Set a personal default from each course row
+
+J23 replaces the separate default rows with one icon per eligible course. Saving another course leaves the current selection intact. Clearing the current default restores the shared choice. Local verification passed with 525 tests and 20 skips. All eight focused student and course preference cases passed on the updated base. The browser checks used synthetic data.
+
+- UI placement — Course names still switch courses. A separate 44px icon sits at the left of each Arabic row and the right of each English row. Its fill shows the personal choice independently of the current row highlight.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/course-icon/` (baseline and updated). `e2e/homework.spec.ts` checks icon-only content, keyboard activation, position, target size, selection and reset.
+- UI approved — Independent reviewer screen_check confirmed all six pairs show correctly mirrored controls, a distinct filled default and current highlight, no clipping and unchanged navigation.
+
 ## 2026-12-30 Asia/Damascus - Keep student activities scoped to the selected course
 
 - UI placement — My attendance keeps the three existing overview positions. Unavailable activities show static explanations. My homework and My points stay in navigation with native disabled states.
