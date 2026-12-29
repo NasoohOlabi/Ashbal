@@ -96,6 +96,15 @@ export const daySchema = z.object({
   date: day,
   version: z.number().int().positive(),
   revision: z.uuid().nullable(),
+  draft: z
+    .object({
+      revision: z.uuid(),
+      version: z.number().int().positive(),
+      form: formSchema.nullish(),
+      answers,
+      familyNote: z.string().max(1000),
+    })
+    .nullish(),
   form: formSchema,
   answers,
   familyNote: z.string().max(1000).default(''),

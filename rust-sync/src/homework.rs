@@ -23,6 +23,7 @@ pub(super) const READ_PATHS: &[&str] = &[
     "/api/homework/programs",
 ];
 pub(super) const WRITE_PATHS: &[&str] = &[
+    "/api/homework/draft",
     "/api/homework/submit",
     "/api/homework/decisions",
     "/api/homework/notifications/read",
@@ -62,6 +63,7 @@ pub(super) async fn request(
         return match tail {
             "mine" => reports::mine(tx, grant, query).await,
             "day" => reports::day(tx, grant, query).await,
+            "draft" => reports::save_draft(tx, grant, parse(body)?).await,
             "submit" => reports::submit(tx, grant, actor, parse(body)?).await,
             _ => Err(Error::Forbidden),
         };

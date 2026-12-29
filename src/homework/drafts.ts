@@ -5,6 +5,7 @@ export type Submission = {
   date: string
   version: number
   expectedRevision: string | null
+  draftRevision?: string
   requestId: string
   answers: { key: string; answer: string | number }[]
   familyNote?: string
