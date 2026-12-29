@@ -8,6 +8,8 @@
     "cases": [
       "homework.spec.ts :: @landscape administrator starts homework from empty Points in en",
       "homework.spec.ts :: @landscape administrator starts homework from empty Points in ar",
+      "homework.spec.ts :: @landscape staff filters and sorts homework in en",
+      "homework.spec.ts :: @landscape staff filters and sorts homework in ar",
       "homework.spec.ts :: @landscape staff opens the activity bell and approves in en",
       "homework.spec.ts :: @landscape staff opens the activity bell and approves in ar"
     ]
