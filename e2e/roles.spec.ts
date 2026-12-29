@@ -107,6 +107,80 @@ async function utilityIcon(page: Page, name: string) {
   return button
 }
 
+for (const language of ['en', 'ar']) {
+  test(
+    `empty student overview in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      await mockAuth(page, studentUserId)
+      await page.addInitScript((lang) => {
+        localStorage.setItem('halaqa-language-preference', lang)
+        localStorage.setItem('halaqa-theme', lang === 'ar' ? 'dark' : 'light')
+      }, language)
+      await page.route('**/api/me', (route) =>
+        route.fulfill({
+          json: {
+            account: {
+              role: 'student',
+              id: studentId,
+              name: 'Synthetic Student',
+              canRead: true,
+              canWrite: false,
+              expiresAt: null,
+            },
+          },
+        }),
+      )
+      await page.route('**/api/student/attendance', (route) =>
+        route.fulfill({
+          json: {
+            courses: [
+              {
+                id: courseId,
+                name: 'Synthetic course',
+                open: true,
+                globalDefault: true,
+                pointsEnabled: false,
+              },
+            ],
+            student: {
+              studentId,
+              name: 'Synthetic Student',
+              group: 'Legacy',
+              groupName: 'Synthetic Group',
+            },
+            attendance: [],
+          },
+        }),
+      )
+      await page.route('**/api/points/records?*', (route) =>
+        route.fulfill({
+          json: {
+            summary: { pages: 0, assessments: 0, manual: 0, suggestedPage: null },
+          },
+        }),
+      )
+      await page.goto('/?page=app')
+      const overview = page.locator('.student-overview')
+      await expect(overview).toContainText(
+        language === 'ar' ? 'لا يوجد اقتراح متاح بعد.' : 'No suggestion available yet.',
+      )
+      await expect(overview).toContainText(
+        language === 'ar' ? 'النقاط غير مفعّلة لهذه الدورة' : 'Points are off for this course',
+      )
+      await expect(overview.getByRole('button')).toHaveCount(0)
+      await expect(page.locator('.student-empty')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await testInfo.attach(`student-empty-${language}`, {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      })
+    },
+  )
+}
+
 test(
   'student sees only their attendance and loses it after access is denied',
   { tag: '@landscape' },

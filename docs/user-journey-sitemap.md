@@ -11,7 +11,7 @@ The 44 journeys below group related actions by entry point and observable outcom
 Detailed PWA-update notes, per-journey verification criteria, and coverage limits live by domain:
 
 - [Student homework, staff review, and administrator authoring from Points or Programs, including bilingual assistant layout checks (J45–J47)](journeys/homework.md)
-- [Public, access, and student (J01–J10)](journeys/public-and-access.md)
+- [Public, access, and student attendance overview including empty courses (J01–J10)](journeys/public-and-access.md)
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
 - [Messages and assistant (J41–J44, including duplicate enrollment consolidation, bilingual confirmations, student profile recovery, independent decision and report ratings, collector throttling)](journeys/messages-and-assistant.md)

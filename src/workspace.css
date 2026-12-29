@@ -2087,28 +2087,94 @@ button.student-calendar-day {
   font-weight: 600;
 }
 
-.student-identity {
+.student-identity,
+.student-overview {
   margin-block-end: 1rem;
 }
 .student-identity dt,
 .student-today {
-  color: var(--site-muted);
+  color: var(--workspace-muted);
   font-size: 0.875rem;
+}
+.student-identity dt,
+.student-empty,
+.student-counts > div > strong {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.student-identity dt svg,
+.student-empty svg {
+  color: var(--workspace-accent);
+  flex-shrink: 0;
 }
 .student-identity dd {
   font-weight: 600;
 }
-.student-overview {
-  margin-block-end: 1rem;
+.workspace .panel.student-overview:has(.student-overview-grid) {
+  padding: 0;
+  overflow: hidden;
 }
 .student-overview-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.student-overview-grid > div {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: clamp(0.875rem, 3vw, 1.5rem);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  overflow-wrap: anywhere;
+}
+.student-suggestion {
+  --ink: var(--dark-present, #18735e);
+}
+.student-score {
+  --ink: var(--dark-excused, #945605);
+}
+.student-emblem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(3rem, 14vw, 4rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--ink);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.student-emblem > svg:last-child {
+  position: absolute;
+  width: 120%;
+  max-width: none;
+}
+.student-score .lucide-star {
+  fill: color-mix(in srgb, currentColor 35%, transparent);
+  transform: rotate(10deg);
+}
+.student-overview-grid strong {
+  color: var(--ink);
 }
 .student-overview-grid p {
-  font-size: 1.25rem;
+  font-weight: 600;
+}
+.student-overview-grid bdi {
+  font-size: 1.75rem;
   font-weight: 700;
+}
+.student-overview-grid small {
+  display: block;
+  color: var(--workspace-muted);
+  margin-block-start: 0.25rem;
+}
+.student-empty {
+  justify-content: center;
+  gap: 0.75rem;
+  padding-block: 0.75rem;
+}
+.student-counts > div > strong {
+  justify-content: center;
 }
 .student-counts,
 .student-total {

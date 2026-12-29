@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Illustrate My attendance
+
+Added book and star illustrations to distinguish memorization and points, with icons for identity, attendance totals and the empty course. The student data and navigation are unchanged. Added bilingual synthetic coverage for the empty course with points off. All nine focused Playwright cases passed on desktop, phone and Android landscape after correcting the Arabic fixture encoding. Browser checks used emulated devices.
+
 ## 2026-12-28 Asia/Damascus - Show student memorization suggestion and points
 
 My attendance now shows a suggested next page from the student's latest complete memorization and the selected course's personal points total. The suggestion spans courses, skips completed pages and is identified as a suggestion rather than a teacher assignment. Points-disabled courses hide their total; offline and failed reads have explicit states.
