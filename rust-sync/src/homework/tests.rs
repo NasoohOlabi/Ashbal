@@ -196,7 +196,24 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
     .await
     .unwrap();
     let teacher_actor = "homework-synthetic-staff";
-    let student_actor = "homework-synthetic-student".to_owned();
+    let student_actor: String = tx
+        .query_one(
+            r#"INSERT INTO neon_auth."user"(id,name,email)
+        VALUES(gen_random_uuid(),'Synthetic Pupil','draft@example.test') RETURNING id::text"#,
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    tx.execute(
+        r#"WITH login AS (INSERT INTO neon_auth.session ("userId",token,"expiresAt")
+      VALUES($1::text::uuid,$1,now()+interval '1 hour') RETURNING id)
+      INSERT INTO direct_message_push_subscriptions(endpoint,session_id,p256dh,auth,language)
+      SELECT 'https://example.test/draft',id,'synthetic','synthetic','en' FROM login"#,
+        &[&student_actor],
+    )
+    .await
+    .unwrap();
     tx.execute(
         "INSERT INTO app_accounts(auth_user_id,role,teacher_id,student_id)
         VALUES($1,'teacher',$2::text::uuid,NULL),($3,'student',NULL,$4::text::uuid)",
@@ -334,10 +351,56 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
         .into_iter()
         .map(|(key, answer)| json!({"key":key,"answer":answer}))
         .collect();
-    let submission = json!({"assignment":assignment,"date":day,"version":1,"expectedRevision":null,
+    let write = |value: &serde_json::Value| serde_json::to_vec(value).unwrap();
+    let draft_path = "/api/homework/draft";
+    let partial = json!({"assignment":assignment,"date":day,"version":1,
+       "requestId":"10000000-0000-4000-8000-000000000011","answers":[{"key":"fajr","answer":"alone"}],"familyNote":"Private"});
+    for _ in 0..2 {
+        let working = super::request(
+            &mut tx,
+            &pupil,
+            &student_actor,
+            draft_path,
+            "",
+            &write(&partial),
+        )
+        .await
+        .unwrap();
+        assert_eq!(working["draft"]["answers"], json!({"fajr":"alone"}));
+        assert_eq!(working["answers"], json!({}));
+        assert_eq!(working["familyNote"], "");
+        assert!(working["revision"].is_null());
+    }
+    let reminder = include_str!("../direct_messages/reminders.sql");
+    let morning = reminder.replace(
+        "(statement_timestamp() AT TIME ZONE 'Asia/Damascus')::time",
+        "time '07:00'",
+    );
+    let evening = reminder.replace(
+        "(statement_timestamp() AT TIME ZONE 'Asia/Damascus')::time",
+        "time '21:00'",
+    );
+    assert!(tx.query(&morning, &[]).await.unwrap().is_empty());
+    assert_eq!(tx.query(&evening, &[]).await.unwrap().len(), 1);
+    assert!(tx.query(&evening, &[]).await.unwrap().is_empty());
+    tx.execute("UPDATE direct_message_push_subscriptions SET homework_reminded_on=NULL WHERE endpoint='https://example.test/draft'",&[]).await.unwrap();
+    let mut stale = partial.clone();
+    stale["requestId"] = json!("10000000-0000-4000-8000-000000000012");
+    assert!(matches!(
+        super::request(
+            &mut tx,
+            &pupil,
+            &student_actor,
+            draft_path,
+            "",
+            &write(&stale)
+        )
+        .await,
+        Err(crate::writes::Error::Conflict)
+    ));
+    let submission = json!({"draftRevision":partial["requestId"],"assignment":assignment,"date":day,"version":1,"expectedRevision":null,
         "requestId":"10000000-0000-4000-8000-000000000001","answers":items,"familyNote":"Synthetic <b>plain text</b>"});
     let submit = "/api/homework/submit";
-    let write = |value: &serde_json::Value| serde_json::to_vec(value).unwrap();
     let saved = super::request(
         &mut tx,
         &pupil,
@@ -348,6 +411,8 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
     )
     .await
     .unwrap();
+    assert!(saved["draft"].is_null());
+    assert!(tx.query(&evening, &[]).await.unwrap().is_empty());
     assert_eq!(saved["points"], 8);
     assert_eq!(saved["familyNote"], submission["familyNote"]);
     assert_eq!(

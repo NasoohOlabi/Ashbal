@@ -146,6 +146,7 @@ struct Context {
     occurrence: Option<String>,
     revision: Option<String>,
     answers: Value,
+    draft: Option<Value>,
     family_note: String,
     editable: bool,
     points: bool,
@@ -162,7 +163,7 @@ async fn context(
     date(&request.date)?;
     if lock {
         tx.query_opt(
-            &format!("SELECT e.id {STUDENT_SCOPE} WHERE a.id=$2::text::uuid FOR SHARE OF c,e,a"),
+            &format!("SELECT e.id {STUDENT_SCOPE} WHERE a.id=$2::text::uuid FOR SHARE OF c,a FOR NO KEY UPDATE OF e"),
             &[&student, &request.assignment],
         )
         .await?
@@ -176,7 +177,7 @@ async fn context(
              SELECT FROM homework_membership m WHERE m.enrollment_id=e.id AND m.left_at IS NULL
                AND (m.enrolled_at AT TIME ZONE 'Asia/Damascus')::date <= k.day
           )),
-        COALESCE(o.report_on,k.day)::text,COALESCE(o.family_note,'')
+        COALESCE(o.report_on,k.day)::text,COALESCE(o.family_note,''),d.revision::text,d.answers,d.family_note,d.version,prior.rubric
       {STUDENT_SCOPE}
       CROSS JOIN LATERAL (SELECT CASE WHEN a.cadence='once' THEN 'once' ELSE $3 END AS opportunity,
         CASE WHEN a.cadence='once' THEN a.starts_on ELSE $3::text::date END AS day) k
@@ -186,6 +187,8 @@ async fn context(
         WHERE assignment_id=a.id AND effective_on <= k.day ORDER BY effective_on DESC,version DESC LIMIT 1
       ) v ON true
       JOIN homework_versions r ON r.program_id=a.program_id AND r.version=COALESCE(o.version,v.version)
+      LEFT JOIN homework_day_drafts d ON d.enrollment_id=e.id AND d.assignment_id=a.id AND d.report_on=k.day AND o.id IS NULL
+      LEFT JOIN homework_versions prior ON prior.program_id=a.program_id AND prior.version=d.version AND d.version<>v.version
       WHERE a.id=$2::text::uuid
         AND (a.cadence<>'once' OR $3::text::date=COALESCE(o.report_on,k.day))
         AND (o.id IS NOT NULL OR homework_scheduled(a,e.id,k.day))"),
@@ -204,6 +207,13 @@ async fn context(
         editable: row.get(9),
         activity_date: row.get(10),
         family_note: row.get(11),
+        draft: if let Some(revision) = row.get::<_, Option<String>>(12) {
+            let prior: Option<Rubric> = row.get::<_, Option<Value>>(16).map(stored).transpose()?;
+            Some(json!({"revision":revision,"answers":row.get::<_,Value>(13),
+            "familyNote":row.get::<_,String>(14),"version":row.get::<_,i32>(15),"form":prior.map(|r| r.form())}))
+        } else {
+            None
+        },
     })
 }
 
@@ -211,7 +221,7 @@ fn student_day(context: &Context) -> Result<Value, Error> {
     let score = context.rubric.score(&stored(context.answers.clone())?);
     Ok(
         json!({"date":context.activity_date,"version":context.version,"revision":context.revision,
-        "form":context.rubric.form(),"answers":context.answers,"familyNote":context.family_note,"editable":context.editable,
+        "draft":context.draft,"form":context.rubric.form(),"answers":context.answers,"familyNote":context.family_note,"editable":context.editable,
         "grade":score.grade,"earned":score.earned,"available":score.available,"points":context.points.then_some(score.points)}),
     )
 }
@@ -227,9 +237,65 @@ pub(super) struct Submit {
     date: String,
     version: i32,
     expected_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    draft_revision: Option<String>,
     answers: Vec<ResponseItem>,
     family_note: Option<String>,
     request_id: String,
+}
+
+fn draft_revision(context: &Context) -> Option<&str> {
+    context.draft.as_ref()?.get("revision")?.as_str()
+}
+
+pub(super) async fn save_draft(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    input: Submit,
+) -> Result<Value, Error> {
+    uuid(&input.request_id)?;
+    let request = Day {
+        assignment: input.assignment,
+        date: input.date,
+    };
+    let current = context(tx, grant.id(), &request, true).await?;
+    if !current.editable {
+        return Err(Error::Forbidden);
+    }
+    if current.occurrence.is_some()
+        || current.version != input.version
+        || input.expected_revision.is_some()
+    {
+        return Err(Error::Conflict);
+    }
+    let answers = current
+        .rubric
+        .changes(input.answers)
+        .ok_or(Error::Invalid)?;
+    let mut report = Report::default();
+    report.note(input.family_note)?;
+    if answers.is_empty() && report.family_note.is_empty() {
+        return Err(Error::Invalid);
+    }
+    if draft_revision(&current) == Some(&input.request_id) {
+        let prior = current.draft.as_ref().ok_or(Error::Conflict)?;
+        if prior["answers"] != json!(answers)
+            || prior["familyNote"] != report.family_note
+            || prior["version"] != input.version
+        {
+            return Err(Error::Conflict);
+        }
+        return student_day(&current);
+    }
+    if draft_revision(&current) != input.draft_revision.as_deref() {
+        return Err(Error::Conflict);
+    }
+    tx.execute("INSERT INTO homework_day_drafts(enrollment_id,assignment_id,report_on,version,revision,answers,family_note)
+        VALUES($1::text::uuid,$2::text::uuid,$3::text::date,$4,$5::text::uuid,$6,$7)
+        ON CONFLICT(enrollment_id,assignment_id,report_on) DO UPDATE SET version=excluded.version,
+        revision=excluded.revision,answers=excluded.answers,family_note=excluded.family_note",
+        &[&current.enrollment,&request.assignment,&current.activity_date,&current.version,&input.request_id,&json!(answers),&report.family_note]).await?;
+    student_day(&context(tx, grant.id(), &request, false).await?)
 }
 
 pub(super) async fn submit(
@@ -260,7 +326,10 @@ pub(super) async fn submit(
     if !context.editable {
         return Err(Error::Forbidden);
     }
-    if context.version != input.version || context.revision != input.expected_revision {
+    if draft_revision(&context) != input.draft_revision.as_deref()
+        || context.version != input.version
+        || context.revision != input.expected_revision
+    {
         return Err(Error::Conflict);
     }
     let changes = context
@@ -292,6 +361,10 @@ pub(super) async fn submit(
         context.revision = Some(event.id);
         context.answers = json!(next.answers);
         context.family_note = next.family_note;
+    }
+    if context.draft.take().is_some() {
+        tx.execute("DELETE FROM homework_day_drafts WHERE enrollment_id=$1::text::uuid AND assignment_id=$2::text::uuid AND report_on=$3::text::date",
+            &[&context.enrollment,&request.assignment,&context.activity_date]).await?;
     }
     student_day(&context)
 }

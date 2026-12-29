@@ -128,8 +128,31 @@ const messages = createMessagePushHandlers({
   registration: self.registration,
   clients: self.clients,
 })
-self.addEventListener('push', messages.push)
-self.addEventListener('notificationclick', messages.notificationclick)
+const homeworkTag = 'ashbal-homework'
+self.addEventListener('push', (event) => {
+  let payload
+  try {
+    payload = event.data?.json()
+  } catch {
+    return messages.push(event)
+  }
+  if (payload?.kind !== homeworkTag) return messages.push(event)
+  const ar = payload.language === 'ar'
+  event.waitUntil(
+    self.registration.showNotification(ar ? 'تذكير بالواجب' : 'Homework reminder', {
+      body: ar
+        ? 'أكمل مسودة اليوم واحفظها قبل نهاية اليوم.'
+        : 'Finish and save today’s homework before the day ends.',
+      tag: homeworkTag,
+      dir: ar ? 'rtl' : 'ltr',
+    }),
+  )
+})
+self.addEventListener('notificationclick', (event) => {
+  if (event.notification.tag !== homeworkTag) return messages.notificationclick(event)
+  event.notification.close()
+  event.waitUntil(self.clients.openWindow(new URL('?page=app&view=homework', scope).href))
+})
 
 const appNavigation = createShellNavigation({ scope, keys: appNavigationKeys })
 self.addEventListener('fetch', (event) => {
