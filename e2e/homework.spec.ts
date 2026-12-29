@@ -180,7 +180,12 @@ for (const language of ['en', 'ar'] as const) {
                           label,
                           due: true,
                           calendar: {
-                            days: [{ date, scheduled: true, saved: grade !== null }],
+                            days: Array.from({ length: 7 }, (_, i) => ({
+                              date: shiftDay(date, i - 6),
+                              scheduled: i === 6,
+                              saved: i === 6 && grade !== null,
+                              grade: i === 6 ? grade : null,
+                            })),
                             points: current().points,
                             grade,
                             scheduled: 1,
@@ -280,6 +285,32 @@ for (const language of ['en', 'ar'] as const) {
       )
       const prayer = page.getByRole('radiogroup', { name: ar ? 'الفجر' : 'Fajr', exact: true })
       await expect(prayer).toBeVisible()
+      const homework = page.locator('.homework')
+      await expect(homework).not.toContainText(student.name)
+      await expect(homework).not.toContainText('Synthetic course')
+      const picker = homework.locator('.workspace-page-title input[type=date]')
+      await expect(picker).toHaveValue(date)
+      const week = homework.locator('.homework-calendar button')
+      await expect(week).toHaveCount(7)
+      await testInfo.attach(`student-week-${language}`, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      for (const view of ['day', 'summary']) {
+        if (view === 'summary')
+          await homework.getByRole('tab', { name: ar ? 'آخر ٧ أيام' : 'Last 7 days' }).click()
+        expect(
+          await week.evaluateAll(
+            (days) => new Set(days.map((day) => day.getBoundingClientRect().top)).size,
+          ),
+        ).toBe(1)
+        expect(await homework.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      }
+      await week.first().click()
+      await expect(picker).toHaveValue(shiftDay(date, -6))
+      await expect(
+        homework.getByRole('tab', { name: ar ? 'سجل اليوم' : 'Day', exact: true }),
+      ).toHaveAttribute('aria-selected', 'true')
       await page.goBack()
       await expect(switcher).toHaveText('Other course')
       await page.goto(`/?page=app&view=homework&course=${courseId}`)
@@ -378,7 +409,7 @@ for (const language of ['en', 'ar'] as const) {
         0,
       )
       await page
-        .getByRole('button', { name: ar ? 'ترتيب المجموعة' : 'Group standings', exact: true })
+        .getByRole('tab', { name: ar ? 'ترتيب المجموعة' : 'Group standings', exact: true })
         .click()
       await expect(page.locator('.homework-podium-bar')).toHaveCount(3)
       const remainder = page.locator('.homework-rank-table tbody tr')
