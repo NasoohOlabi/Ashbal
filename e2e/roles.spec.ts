@@ -131,6 +131,7 @@ for (const language of ['en', 'ar']) {
           },
         }),
       )
+      let pointsEnabled = false
       await page.route('**/api/student/attendance', (route) =>
         route.fulfill({
           json: {
@@ -140,7 +141,7 @@ for (const language of ['en', 'ar']) {
                 name: 'Synthetic course',
                 open: true,
                 globalDefault: true,
-                pointsEnabled: false,
+                pointsEnabled,
               },
             ],
             student: {
@@ -177,6 +178,18 @@ for (const language of ['en', 'ar']) {
         body: await page.screenshot(),
         contentType: 'image/png',
       })
+
+      pointsEnabled = true
+      await page.reload()
+      const label = language === 'ar' ? 'نقاطي' : 'My points'
+      const row = overview.getByRole('button', { name: label })
+      await expect(row).toHaveText(label + new Intl.NumberFormat(language).format(0))
+      await testInfo.attach(`student-points-row-${language}`, {
+        body: await overview.screenshot(),
+        contentType: 'image/png',
+      })
+      await row.click({ position: { x: 8, y: 8 } })
+      await expect(page.getByRole('heading', { name: label })).toBeVisible()
     },
   )
 }
@@ -308,7 +321,10 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await expect(page.getByRole('heading', { name: 'My attendance' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Memorization and points' })).toContainText('43')
   await expect(page.getByRole('region', { name: 'Memorization and points' })).toContainText('322')
-  await page.getByRole('button', { name: 'Points details' }).click()
+  await page
+    .locator('.student-overview')
+    .getByRole('button', { name: /My points.*322/ })
+    .press('Enter')
   await expect(page.getByRole('heading', { name: 'My points' })).toBeVisible()
   await page
     .locator('nav[data-student=true]')

@@ -17,6 +17,8 @@ Attendance, memorization, points, messaging, and bilingual AI assistant app (`Na
 
 ## Hard invariants
 
+- **Single-destination rows and cards:** Make the whole surface one keyboard-accessible link or button, including the icon, value and padding. Use its visible heading as the label. Never add a separate “View”, “Open” or “Details” control for the same destination. Keep unavailable summaries static and independent actions separate.
+
 - **Schema:** Keep schema changes additive and backward-compatible with rollback across `neon/*.sql` and `railway/*.sql`; add a table only for a concrete requirement.
 - **Access:** Role approval is server-owned (signup grants no access). Students receive only their own projected attendance—never notes, flags, or raw events.
 - **Events and attendance:** Append events only, permit only `GET`/`POST` on teacher transport, reference existing event IDs in corrections, and project strictly in DB sequence order (never device clocks). Attendance choices and totals are `Present`, `Absent`, and `Excused`; project legacy early/late marks as `Present` while preserving raw payloads and retry identity.

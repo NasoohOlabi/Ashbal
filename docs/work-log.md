@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Open My points from the entire row
+
+Students can open their breakdown from the star, total or padding without a duplicate details button. Disabled courses keep a static summary. The agent instructions, coding standards and verification skill now cover single-destination rows and cards.
+
+After integrating the homework shortcut, the compact suggestion note uses a slightly tighter line height to keep the homework button fully visible at 800 × 360. All 15 focused student and homework browser cases passed across desktop, portrait and landscape. The synthetic checks cover zero points, keyboard navigation with a positive total and disabled courses. Physical devices and live accounts were not exercised.
+
 ## 2026-12-29 Asia/Damascus - Compact student homework navigation
 
 The week now stays on one row in Day and Last 7 days. All 18 homework cases passed alongside six screenshot comparisons. The first review caught an ambiguous hover state and a floating link covering the landscape summary. The selected date now has an outline and the week leaves room for the link.
