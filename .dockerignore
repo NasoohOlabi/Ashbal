@@ -16,6 +16,7 @@
 !scripts/precompress-assets.mjs
 !scripts/build-qr-card-pdf.mjs
 !scripts/site.ts
+!scripts/service-worker.ts
 !sites/
 !sites/*/
 !sites/*/*.png

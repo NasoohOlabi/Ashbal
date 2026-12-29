@@ -150,7 +150,7 @@ pub(super) async fn read(
             *name = format!("{name} · {index}");
         }
     }
-    items.sort_by(|left, right| right.2.cmp(&left.2));
+    items.sort_by_key(|item| std::cmp::Reverse(item.2));
     let mut last_score = None;
     let mut rank = 0;
     let rows: Vec<_> = items

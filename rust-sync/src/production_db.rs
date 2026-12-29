@@ -112,10 +112,7 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         db.commit().await?;
         Ok(sync == 6 && versions == 3 && roster_accounts)
     }
-    let ok = matches!(
-        tokio::time::timeout(HEALTH_DEADLINE, check(pool)).await,
-        Ok(Ok(true))
-    );
+    let ok = sanad_core::runtime::health_check(HEALTH_DEADLINE, check(pool)).await;
     (
         if ok {
             StatusCode::OK
@@ -126,12 +123,6 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         Json(json!({"ok": ok})),
     )
         .into_response()
-}
-
-pub(crate) fn retire_idle(pool: &Pool, max_idle: Duration) {
-    // retain only visits connections returned to the pool. Checked-out
-    // transactions and the separate workspace LISTEN connection are untouched.
-    pool.retain(|_, metrics| metrics.last_used() < max_idle);
 }
 
 pub(crate) async fn maintain(pool: Pool) {
@@ -167,6 +158,7 @@ mod tests {
     use super::*;
     use axum::body::to_bytes;
     use deadpool_postgres::{Manager, Object};
+    use sanad_core::database::retire_idle;
     use tokio_postgres::NoTls;
 
     #[tokio::test]

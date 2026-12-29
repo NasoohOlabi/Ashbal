@@ -1,3 +1,6 @@
+import { createMessagePushHandlers } from '@nasooholabi/sanad-core/messaging'
+import { createShellNavigation } from '@nasooholabi/sanad-core/worker'
+
 // Vite supplies the scope, versioned cache name and public file list for this build.
 // WebKit can evict Cache Storage with the worker, IndexedDB and pending saves
 // still intact. Keep one independent copy of the exact public build per scope.
@@ -80,7 +83,12 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(cacheName)
-      const populate = () => cache.addAll(urls.map((url) => new Request(url, { priority: 'low' })))
+      const populate = () =>
+        cache.addAll(
+          urls.map(
+            (url) => new Request(url, { priority: 'low', credentials: 'omit', redirect: 'error' }),
+          ),
+        )
       try {
         await populate()
       } catch (error) {
@@ -114,29 +122,16 @@ self.addEventListener('message', (event) => {
     event.source?.postMessage({ type: 'ashbal-pwa-update-ready' })
   }
 })
-self.addEventListener('push', (event) => {
-  let language
-  try {
-    language = event.data?.json()?.language
-  } catch {
-    // A visible generic alert also works if an older payload cannot be read.
-  }
-  const ar = language === 'ar'
-  event.waitUntil(
-    self.registration.showNotification(ar ? 'رسالة جديدة' : 'New message', {
-      body: ar ? 'افتح الرسائل لقراءتها.' : 'Open Messages to read it.',
-      icon: new URL('pwa-192x192.png', scope).href,
-      lang: ar ? 'ar' : 'en',
-      dir: ar ? 'rtl' : 'ltr',
-      tag: 'ashbal-direct-message',
-    }),
-  )
+const messages = createMessagePushHandlers({
+  scope,
+  tag: 'ashbal-direct-message',
+  registration: self.registration,
+  clients: self.clients,
 })
-self.addEventListener('notificationclick', (event) => {
-  if (event.notification.tag !== 'ashbal-direct-message') return
-  event.notification.close()
-  event.waitUntil(self.clients.openWindow(new URL('?page=app&view=messages', scope).href))
-})
+self.addEventListener('push', messages.push)
+self.addEventListener('notificationclick', messages.notificationclick)
+
+const appNavigation = createShellNavigation({ scope, keys: appNavigationKeys })
 self.addEventListener('fetch', (event) => {
   const request = event.request
   const url = new URL(request.url)
@@ -147,14 +142,8 @@ self.addEventListener('fetch', (event) => {
   )
     return
   if (request.mode === 'navigate') {
-    const appPath = url.pathname === scope.pathname || url.pathname === new URL(index).pathname
     const stationPath = url.pathname === '/attendance-station' && !url.search
-    const notebookPath =
-      appPath &&
-      url.searchParams.getAll('page').length === 1 &&
-      url.searchParams.get('page') === 'app' &&
-      [...url.searchParams.keys()].every((key) => appNavigationKeys.has(key))
-    if (!stationPath && !notebookPath) return
+    if (!stationPath && !appNavigation(url)) return
     event.respondWith(
       (async () => {
         if (!self.navigator.onLine) {

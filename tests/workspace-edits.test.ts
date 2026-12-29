@@ -146,6 +146,39 @@ test('success advances only matching rows, including in a multi-student edit', (
   expect(projectCatalog(base, entries).enrollments[0].level).toBe('B')
 })
 
+test('validation failure stops transitive dependents while leaving independent work and retry IDs intact', () => {
+  const second = id()
+  const single = (target: string) =>
+    prepareEdit(
+      {
+        path: '/api/admin/enrollments/assignment',
+        body: { kind: 'edit', id: target, courseId, level: 'B' },
+      },
+      { base: '12' },
+    )
+  const first = single(enrollmentId)
+  const group = prepareEdit(
+    {
+      path: '/api/admin/enrollments/assignment',
+      body: { kind: 'group', ids: [enrollmentId, second], courseId, teacherId: id() },
+    },
+    { base: '12,12' },
+  )
+  const last = single(second)
+  const independent = single(id())
+  const entries = [first, group, last, independent]
+  const identities = () => entries.map(({ id, time, change }) => ({ id, time, change }))
+  const original = structuredClone(identities())
+  expect(() => settleEdit(entries, first.id, { failure: { status: 403 } })).toThrow()
+  expect(entries.every(({ state }) => state === 'pending')).toBe(true)
+  settleEdit(entries, first.id, { failure: { status: 422 } })
+  expect(entries.map(({ state }) => state)).toEqual(['review', 'review', 'review', 'pending'])
+  expect(first.failure?.status).toBe(422)
+  expect(identities()).toEqual(original)
+  settleEdit(entries, first.id, { revision: '13' })
+  expect(entries.map(({ state }) => state)).toEqual(['review', 'review', 'review', 'pending'])
+})
+
 test('a bulk change retains existing revisions while waiting for two local enrollments', () => {
   const ids = [id(), id()]
   const local = ids.map((newId) =>

@@ -1,4 +1,4 @@
-FROM rust:1.93-bookworm
+FROM rust:1.95-bookworm
 WORKDIR /workspace
 COPY sites ./sites
 COPY rust-common ./rust-common

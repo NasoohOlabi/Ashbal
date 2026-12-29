@@ -34,11 +34,15 @@ Sign out, switch users or disconnect to discard private views. No staff tools ap
 
 ## Direct message notifications
 
+Verify the [assembled worker](../../tests/sanad-messaging-worker.test.ts) with a synthetic push containing extra fields. A direct notification must reveal no sender, body, account or room identifier. Opening it leads to the inbox on the installation's own path. A denied conversation stays local to Messages. A missing session triggers account recovery.
+
 In the signed-in Ashbal inbox, open **Message notifications** and select **Enable notifications**. Grant permission and close Ashbal. Receive a direct message from another authorized session and open the generic alert to return to the inbox. The alert contains neither the sender's name nor the message body. Reopen the dialog to disable alerts on this device. To receive alerts after signing in with a new session, enable them again in that session. On iPhone and iPad, use the app installed to the Home Screen on iOS/iPadOS 16.4 or newer.
 
 The [browser tests](../../e2e/message-notifications.spec.ts) verify opt-in, saved status and disabling in both languages on desktop, phone portrait and Android landscape. Going offline closes the notification settings without changing the saved preference. Reconnect and reopen the settings to continue. The [worker test](../../tests/message-notifications.test.ts) verifies the alert and inbox destination. [Database tests](../../rust-sync/src/direct_messages/tests.rs) verify recipient scope, encrypted delivery payloads, duplicate retries and session cleanup. Local tests use synthetic browser subscriptions. Verify OS delivery on a physical supported device.
 
 ## Messages and assistant checks
+
+During the first [direct reply](../../e2e/messaging.spec.ts), deliver a late storage notification for the same grant the tab already verified. Return a temporary server error. The draft must remain available, **Retry sending** must reuse the original message ID and body, and the reply must appear exactly once. Switching to a different account still closes the first conversation.
 
 In a direct conversation, press Enter to send a valid draft and Shift+Enter to start a new line. Select a message bubble with a mouse, touch or keyboard to see its date and time in Damascus below it. Select the same bubble to close the timestamp or select another to see that message's time.
 

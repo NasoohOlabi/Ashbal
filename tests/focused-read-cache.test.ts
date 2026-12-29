@@ -245,10 +245,209 @@ test.each(['401', '403', 'sign-out', 'generation', 'account', 'storage', 'sessio
       authorizeLocalGrant(id, { ...teacher, canWrite: false })
     }
     slow.resolve(reply('X'))
-    await pending
+    expect(neon.isStaleAccountRead(await pending.catch((error) => error))).toBe(true)
     await read(a, reply('C'), id)
     sent()
     await read(b, reply('D'), id)
     sent()
   },
 )
+
+test.each(['local profile', 'sibling profile', 'sibling queue preparation'])(
+  '%s metadata can settle during a notebook read without discarding the roster',
+  async (change) => {
+    const slow = Promise.withResolvers<Response>()
+    fetchMock.mockReturnValueOnce(slow.promise)
+    const pending = neon.getNotebookView(user, a)
+    const oldValue = storage.get(grantStorageKey)!
+    if (change === 'local profile') {
+      authorizeLocalGrant(user, teacher, 'Updated profile')
+    } else {
+      const grant = JSON.parse(oldValue)
+      if (change === 'sibling profile') grant.profileName = 'Updated profile'
+      else delete grant.queuesUnverified
+      const newValue = JSON.stringify(grant)
+      storage.set(grantStorageKey, newValue)
+      window.dispatchEvent(
+        Object.assign(new Event('storage'), { key: grantStorageKey, oldValue, newValue }),
+      )
+    }
+    expect(storage.get(grantStorageKey)).not.toBe(oldValue)
+    slow.resolve(reply('A'))
+    const first = await pending
+    expect(await read(a, unchanged())).toBe(first)
+    sent('A')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  },
+)
+
+test.each(['verified', 'unverified', 'revoked', 'different account', 'different notice'])(
+  'a delayed first-grant notice must match both validated and current access (%s)',
+  async (state) => {
+    const saved = storage.get(grantStorageKey)!
+    const replacement = JSON.stringify({
+      ...JSON.parse(saved),
+      account: { ...teacher, id: crypto.randomUUID() },
+    })
+    if (state === 'unverified') {
+      await clearOfflineAccess()
+      storage.set(grantStorageKey, saved)
+    }
+    const slow = Promise.withResolvers<Response>()
+    fetchMock.mockReturnValueOnce(slow.promise)
+    const pending = neon.getNotebookView(user, a)
+    if (state === 'revoked') storage.delete(grantStorageKey)
+    if (state === 'different account') storage.set(grantStorageKey, replacement)
+    window.dispatchEvent(
+      Object.assign(new Event('storage'), {
+        key: grantStorageKey,
+        oldValue: null,
+        newValue: state === 'different notice' ? replacement : saved,
+      }),
+    )
+    storage.set(grantStorageKey, saved)
+    slow.resolve(reply('A'))
+    if (state === 'verified') expect(await pending).toMatchObject(snapshot)
+    else expect(neon.isStaleAccountRead(await pending.catch((error) => error))).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  },
+)
+
+test.each(['id', 'role', 'canRead', 'canWrite', 'expiresAt', 'generation', 'userId', 'invalid'])(
+  'cross-tab changes to %s invalidate reads even when the previous bytes return',
+  async (field) => {
+    const slow = Promise.withResolvers<Response>()
+    fetchMock.mockReturnValueOnce(slow.promise)
+    const pending = neon.getNotebookView(user, a)
+    const oldValue = storage.get(grantStorageKey)!
+    const grant = JSON.parse(oldValue)
+    const changed = {
+      id: crypto.randomUUID(),
+      role: 'administrator',
+      canRead: false,
+      canWrite: false,
+      expiresAt: '2027-01-01T00:00:00.000Z',
+    }
+    if (field === 'generation') grant.generation = crypto.randomUUID()
+    else if (field === 'userId') grant.userId = 'new-user'
+    else if (field !== 'invalid') grant.account[field] = changed[field as keyof typeof changed]
+    const newValue = field === 'invalid' ? '{' : JSON.stringify(grant)
+    window.dispatchEvent(
+      Object.assign(new Event('storage'), { key: grantStorageKey, oldValue, newValue }),
+    )
+    slow.resolve(reply('A'))
+    expect(neon.isStaleAccountRead(await pending.catch((error) => error))).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  },
+)
+
+test('grant replacement during decoding rejects a private read', async () => {
+  const decoded = Promise.withResolvers<unknown>()
+  const response = reply('A')
+  response.json = () => decoded.promise
+  fetchMock.mockResolvedValueOnce(response)
+  const pending = neon.getNotebookView(user, a)
+  // Wait until response decoding has started, then restore the same grant bytes.
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+  await Promise.resolve()
+  const grant = storage.get(grantStorageKey)!
+  clearOfflineAccess()
+  storage.set(grantStorageKey, grant)
+  decoded.resolve({ ...snapshot, focus: session })
+  expect(neon.isStaleAccountRead(await pending.catch((error) => error))).toBe(true)
+})
+
+test('successful mutations survive a grant switch and HTTP conflicts remain distinct', async () => {
+  const slow = Promise.withResolvers<Response>()
+  fetchMock.mockReturnValueOnce(slow.promise)
+  const pending = neon.request('/api/admin/students', user, { name: 'Synthetic' })
+  authorizeLocalGrant(user, { ...teacher, canWrite: false })
+  slow.resolve(Response.json({ saved: true }))
+  expect(await pending).toEqual({ saved: true })
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(fetchMock.mock.calls[0][0]).toBe('http://localhost/api/admin/students')
+  expect(fetchMock.mock.calls[0][1]).toMatchObject({
+    method: 'POST',
+    mode: 'cors',
+    credentials: 'same-origin',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+  })
+
+  fetchMock.mockResolvedValueOnce(Response.json({ error: 'conflict' }, { status: 409 }))
+  const conflict = await neon.request('/api/admin/students', user, {}).catch((error) => error)
+  expect(conflict).toBeInstanceOf(neon.NeonRequestError)
+  expect(conflict).toMatchObject({ status: 409 })
+  expect(neon.isStaleAccountRead(conflict)).toBe(false)
+})
+
+test('a received write acknowledgement wins a simultaneous abort', async () => {
+  const controller = new AbortController()
+  fetchMock.mockImplementationOnce(async () => {
+    controller.abort()
+    return Response.json({ saved: true })
+  })
+  expect(
+    await neon.request('/api/admin/students', user, {}, true, undefined, controller.signal),
+  ).toEqual({ saved: true })
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
+test('a concurrent first grant rechecks the same signed-in account once, ignoring stale privileges', async () => {
+  await clearOfflineAccess()
+  const first = Promise.withResolvers<Response>()
+  const current = { ...teacher, canWrite: false }
+  fetchMock
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(Response.json({ account: current }))
+  const pending = neon.getAccount(user, () => true)
+  authorizeLocalGrant(user, current)
+  first.resolve(Response.json({ account: teacher }))
+  expect(await pending).toMatchObject(current)
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  for (const [url, options] of fetchMock.mock.calls) {
+    expect(url).toBe('http://localhost/api/me')
+    expect(options).toMatchObject({
+      method: 'GET',
+      mode: 'same-origin',
+      credentials: 'same-origin',
+      redirect: 'error',
+    })
+    expect(new Headers(options?.headers).get('X-User-Id')).toBe(user)
+  }
+})
+
+test.each(['signed out', 'switched', 'unmounted'])(
+  'an account read never follows a retired session (%s)',
+  async (reason) => {
+    const first = Promise.withResolvers<Response>()
+    fetchMock.mockReturnValueOnce(first.promise)
+    const pending = neon.getAccount(user, () => reason !== 'unmounted')
+    if (reason === 'signed out') await clearOfflineAccess()
+    else
+      authorizeLocalGrant(reason === 'switched' ? 'other' : user, { ...teacher, canWrite: false })
+    first.resolve(Response.json({ account: teacher }))
+    expect(neon.isStaleAccountRead(await pending.catch((cause) => cause))).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  },
+)
+
+test('a real HTTP 409 on an account read is never retried, even without an error body', async () => {
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 409 }))
+  await expect(neon.getAccount(user, () => true)).rejects.toBeInstanceOf(neon.NeonRequestError)
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
+test('a disconnected notebook fetch is recoverable while a baseless delta blocks writes', async () => {
+  fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await expect(neon.getNotebookView(user, a)).rejects.not.toBeInstanceOf(
+    neon.InvalidNotebookSnapshotError,
+  )
+  const delta = Response.json(
+    { delta: 'focus_replace', focus: session, events: [] },
+    {
+      headers: { [notebookDeltaHeader]: '1' },
+    },
+  )
+  await expect(read(a, delta)).rejects.toBeInstanceOf(neon.InvalidNotebookSnapshotError)
+})

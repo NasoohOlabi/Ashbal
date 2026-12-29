@@ -15,7 +15,12 @@ export default defineConfig({
   testDir: './e2e',
   testIgnore: '**/offline-contracts.spec.ts',
   // Bound browser and child-server load on Windows and CI.
-  workers: 2,
+  workers: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(2)
+    .parse(process.env.PLAYWRIGHT_WORKERS ?? 2),
   outputDir: '.artifacts/test-results',
   reporter: [['list'], ['html', { outputFolder: '.artifacts/playwright-report', open: 'never' }]],
   use: {
@@ -25,7 +30,7 @@ export default defineConfig({
       cookies: [],
       origins: [{ origin, localStorage: [{ name: 'halaqa-language-preference', value: 'en' }] }],
     },
-    trace: 'on',
+    trace: process.env.PLAYWRIGHT_TRACE === 'retain-on-failure' ? 'retain-on-failure' : 'on',
     screenshot: 'only-on-failure',
   },
   projects: [

@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest-runner'
-import { sanitizedSearch, viewLinkFrom } from '../src/queryState'
+import { expect, test, vi } from 'vitest-runner'
+import { queryHref, sanitizedSearch, viewLinkFrom } from '../src/queryState'
 
 test('only homepage links keep valid Dawn poster periods', () => {
   for (const period of ['all', '2', '11']) {
@@ -14,6 +14,39 @@ test('view URLs discard unknown parameters including bearer credentials', () => 
   expect(sanitizedSearch('?tab=attendance&token=secret&access=private').toString()).toBe(
     'tab=attendance',
   )
+})
+
+test('ambiguous accounts, private fragments and invalid table state cannot enter a shared link', () => {
+  const url = new URL(
+    'https://ashbal.example/notebook/?page=app&view=settings&account=a&account=b&tables=invalid#token%3Dprivate',
+  )
+  expect(viewLinkFrom(url)).toBe('https://ashbal.example/notebook/?page=app&view=settings')
+  url.hash = '#الطلاب'
+  expect(viewLinkFrom(url)).toContain(url.hash)
+})
+
+test('legacy Arabic table filters survive canonical sharing and a second read', () => {
+  const legacy = { courses: { sorting: [], filters: [{ id: 'name', value: 'حلقة' }] } }
+  const raw = new URLSearchParams({ view: 'courses', tables: JSON.stringify(legacy) })
+  const first = sanitizedSearch(raw.toString())
+  const encoded = first.get('tables') ?? ''
+  expect(encoded).toMatch(/^[a-zA-Z0-9_-]+$/)
+  expect(JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'))).toEqual(legacy)
+  expect(sanitizedSearch(first.toString()).toString()).toBe(first.toString())
+})
+
+test('destination links clear old cursors and unrelated filters but keep the deployed path', () => {
+  const location = new URL(
+    'https://ashbal.example/notebook/?page=app&view=courses&course=old&before=11&historyEnd=2&rosterGroup=old&qrScope=all',
+  )
+  vi.stubGlobal('window', { location })
+  try {
+    expect(queryHref({ course: 'new', token: 'private' })).toBe(
+      '/notebook/?page=app&view=courses&course=new',
+    )
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 test('legacy Notes bookmarks open attendance with the same date and course', () => {

@@ -166,6 +166,7 @@ function offline() {
 
 describe('offline peer identity', () => {
   beforeEach(() => {
+    vi.stubGlobal('window', { location: new URL('https://app.test/') })
     vi.stubGlobal('navigator', { onLine: true })
     setGrant(teacher)
   })
@@ -183,8 +184,14 @@ describe('offline peer identity', () => {
 
     const identity = await prepareIdentity(teacher)
     const [path, init] = fetch.mock.calls[0]
-    expect(path).toBe('/api/peers/authorize')
-    expect(init).toMatchObject({ method: 'POST', credentials: 'same-origin', redirect: 'manual' })
+    expect(path).toBe('https://app.test/api/peers/authorize')
+    expect(init).toMatchObject({
+      method: 'POST',
+      credentials: 'same-origin',
+      mode: 'cors',
+      referrerPolicy: 'no-referrer',
+      redirect: 'manual',
+    })
     expect(new Headers(init?.headers).get('x-user-id')).toBe(teacher.userId)
     expect(requestBody(init)).toEqual({ key: identity.claims.key })
     expect(identity.issuer).toBe(issuer.issuer)
@@ -467,7 +474,8 @@ describe('offline peer identity', () => {
 
     const identity = await prepareIdentity(station)
     const [path, init] = fetch.mock.calls[0]
-    expect(path).toBe('/attendance-station/peers/authorize')
+    expect(path).toBe('https://app.test/attendance-station/peers/authorize')
+    expect(init).toMatchObject({ mode: 'cors', redirect: 'manual', referrerPolicy: 'no-referrer' })
     expect(new Headers(init?.headers).has('x-user-id')).toBe(false)
     expect(requestBody(init)).toEqual({
       key: identity.claims.key,

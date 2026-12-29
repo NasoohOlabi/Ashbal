@@ -26,6 +26,22 @@ In J04, open the sign-in form in either language and tap Sign in as soon as both
 
 A prepared app entry can load the workspace code while React starts. The session check and the saved grant still control access to records. For a returning staff member, keep the loading status visible while opening saved changes. If storage stalls, open navigation with the read-only warning and a retry action. The [journal tests](../../e2e/workspace-edits.spec.ts) check the first frame and recover the original change. If the browser blocks cross-tab notifications, navigating and saving still work. Returning to a tab reloads its changes from IndexedDB.
 
+## Account changes during reads
+
+For the [device storage checks](../../e2e/role-replica.spec.ts), deny or remove IndexedDB while keeping local storage available, then reassign the same login to another member of staff. Confirm the new notebook opens online. Restore IndexedDB on a fresh page and verify the replacement writer receives no earlier edits. The unclaimed rows remain on the device. Also open a live notebook with both storage APIs denied and confirm the server's own roster is usable.
+
+For the [sign-in and account-switch journeys](../../e2e/neon.spec.ts), keep a notebook refresh in flight while signing out. Sign in as a different teacher and release the old request. Confirm that the new roster stays visible and the old one stays private. In two tabs, [switch accounts during an assistant reply](../../e2e/messaging.spec.ts) and check that the first conversation closes and the delayed answer does not appear.
+
+The [private read tests](../../tests/focused-read-cache.test.ts) distinguish a cancelled read from a server conflict and check that a returned write receipt survives cancellation. [Role replica tests](../../tests/sanad-session-replica.test.ts) check the owner and grant before publishing stored data.
+
+Hold the first notebook response while the same teacher's stored profile name or queue preparation flag updates. The roster must open and the queued mark must upload once. Repeating the test with a different login, role, permission, expiry or grant generation must discard the previous response.
+
+Open two tabs before either has a grant. In [the access checks](../../e2e/neon.spec.ts), let the first tab read the grant saved by the second and deliver its storage event only after the account retry starts. The first tab must recheck access and open the correct roster. If a local invalidation cancels the last read without starting a replacement, **Try again** must restore access after a successful server response.
+
+## Browser origin checks
+
+Run `bun run verify:recovery` with the [local app and synthetic HTTP server](../../e2e/pwa.spec.ts). Sign in from a saved account, then exercise offline attendance recovery after a lost connection and public cache eviction. Check the actual requests on desktop and phone or touch variants of Chromium, WebKit and Firefox. The account switch and each upload must reach the server once with the exact app Origin and no Referer. The [transport tests](../../tests/session-fetch.test.ts) also reject a changed host, scheme, port or URL credentials before sending account information.
+
 ## First install and updates
 
 For J09, check that an uncontrolled page starts registration once after the first screen paints or the 16-second fallback expires. A controlled page starts immediately. The [registration tests](../../tests/pwa-update.test.ts) cover both orders of the timer and paint callbacks. The [deployment check](../../scripts/performance/deployment-sync.mjs) waits for activation before the controlled reload and checks for zero HTTP requests during 35 seconds idle.

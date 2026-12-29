@@ -1,4 +1,4 @@
-/// <reference types="vite/client" />
+﻿/// <reference types="vite/client" />
 
 import { afterEach, expect, test, vi } from 'vitest-runner'
 
@@ -79,6 +79,7 @@ afterEach(() => {
 function mockFrames() {
   const frames: FrameRequestCallback[] = []
   vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame))
+  vi.stubGlobal('cancelAnimationFrame', () => {})
   return () => {
     for (const frame of frames.splice(0)) frame(performance.now())
   }
@@ -97,9 +98,9 @@ test('an uncontrolled page waits for a foreground paint and starts one install',
   paint()
   expect(register).not.toHaveBeenCalled()
   paint()
-  expect(register).toHaveBeenCalledExactlyOnceWith(`${import.meta.env.BASE_URL}sw.js`)
+  expect(register).toHaveBeenCalledExactlyOnceWith(`${import.meta.env.BASE_URL}sw.js`, undefined)
   page.foregroundReady()
-  vi.runAllTimers()
+  vi.advanceTimersByTime(16_001)
   expect(register).toHaveBeenCalledOnce()
 })
 
@@ -132,7 +133,7 @@ test('a controlled page immediately registers and can check for updates', async 
   expect(page.registration.update).toHaveBeenCalledOnce()
   page.foregroundReady()
   page.schedulePwaRegistration()
-  vi.runAllTimers()
+  vi.advanceTimersByTime(16_001)
   expect(page.navigator.serviceWorker.register).toHaveBeenCalledOnce()
 })
 
@@ -210,5 +211,13 @@ test('a fresh navigation takes the already active worker as its baseline', async
   active.changeState('activated')
   const page = await openPage(active, active)
   expect(active.postMessage).not.toHaveBeenCalled()
+  expect(page.hasReadyPwaUpdate()).toBe(false)
+})
+
+test('ignores a ready message from an active worker that was never checked', async () => {
+  const active = new Worker()
+  active.changeState('activated')
+  const page = await openPage(active, active)
+  page.readyReply(active)
   expect(page.hasReadyPwaUpdate()).toBe(false)
 })

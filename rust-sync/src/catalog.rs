@@ -1,6 +1,7 @@
-use crate::{
-    ledger::{js_trim, valid_uuid},
-    writes::Error,
+use crate::{ledger::valid_uuid, writes::Error};
+use sanad_core::{
+    sync,
+    wire::{bounded, encoded_scalar, js_trim},
 };
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
@@ -27,12 +28,20 @@ fn percentage(body: &Value, key: &str) -> Result<f64, Error> {
         .filter(|n| (0.0..=100.0).contains(n))
         .ok_or(Error::Invalid)
 }
-fn grade(body: &Value, key: &str) -> Result<Option<f64>, Error> {
+fn grade(body: &Value, key: &str) -> Result<Option<String>, Error> {
     match body.get(key) {
         Some(Value::Null) => Ok(None),
-        Some(_) => percentage(body, key).map(Some),
+        Some(value) => {
+            percentage(body, key)?;
+            encoded_scalar(value).map(Some).ok_or(Error::Invalid)
+        }
         None => Err(Error::Invalid),
     }
+}
+
+// Preserve the raw key and seed used by existing catalog writers.
+pub(crate) async fn lock_catalog_key(tx: &Transaction<'_>, key: &str) -> Result<(), Error> {
+    Ok(sync::lock_ordered_keys(tx, &[key.to_owned()], 0).await?)
 }
 
 pub(crate) async fn lock_enrollment(
@@ -42,11 +51,7 @@ pub(crate) async fn lock_enrollment(
     course: &str,
     teacher: Option<&str>,
 ) -> Result<(), Error> {
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        &[&course],
-    )
-    .await?;
+    lock_catalog_key(tx, course).await?;
     tx.query_opt(
         "SELECT id FROM students WHERE id = $1::text::uuid FOR UPDATE",
         &[&student],
@@ -107,7 +112,7 @@ pub(crate) async fn apply(
                 .get("name")
                 .and_then(Value::as_str)
                 .map(js_trim)
-                .filter(|s| !s.is_empty() && s.encode_utf16().count() <= 200)
+                .filter(|s| bounded(s, 1, 200))
                 .ok_or(Error::Invalid)?;
             let requires_enrollment = match body.get("requiresEnrollment") {
                 Some(value) => Some(value.as_bool().ok_or(Error::Invalid)?),
@@ -197,10 +202,8 @@ pub(crate) async fn apply(
         }
         "/api/admin/enrollments/grades" => {
             strict(&body, &["id", "practical", "theory", "notes"])?;
-            let practical = grade(&body, "practical")?
-                .map(|value| ryu_js::Buffer::new().format_finite(value).to_owned());
-            let theory = grade(&body, "theory")?
-                .map(|value| ryu_js::Buffer::new().format_finite(value).to_owned());
+            let practical = grade(&body, "practical")?;
+            let theory = grade(&body, "theory")?;
             let notes = match body.get("notes") {
                 None => None,
                 Some(Value::String(s)) => Some(s.as_str()),
@@ -243,7 +246,7 @@ pub(crate) async fn apply(
                     level
                         .as_str()
                         .map(js_trim)
-                        .filter(|level| level.encode_utf16().count() <= 200)
+                        .filter(|level| bounded(level, 0, 200))
                         .ok_or(Error::Invalid)
                 })
                 .transpose()?;
@@ -302,7 +305,7 @@ pub(crate) async fn apply(
             };
             if let Some(level) = body.get("level") {
                 let level = level.as_str().ok_or(Error::Invalid)?;
-                if js_trim(level).encode_utf16().count() > 200 {
+                if !bounded(js_trim(level), 0, 200) {
                     return Err(Error::Invalid);
                 }
             }
@@ -310,11 +313,7 @@ pub(crate) async fn apply(
             if !teacher_present && body.get("level").is_none() && active.is_none() {
                 return Err(Error::Invalid);
             }
-            tx.query_one(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                &[&course],
-            )
-            .await?;
+            lock_catalog_key(tx, course).await?;
             if let Some(teacher) = teacher
                 && tx
                     .query_opt(
@@ -343,11 +342,7 @@ async fn set_global_default(tx: &Transaction<'_>, body: &Value) -> Result<Value,
         Some(Value::String(value)) if valid_uuid(value) => Some(value.as_str()),
         _ => return Err(Error::Invalid),
     };
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('ashbal-global-default-course', 0))",
-        &[],
-    )
-    .await?;
+    lock_catalog_key(tx, "ashbal-global-default-course").await?;
     let rows = tx
         .query(
             "SELECT open, global_default, id IS NOT DISTINCT FROM $1::text::uuid AS chosen FROM courses WHERE global_default OR id = $1::text::uuid ORDER BY btrim(name) COLLATE \"en-US-x-icu\", id FOR NO KEY UPDATE",

@@ -1,22 +1,8 @@
+﻿import { createPreparedModule } from '@nasooholabi/sanad-core/browser'
+
 export type WorkspaceModule = typeof import('./Workspace')
-let workspaceModule: Promise<WorkspaceModule> | undefined
-let prepared: WorkspaceModule | undefined
-// The prepared module and the first render must wait for the same stylesheets.
-export const loadWorkspace = () =>
-  (workspaceModule ??= import('./Workspace')
-    .then((module) => {
-      prepared = module
-      return module
-    })
-    .catch((error: unknown) => {
-      workspaceModule = undefined
-      throw error
-    }))
-
-export function prepareWorkspace() {
-  void loadWorkspace().catch(() => {})
-}
-
-export function preparedWorkspace() {
-  return prepared
-}
+// The prepared module and the first render wait for the same stylesheets.
+const workspace = createPreparedModule(() => import('./Workspace'))
+export const loadWorkspace = workspace.load
+export const prepareWorkspace = workspace.prepare
+export const preparedWorkspace = workspace.prepared

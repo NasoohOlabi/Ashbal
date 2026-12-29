@@ -55,20 +55,30 @@ export async function expectQueued(page: Page, count: number) {
   ).toBeVisible()
 }
 
-export function pendingAttendance(page: Page, userId: string) {
+export function pendingAttendance(
+  page: Page,
+  userId: string,
+  writer?: { id: string; role: string },
+) {
   return page.evaluate(
-    (userId) =>
+    ({ userId, writer }) =>
       new Promise<unknown>((resolve, reject) => {
+        const account =
+          writer ?? JSON.parse(localStorage.getItem('ashbal-local-grant') ?? 'null')?.account
+        if (!account) return reject(new Error('Missing writer for queue inspection'))
         const open = indexedDB.open('halaqa-offline-attendance')
         open.onerror = () => reject(open.error)
         open.onsuccess = () => {
           const db = open.result
-          const get = db.transaction('pending').objectStore('pending').get(userId)
+          const get = db
+            .transaction('pending')
+            .objectStore('pending')
+            .get(['writer', userId, account.id, account.role])
           get.onsuccess = () => resolve(get.result)
           get.onerror = () => reject(get.error)
           db.close()
         }
       }),
-    userId,
+    { userId, writer },
   )
 }

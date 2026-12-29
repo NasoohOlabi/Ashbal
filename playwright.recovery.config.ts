@@ -6,7 +6,7 @@ const phone = devices['iPhone 13']
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/pwa.spec.ts',
-  grep: /@socket-loss\b/,
+  grep: /@(socket-loss|session-origin)\b/,
   outputDir: '.artifacts/recovery-test-results',
   workers: 2,
   reporter: 'list',

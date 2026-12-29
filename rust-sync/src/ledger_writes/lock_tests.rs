@@ -6,6 +6,7 @@ use tokio_postgres::{Client, NoTls, Transaction};
 
 use super::{
     CORRECTION_LOCK_SQL, CORRECTION_READ_SQL, apply, correct, lock_event_ids, lock_students,
+    version,
 };
 use crate::{access, qr_scan, writes::Error};
 
@@ -162,6 +163,23 @@ async fn overlapping_student_batches_and_request_ids_lock_in_order() {
     let first_tx = first.transaction().await.unwrap();
     let second_tx = second.transaction().await.unwrap();
     lock_students(&first_tx, &[a, a]).await.unwrap();
+    let legacy_barrier: bool = second_tx
+        .query_one(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(!legacy_barrier);
+    let previous_student_lock: bool = second_tx
+        .query_one(
+            "SELECT pg_try_advisory_xact_lock((key >> 32)::int, ((key << 32) >> 32)::int)
+             FROM (SELECT hashtextextended($1::text::uuid::text, 0) & 9223372036854775807 AS key) lock_key",
+            &[&a_upper],
+        )
+        .await.unwrap().get(0);
+    assert!(!previous_student_lock);
     // The same UUID can identify a student and an unrelated request.
     lock_event_ids(&second_tx, &[a]).await.unwrap();
     second_tx
@@ -367,4 +385,34 @@ async fn a_pending_mark_blocks_its_correction_and_allows_an_unrelated_qr_scan() 
         .execute("DELETE FROM teachers WHERE id::text=ANY($1)", &[&staff])
         .await
         .unwrap();
+}
+
+#[test]
+fn attendance_version_uses_sequence_and_projects_legacy_status_after_reversal() {
+    let payload = json!({"kind":"attendance","studentId":"s","enrollmentId":"c","date":"2026-01-12","status":"late"});
+    let mark = |id, time, status| {
+        let mut mark = payload.clone();
+        mark["status"] = json!(status);
+        json!({"id":id, "clientTime":time, "payload":mark})
+    };
+    let correction =
+        |id: &str, target: &str| json!({"id":id,"payload":{"kind":"reversal","targetId":target}});
+    let early = mark("early", "2026-01-12T19:00:00Z", "late");
+    let late = mark("late", "2026-01-12T01:00:00Z", "absent");
+    let forward = correction("forward", "early");
+    assert_eq!(
+        version(&[forward.clone(), early.clone(), late.clone()], &payload),
+        json!({"eventId":"late","status":"absent"})
+    );
+    let events = [
+        forward,
+        early,
+        late,
+        correction("undo", "late"),
+        correction("undo-correction", "undo"),
+    ];
+    assert_eq!(
+        version(&events, &payload),
+        json!({"eventId":"early","status":"present"})
+    );
 }

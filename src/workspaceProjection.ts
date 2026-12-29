@@ -1,3 +1,4 @@
+import { appendUnconfirmed, projectEdits, replaceRow } from '@nasooholabi/sanad-core/projection'
 import type { z } from 'zod'
 import type { LedgerEvent } from '../shared/ledger'
 import {
@@ -13,11 +14,6 @@ import type { WorkspaceEntry } from './workspaceJournal'
 
 type Board = z.infer<typeof neonAdminBoardSchema>
 type StudentInput = z.infer<typeof rosterStudentInputSchema>
-
-function replaceRow<T>(rows: T[], matches: (row: T) => boolean, row: T) {
-  const index = rows.findIndex(matches)
-  return index < 0 ? [...rows, row] : rows.with(index, row)
-}
 
 export function visibleEdit(entry: WorkspaceEntry, key: string) {
   return entry.state !== 'review' && entry.remaining.includes(key)
@@ -192,29 +188,33 @@ export function projectWorkspaceEvents(
   entries: WorkspaceEntry[],
   actor: string,
 ) {
-  const extra: LedgerEvent[] = []
-  for (const entry of entries) {
-    if (!visibleEdit(entry, 'events')) continue
-    const { change } = entry
-    if (change.path === '/api/events/correct') extra.push(...change.body.events)
-    if (change.path === '/api/admin/students/attendance') {
-      const { student, enrollment, attendance } = change.body
-      extra.push({
-        id: attendance.id,
-        actor,
-        clientTime: attendance.clientTime,
-        receivedAt: '',
-        payload: {
-          kind: 'attendance',
-          studentId: student.studentId,
-          enrollmentId: enrollment.id,
-          date: attendance.date,
-          status: 'present',
-        },
-      })
-    }
-  }
+  const extra = projectEdits<LedgerEvent[], WorkspaceEntry>(
+    [],
+    entries,
+    'events',
+    (extra, entry) => {
+      const { change } = entry
+      if (change.path === '/api/events/correct') extra.push(...change.body.events)
+      if (change.path === '/api/admin/students/attendance') {
+        const { student, enrollment, attendance } = change.body
+        extra.push({
+          id: attendance.id,
+          actor,
+          clientTime: attendance.clientTime,
+          receivedAt: '',
+          payload: {
+            kind: 'attendance',
+            studentId: student.studentId,
+            enrollmentId: enrollment.id,
+            date: attendance.date,
+            status: 'present',
+          },
+        })
+      }
+      return extra
+    },
+  )
   if (!extra.length) return events
-  const known = new Set(events.map((event) => event.id))
-  return [...events, ...extra.filter((event) => !known.has(event.id))]
+  const combined = appendUnconfirmed(events, extra, (event) => event.id)
+  return combined === events ? events : [...combined]
 }

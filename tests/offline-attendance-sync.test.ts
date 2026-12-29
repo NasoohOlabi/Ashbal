@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest-runner'
 import { makeEvent } from '../shared/ledger'
+import { grantStorageKey } from '../src/offlineAccess'
 import { metricsHeader, resetMetrics } from '../src/peers/metrics'
 import {
   offlineAttendanceRecordSchema,
@@ -19,17 +20,32 @@ vi.doMock('../src/neon', () => ({
 vi.doMock('../src/offlineAttendanceStore', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/offlineAttendanceStore')>()),
   listPendingAttendance: vi.fn(),
+  listPendingStudent: vi.fn(),
+  recordStudentOutcome: vi.fn(),
   recordAttendanceOutcomes: vi.fn(),
   snapshotKey: vi.fn(),
 }))
 
 const { NeonRequestError, request } = await import('../src/neon')
-const { listPendingAttendance, recordAttendanceOutcomes, snapshotKey } =
-  await import('../src/offlineAttendanceStore')
-const { syncOfflineAttendance } = await import('../src/offlineAttendanceSync')
+const {
+  listPendingAttendance,
+  listPendingStudent,
+  recordStudentOutcome,
+  recordAttendanceOutcomes,
+  snapshotKey,
+} = await import('../src/offlineAttendanceStore')
+const { syncOfflineAttendance, syncOfflineStudent } = await import('../src/offlineAttendanceSync')
 
 const userId = 'synthetic-teacher'
 const cacheKey = 'synthetic-grant'
+const account = {
+  id: crypto.randomUUID(),
+  name: 'Teacher',
+  role: 'teacher',
+  canRead: true,
+  canWrite: true,
+  expiresAt: null,
+}
 const saved = ({ event }: { event: PendingAttendance['event'] }): AttendanceOutcome => ({
   id: event.id,
   kind: 'saved',
@@ -63,6 +79,10 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal('navigator', {
     locks: { request: async (_name: string, run: () => Promise<unknown>) => run() },
+  })
+  const grant = JSON.stringify({ userId, generation: crypto.randomUUID(), account })
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => (key === grantStorageKey ? grant : null),
   })
   vi.mocked(snapshotKey).mockReturnValue(cacheKey)
   vi.mocked(request).mockImplementation(async (_path, _userId, body) => ({
@@ -202,6 +222,49 @@ test('keeps an oversized record queued without sending an invalid request', asyn
   expect(recordAttendanceOutcomes).not.toHaveBeenCalled()
 })
 
+test('a legacy clockless record exactly at the HTTP byte limit retains its wire identity', async () => {
+  const item = mark()
+  item.event.editTime = undefined
+  item.editTime = undefined
+  const record = { event: item.event, expectedEventId: null }
+  const empty = JSON.stringify({ accountId: userId, records: [record] })
+  item.event.receivedAt = 'x'.repeat(2 * 1024 * 1024 - Buffer.byteLength(empty))
+  vi.mocked(listPendingAttendance).mockResolvedValue([item])
+  await syncOfflineAttendance(userId)
+  expect(postedBatches()).toEqual([{ accountId: userId, records: [record] }])
+  expect(Buffer.byteLength(JSON.stringify(postedBatches()[0]))).toBe(2 * 1024 * 1024)
+})
+
+test('an ID collision blocks only its own chain and keeps the original outcome for review', async () => {
+  const first = mark()
+  const independent = mark()
+  const collision: AttendanceOutcome = { id: first.event.id, kind: 'id_conflict', current: null }
+  const receipts = [collision, saved(independent)]
+  vi.mocked(listPendingAttendance).mockResolvedValue([first, mark(first), independent])
+  vi.mocked(request).mockResolvedValueOnce({ outcomes: receipts })
+  expect(await syncOfflineAttendance(userId, true)).toEqual(receipts)
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(recordAttendanceOutcomes).toHaveBeenCalledWith(userId, receipts, cacheKey)
+})
+
+test('an unchanged receipt cannot point to an uncommitted successor', async () => {
+  const first = mark()
+  const next = mark(first)
+  vi.mocked(listPendingAttendance).mockResolvedValue([first, next])
+  vi.mocked(request).mockResolvedValueOnce({
+    outcomes: [
+      {
+        id: first.event.id,
+        kind: 'unchanged',
+        current: { eventId: next.event.id, status: 'absent' },
+      },
+    ],
+  })
+  await expect(syncOfflineAttendance(userId)).rejects.toThrow('pending operation')
+  expect(recordAttendanceOutcomes).not.toHaveBeenCalled()
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
 test.each([
   ['missing', (first: AttendanceOutcome) => [first]],
   [
@@ -259,6 +322,50 @@ test('stops retrying a batch when its grant expires during backoff', async () =>
   expect(recordAttendanceOutcomes).not.toHaveBeenCalled()
 })
 
+for (const endpoint of ['attendance', 'student'] as const) {
+  test.each(['cleared', 'expired', 'reassigned', 'renewed'] as const)(
+    `a legacy-only ${endpoint} lease that is %s during backoff cannot resend a write`,
+    async (change) => {
+      vi.useFakeTimers()
+      vi.mocked(snapshotKey).mockReturnValue(userId)
+      const lease = {
+        userId,
+        actor: account.name,
+        teacher: { ...account },
+        expires: Date.now() + (change === 'expired' ? 300 : 3000),
+      }
+      let active = true
+      vi.stubGlobal('localStorage', {
+        getItem: (key: string) =>
+          key === 'halaqa-offline-access' && active ? JSON.stringify(lease) : null,
+      })
+      const operation = {
+        kind: 'contact' as const,
+        id: crypto.randomUUID(),
+        studentId: crypto.randomUUID(),
+        clientTime: new Date().toISOString(),
+        expectedWhatsapp: null,
+        whatsapp: '+12345678901',
+      }
+      vi.mocked(listPendingStudent).mockResolvedValue([{ operation, outcome: null }])
+      vi.mocked(listPendingAttendance).mockResolvedValue([mark()])
+      vi.mocked(request).mockRejectedValueOnce(new TypeError('Connection lost'))
+      const sync =
+        endpoint === 'student' ? syncOfflineStudent(userId) : syncOfflineAttendance(userId)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(request).toHaveBeenCalledTimes(1)
+      if (change === 'renewed') lease.expires += 5000
+      if (change === 'cleared') active = false
+      if (change === 'reassigned') lease.teacher.id = crypto.randomUUID()
+      await vi.runAllTimersAsync()
+      expect(await sync).toEqual([])
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(recordAttendanceOutcomes).not.toHaveBeenCalled()
+      expect(recordStudentOutcome).not.toHaveBeenCalled()
+    },
+  )
+}
+
 test('leaves a received batch queued if the grant changed before it completed', async () => {
   const first = mark()
   const independent = mark()
@@ -272,4 +379,41 @@ test('leaves a received batch queued if the grant changed before it completed', 
 
   expect(request).toHaveBeenCalledTimes(1)
   expect(recordAttendanceOutcomes).not.toHaveBeenCalled()
+})
+
+test('student delivery stops after a grant changes during an uncertain response', async () => {
+  const operation = {
+    kind: 'contact' as const,
+    id: crypto.randomUUID(),
+    studentId: crypto.randomUUID(),
+    clientTime: new Date().toISOString(),
+    expectedWhatsapp: null,
+    whatsapp: '+12345678901',
+  }
+  vi.mocked(listPendingStudent).mockResolvedValue([{ operation, outcome: null }])
+  vi.mocked(request).mockImplementationOnce(async () => {
+    vi.mocked(snapshotKey).mockReturnValue('different-grant')
+    throw new Error('Connection lost after delivery')
+  })
+  await expect(syncOfflineStudent(userId, false, cacheKey)).resolves.toEqual([])
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(recordStudentOutcome).not.toHaveBeenCalled()
+})
+
+test('student delivery does not commit an acknowledgement after a grant changes', async () => {
+  const operation = {
+    kind: 'contact' as const,
+    id: crypto.randomUUID(),
+    studentId: crypto.randomUUID(),
+    clientTime: new Date().toISOString(),
+    expectedWhatsapp: null,
+    whatsapp: '+12345678901',
+  }
+  vi.mocked(listPendingStudent).mockResolvedValue([{ operation, outcome: null }])
+  vi.mocked(request).mockImplementationOnce(async () => {
+    vi.mocked(snapshotKey).mockReturnValue('different-grant')
+    return { id: operation.id, kind: 'saved', currentWhatsapp: operation.whatsapp }
+  })
+  await expect(syncOfflineStudent(userId, false, cacheKey)).resolves.toEqual([])
+  expect(recordStudentOutcome).not.toHaveBeenCalled()
 })

@@ -47,7 +47,7 @@ The native column refers to the committed local `local/wartaq-performance` branc
 
   The [native outage test](../rust-sync/src/api/outage_tests.rs) holds the session table on disposable PostgreSQL 17 and checks that the same cookie and bearer recover. Two identical note retries create one event. The profile stays unchanged during the outage and saves afterward. Expired and mismatched sessions still return 401, and withdrawn access returns 403. The test drives native routes with synthetic credentials.
 
-- [ ] **9. Scope pending local work to current access.** `src/offlineAttendanceStore.ts` keys attendance and student queues by user. Cached snapshots have a grant generation. `src/OfflineAttendance.tsx` can display saved conflict values for a student missing from the refreshed roster, and the sync loop selects pending work by user ID. Server authorization still applies to writes.
+- [ ] **9. Scope pending local work to current access.** Version 3 separates attendance and student queues by login, writer and role. A changed grant or expired lease interrupts delivery. Cached snapshots have a grant generation. Remaining work includes limiting saved conflict details when a student leaves the same writer's roster and reconciling [legacy rows with ambiguous ownership](sync-design.md#upgrade-and-rollback). Server authorization still applies to writes.
 
   **Verify that** a teacher with a reassigned student or a new grant cannot view out-of-scope conflict details or automatically submit old work. Preserve recoverable in-scope edits, including legacy queues. Check actual IndexedDB contents across reload and account switch. Prune superseded private snapshots separately from unsent work.
 

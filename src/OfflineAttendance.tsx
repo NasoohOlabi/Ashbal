@@ -20,7 +20,7 @@ import {
   type PendingAttendance,
 } from './offlineAttendanceStore'
 import type { WorkspaceBack } from './WorkspaceNavigation'
-import { localGrant, offlineAccess } from './offlineAccess'
+import { queueLease } from './offlineQueueOwner'
 
 const profileFieldLabels: Record<ProfileField, [string, string]> = {
   firstName: ['first name', 'الاسم الأول'],
@@ -33,13 +33,6 @@ const profileFieldLabels: Record<ProfileField, [string, string]> = {
   motherPhone: ["mother's phone", 'هاتف الأم'],
   otherPhone: ['other phone', 'هاتف آخر'],
   otherPhoneLabel: ['other phone label', 'تسمية الهاتف الآخر'],
-}
-
-function mayReview(userId: string) {
-  const grant = localGrant(userId)
-  return grant
-    ? grant.account.role !== 'student' && grant.account.canWrite
-    : offlineAccess()?.userId === userId
 }
 
 export function OfflineAttendance({
@@ -69,7 +62,8 @@ export function OfflineAttendance({
   const unreadable = queueUnreadable || journalUnreadable
   const revision = useRef(0)
   const refresh = useCallback(async () => {
-    if (!mayReview(userId)) {
+    const lease = queueLease(userId)
+    if (!lease) {
       setLeaseExpired(true)
       return
     }
@@ -82,7 +76,7 @@ export function OfflineAttendance({
     ])
     const snapshot = views ? null : await getOfflineSnapshot(userId, key)
     if (current !== revision.current) return
-    if (!mayReview(userId) || snapshotKey(userId) !== key) {
+    if (!lease.current() || snapshotKey(userId) !== key) {
       setLeaseExpired(true)
       return
     }
@@ -104,10 +98,11 @@ export function OfflineAttendance({
     void refresh().catch(() => setUnreadable(true))
   }, [refresh])
   useEffect(() => {
+    const lease = queueLease(userId)
     queueMicrotask(readQueue)
     const unsubscribe = subscribeOfflineQueue(readQueue)
     const timer = window.setInterval(() => {
-      if (!mayReview(userId)) setLeaseExpired(true)
+      if (!lease?.current()) setLeaseExpired(true)
     }, 1000)
     return () => {
       revision.current += 1

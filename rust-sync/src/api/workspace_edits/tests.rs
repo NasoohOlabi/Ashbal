@@ -73,6 +73,26 @@ async fn receipt_precedes_revision_checks_and_binds_the_original_writer_and_payl
     catalog::apply(&tx, path, admin, input.clone())
         .await
         .unwrap();
+    let old_wire_input = json!([
+        "ashbal.workspace.v1",
+        admin,
+        serde_json::from_slice::<Value>(h[SCOPE].as_bytes()).unwrap(),
+        path,
+        &input,
+        Value::Null,
+        h["x-edit-time"].to_str().unwrap()
+    ])
+    .to_string();
+    let matches_legacy: bool = tx
+        .query_one(
+            "SELECT fingerprint = encode(sha256(convert_to($2,'UTF8')),'hex')
+         FROM grade_sync_receipts WHERE request_id = $1::text::uuid",
+            &[&request_id, &old_wire_input],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert!(matches_legacy);
     let duplicate = replay(&tx, &h, admin, &grant, path, &input)
         .await
         .unwrap()
@@ -95,6 +115,15 @@ async fn receipt_precedes_revision_checks_and_binds_the_original_writer_and_payl
     changed_base.insert("x-edit-base", HeaderValue::from_static("0"));
     assert!(matches!(
         replay(&tx, &changed_base, admin, &grant, path, &input).await,
+        Err(Error::Conflict)
+    ));
+    let mut changed_time = h.clone();
+    changed_time.insert(
+        "x-edit-time",
+        HeaderValue::from_static("2026-12-19T13:00:00Z"),
+    );
+    assert!(matches!(
+        replay(&tx, &changed_time, admin, &grant, path, &input).await,
         Err(Error::Conflict)
     ));
     let name = json!({"name":"New","previousName":"Original name"});

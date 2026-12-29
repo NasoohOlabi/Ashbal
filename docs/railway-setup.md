@@ -18,7 +18,7 @@ Apply 062 after 061 through private Railway SSH with `psql -X -1 -v ON_ERROR_STO
 
 Apply `neon/059-whatsapp-pairing.sql` before updating either service for phone pairing. Keep phone numbers, QR images and pairing codes out of traces, screenshots and logs. A phone request is consumed once. Disconnect to cancel an outstanding attempt.
 
-Apply `neon/058-whatsapp.sql` before deploying the web route. Use a private single-replica Railway service with `rust-whatsapp/Dockerfile`, a persistent volume writable by UID 10001 at `/data`, private `DATABASE_URL` and the exact Community title in `COMMUNITY_NAME`. The worker alone requires Rust 1.95. Do not expose a port. Protect the volume as a linked device and restrict database and backup access. QR payloads are credentials. Keep traces and recording off during pairing.
+Apply `neon/058-whatsapp.sql` before deploying the web route. Use a private single-replica Railway service with `rust-whatsapp/Dockerfile`, a persistent volume writable by UID 10001 at `/data`, private `DATABASE_URL` and the exact Community title in `COMMUNITY_NAME`. Both the standalone WhatsApp worker and the production web service require Rust 1.95. The Telegram worker keeps its existing toolchain. Do not expose a port. Protect the volume as a linked device and restrict database and backup access. QR payloads are credentials. Keep traces and recording off during pairing.
 
 The worker connects on demand. A Postgres advisory lock serializes workers and a persisted reservation spaces explicit Community reads by at least 60 seconds. Membership refresh is manual with a 12-hour cache. A failed operation backs off for three minutes. The limit excludes library handshake, session sync and acknowledgements. History sync and automatic presence are disabled. No outbound chat action is exposed. Unofficial clients still carry account risk. For rollback stop the worker, unlink the device on the phone and keep the additive table.
 
@@ -131,6 +131,19 @@ The separate-name student editor requires `neon/004-student-names.sql` before de
 The searchable course-membership workflow additionally requires `neon/005-active-enrollments.sql` before deployment. It adds `course_enrollments.active` with an existing-row default of true; the health check requires this column. Membership switches preserve the enrollment ID, attendance and scores. Version 4 backups preserve active/inactive membership; versions 1–3 still import into a compatible empty target. Legacy comparisons refuse to hide inactive target enrollments, and partial membership schemas fail closed.
 
 For authenticated development with hot reload and a disposable database, use the [local Compose stack](../README.md#run-it-locally). To exercise the production image locally, build the root Dockerfile and supply a disposable database, a local Auth signing secret and the same origin through which you open the image.
+
+## Rolling back the browser storage upgrade
+
+After shipping version 3 of `halaqa-offline-attendance`, keep a version 3 browser in every rollback, including on devices with no known staff activity. An unmodified version 2 bundle fails to open a migrated database with `VersionError`. On devices still waiting to upgrade, that older code can read a former writer's records by login ID alone. Do not redeploy the old all-in-one image, lower the IndexedDB version, copy work to a login-only key or clear site data.
+
+The tested compatibility build starts with the browser from `03d941c5`. Prepare a separate rollback candidate and carry these changes from the migration release into that source.
+
+1. Use the release's `package.json` and `bun.lock` with Bun 1.4.5. Retain `src/offlineAccess.ts`, `src/offlineQueueOwner.ts`, `src/offlineDatabase.ts`, `src/notebookSnapshot.worker.ts`, `src/offlineAttendanceStore.ts`, `src/offlineAttendanceSync.ts` and `src/OfflineAttendance.tsx` from the migration.
+2. In `src/useLedger.ts`, import `prepareOfflineQueues` from `./offlineDatabase`, await it before replacing the notebook grant, then recheck `isCurrent()` before calling `authorizeLocalGrant`. In `src/NeonAuth.tsx` keep the migration's preparation, cancellation checks, online student fallback and bilingual blocked-storage recovery. Keep the storage listener and its `unchangedGrantNotice` import from the release's `src/offlineAccess.ts`. Use the old `getAccount(userId)` signature and omit the new `isStaleAccountRead` import and catch guard when using the previous query engine.
+3. Run `bun install --frozen-lockfile` and `bun run build` for the intended site. Package the complete resulting `dist` including its matching worker with the rollback server. Check the target project and site before publishing. Use the usual release gates, Railway **Wait for CI** and exact-SHA live verification.
+4. Rehearse on disposable synthetic data at one origin. Save a mark offline in the previous release, upgrade, and verify one receipt with its original ID. Clear that mark offline, load the compatibility build under the same writer and verify the correction references the first ID and is received once. Inspect both queue stores for login-only copies. Switch writers under one login to verify isolation. Rehearse a blocked upgrade and a student sign-in with the [browser tests](../e2e/role-replica.spec.ts).
+
+If an old tab blocks the upgrade, close it and use **Reload**. When the original writer is unclear, the [migration](sync-design.md#upgrade-and-rollback) retains unassigned work in the browser. Preserve the device and escalate for authorized reconciliation. There is no automatic reassignment or recovery from a server backup for a never-sent edit.
 
 ## Transfer and recovery
 

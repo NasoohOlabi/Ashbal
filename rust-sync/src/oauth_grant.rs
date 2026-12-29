@@ -8,6 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use sanad_core::auth::oauth::verify_pkce_s256;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_postgres::{GenericClient, Row};
@@ -697,9 +698,8 @@ async fn from_code(
     }
     match (&query.code_challenge, raw.code_verifier.as_deref()) {
         (Some(challenge), Some(verifier)) => {
-            if !valid_verifier(verifier)
-                || query.code_challenge_method.as_deref() != Some("S256")
-                || oauth::hash(verifier.as_bytes()) != *challenge
+            if query.code_challenge_method.as_deref() != Some("S256")
+                || !verify_pkce_s256(verifier, challenge)
             {
                 return Err(invalid_grant());
             }
@@ -1356,4 +1356,22 @@ pub(crate) async fn desktop_course_dashboard(
         .query_opt(&query, &[&grant.is_admin(), &grant.id(), &course_id])
         .await?
         .map(|row| row.get(0)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanad_pkce_accepts_legacy_s256_challenges() {
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+        assert_eq!(oauth::hash(verifier.as_bytes()), challenge);
+        assert!(verify_pkce_s256(verifier, challenge));
+        assert!(!verify_pkce_s256("wrong", challenge));
+        assert!(!verify_pkce_s256(
+            verifier,
+            &oauth::hash(b"different verifier")
+        ));
+    }
 }

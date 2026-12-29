@@ -165,6 +165,12 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
       page.getByLabel('Attendance for ' + name).getByRole('button', { name: 'present' })
     await expect(present('First')).toHaveAttribute('aria-pressed', 'true')
     await disconnect(page)
+    // Installing the worker can reload the page. Wait for the restored
+    // controls before the two synchronous taps and the injected failure.
+    await expect(present('First')).toHaveAttribute('aria-pressed', 'true')
+    await expect(present('Second')).toHaveAttribute('aria-pressed', 'false')
+    await expect(present('First')).toBeEnabled()
+    await expect(present('Second')).toBeEnabled()
     await page.evaluate(() => {
       const original = IDBDatabase.prototype.transaction
       let writes = 0

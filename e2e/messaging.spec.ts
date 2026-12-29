@@ -376,6 +376,21 @@ for (const language of ['en', 'ar'] as const) {
       expect(fixture.draftRequests).toHaveLength(0)
       const accent = dark ? 'rgb(224, 200, 121)' : 'rgb(98, 93, 48)'
       await expect(send).toHaveCSS('background-color', accent)
+      // Another tab's first grant notice may arrive after this tab already
+      // verified the same grant. Keep the pending draft and its retry ID.
+      await page.route(
+        '**/api/messages/direct/send',
+        async (route) => {
+          await page.evaluate(() => {
+            const key = 'ashbal-local-grant'
+            const newValue = localStorage.getItem(key)
+            if (!newValue) throw new Error('Expected the verified grant')
+            window.dispatchEvent(new StorageEvent('storage', { key, oldValue: null, newValue }))
+          })
+          await route.fallback()
+        },
+        { times: 1 },
+      )
       await input.press('Enter')
       await expect(tab).toHaveText(t('Retry sending', 'إعادة الإرسال'))
       await expect(page.getByRole('alert')).toBeVisible()

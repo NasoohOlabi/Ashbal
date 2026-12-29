@@ -1,5 +1,8 @@
 use super::*;
-use axum::{body::to_bytes, http::Method};
+use axum::{
+    body::to_bytes,
+    http::{HeaderMap, Method},
+};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use std::io::{Read, Write};
 

@@ -205,6 +205,28 @@ async function activateWorkerUpdate(page: Page, serveUpdate: () => void) {
 }
 
 test(
+  'a saved account signs in with the app origin and no referrer',
+  { tag: '@session-origin' },
+  async ({ context, page }) => {
+    const device = createNotebookOrigin()
+    device.signedIn = false
+    device.unavailable = false
+    notebook = device
+    try {
+      await context.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'en'))
+      await page.goto(origin + prefix + '?page=app')
+      await page.getByRole('button', { name: /Synthetic User.*Sign in/ }).click()
+      await expect(page.locator('.dashboard-actions')).toBeVisible()
+      expect(device.writes).toStrictEqual([
+        { path: '/api/device-accounts/switch', method: 'POST', origin, referer: undefined },
+      ])
+    } finally {
+      notebook = undefined
+    }
+  },
+)
+
+test(
   'an installed notebook survives two closed tabs and uploads one mark after socket loss',
   { tag: ['@offline', '@socket-loss'] },
   async ({ context, page }) => {
@@ -254,7 +276,7 @@ test(
       await expect(present(reopened)).toHaveAttribute('aria-pressed', 'true')
       await expectQueued(reopened, 1)
       expect(device.dropped).toBeGreaterThan(0)
-      expect(device.uploads).toBe(0)
+      expect(device.writes).toEqual([])
       device.disconnected = false
       await reopened.evaluate(() => window.dispatchEvent(new Event('online')))
       await expect.poll(() => device.snapshot.events.length, { timeout: 15_000 }).toBe(before + 1)
@@ -263,7 +285,9 @@ test(
       await expect(reopened.getByText('Offline', { exact: true })).toHaveCount(0)
       await reopened.reload()
       await expect(present(reopened)).toHaveAttribute('aria-pressed', 'true')
-      expect(device.uploads).toBe(1)
+      expect(device.writes).toStrictEqual([
+        { path: '/api/attendance/sync', method: 'POST', origin, referer: undefined },
+      ])
     } finally {
       notebook = undefined
     }
@@ -313,7 +337,7 @@ for (const language of ['ar', 'en'] as const) {
         await expect(reopened.locator('html')).toHaveAttribute('lang', language)
         await expect(present(reopened)).toHaveAttribute('aria-pressed', 'true')
         await expectQueued(reopened, 1)
-        expect(device.uploads).toBe(0)
+        expect(device.writes).toEqual([])
         device.disconnected = false
         await context.setOffline(false)
         await expect.poll(() => device.snapshot.events.length, { timeout: 15_000 }).toBe(before + 1)
@@ -321,7 +345,9 @@ for (const language of ['ar', 'en'] as const) {
         await expect.poll(() => pendingAttendance(reopened, device.snapshot.teacher.id)).toEqual([])
         await reopened.reload()
         await expect(present(reopened)).toHaveAttribute('aria-pressed', 'true')
-        expect(device.uploads).toBe(1)
+        expect(device.writes).toStrictEqual([
+          { path: '/api/attendance/sync', method: 'POST', origin, referer: undefined },
+        ])
       } finally {
         notebook = undefined
       }

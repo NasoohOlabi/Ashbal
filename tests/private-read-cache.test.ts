@@ -34,7 +34,7 @@ test('private read memory is purged on account and grant changes and ignores sta
       : Response.json({ value: seen.length }, { headers: { ETag: 'W/"one"' } })
   }
   try {
-    const { getNotebookView, request } = await import('../src/neon')
+    const { getNotebookView, request, isStaleAccountRead } = await import('../src/neon')
     const account = neonAccountSchema.parse({
       role: 'student',
       id: '439a3c8c-50d4-48cf-9b47-9ecd2b6189aa',
@@ -51,7 +51,7 @@ test('private read memory is purged on account and grant changes and ignores sta
     const stale = request('/api/notebook', 'one')
     authorizeLocalGrant('two', account)
     pending.resolve(Response.json({ value: 'stale' }, { headers: { ETag: 'W/"old"' } }))
-    await stale
+    expect(isStaleAccountRead(await stale.catch((error) => error))).toBe(true)
     pending = undefined
     expect(await request('/api/student/attendance', 'two')).toEqual({ value: 4 })
     expect(seen[3]).toBeNull()

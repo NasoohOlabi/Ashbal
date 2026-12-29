@@ -11,13 +11,13 @@ COPY src ./src
 COPY shared ./shared
 COPY public ./public
 COPY scripts/precompress-assets.mjs scripts/build-qr-card-pdf.mjs ./scripts/
-COPY scripts/site.ts ./scripts/
+COPY scripts/site.ts scripts/service-worker.ts ./scripts/
 COPY sites ./sites
 ARG ASHBAL_SITE=al-bouti
 RUN bun x --no-install vite build && node scripts/precompress-assets.mjs
 RUN bun scripts/build-qr-card-pdf.mjs /app
 
-FROM rust:1.93-bookworm AS rust-build
+FROM rust:1.95-bookworm AS rust-build
 WORKDIR /app/rust-sync
 COPY rust-common/Cargo.toml /app/rust-common/Cargo.toml
 COPY rust-agent/Cargo.toml /app/rust-agent/Cargo.toml

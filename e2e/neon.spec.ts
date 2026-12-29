@@ -290,11 +290,64 @@ test(
   },
 )
 
-test('sign in, reload and switch teacher without mixing notebook data', async ({
-  context,
-  page,
-}) => {
+test('sign in, reload and switch teacher without mixing notebook data', async ({ page }) => {
+  await switchTeacherDuringRead(page, 403)
+})
+
+test('a late successful notebook read cannot restore the signed-out teacher', async ({ page }) => {
+  await switchTeacherDuringRead(page, 200)
+})
+
+for (const notification of ['delayed', 'local'] as const) {
+  test(`a ${notification} grant notice during the first account retry can recover`, async ({
+    page,
+  }) => {
+    const { teacher } = await mockSyntheticNotebook(page, {
+      role: 'teacher',
+      names: ['Current student'],
+    })
+    let checks = 0
+    await page.route('**/api/me', async (route) => {
+      checks++
+      if (checks === 1) {
+        // A sibling tab's grant is visible synchronously. Its storage event
+        // can arrive after this response already triggered a fresh read.
+        await page.evaluate((account) => {
+          localStorage.setItem(
+            'ashbal-local-grant',
+            JSON.stringify({ userId: account.id, account, generation: crypto.randomUUID() }),
+          )
+        }, teacher)
+      } else if (checks === 2) {
+        await page.evaluate((kind) => {
+          const key = 'ashbal-local-grant'
+          window.dispatchEvent(
+            kind === 'delayed'
+              ? new StorageEvent('storage', {
+                  key,
+                  oldValue: null,
+                  newValue: localStorage.getItem(key),
+                })
+              : new Event('ashbal-local-grant-change'),
+          )
+        }, notification)
+      }
+      return route.fallback()
+    })
+    await page.goto('/?page=app&tab=attendance&course=' + courseId)
+    if (notification === 'local') {
+      await expect(page.getByRole('alert')).toContainText('verify your account')
+      await page.getByRole('button', { name: 'Try again' }).click()
+    }
+    await expect(page.getByLabel('Attendance for Current student')).toBeVisible()
+    expect(checks).toBe(3)
+  })
+}
+
+async function switchTeacherDuringRead(page: Page, lateStatus: 200 | 403) {
+  const context = page.context()
   let current: (typeof users)[number] | undefined
+  let delayed: Promise<void> | undefined
   const events: Record<string, LedgerEvent[]> = {}
   const attempts = new Map<string, number>()
   let sessionRequests = 0
@@ -402,6 +455,16 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
         return route.fulfill({ status: 503, json: { error: 'Synthetic response loss' }, headers })
       return route.fulfill({ json: receipt, headers })
     }
+    if (selected === users[0] && delayed && request.url() === `${api}/notebook`) {
+      const release = delayed
+      delayed = undefined
+      await release
+      if (lateStatus === 403)
+        return route.fulfill({
+          status: 403,
+          json: { error: 'Previous account is no longer active' },
+        })
+    }
     return route.fulfill({
       json: {
         teacher,
@@ -471,22 +534,15 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
     page.getByRole('list', { name: 'Student notes' }).getByText('Synthetic attendance note'),
   ).toBeVisible()
   let releasePreviousRequest = () => {}
-  const previousRequest = new Promise<void>((resolve) => {
+  delayed = new Promise<void>((resolve) => {
     releasePreviousRequest = resolve
   })
-  await page.route(
-    `${api}/notebook`,
-    async (route) => {
-      await previousRequest
-      await route.fulfill({ status: 403, json: { error: 'Previous account is no longer active' } })
-    },
-    { times: 1 },
-  )
   await page.getByRole('navigation').getByRole('button', { name: 'Students' }).click()
   const sessionsBeforeRefresh = sessionRequests
   const refreshing = page.waitForRequest(`${api}/notebook`)
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await refreshing
+  const oldRequest = await refreshing
+  expect(oldRequest.headers()['x-user-id']).toBe(users[0].id)
   expect(sessionRequests).toBe(sessionsBeforeRefresh)
   await clickAccountAction(page, 'Profile settings')
   await clickAccountAction(page, 'Sign out')
@@ -498,11 +554,10 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
   await page.getByRole('button', { name: 'Take attendance' }).click()
   await page.getByLabel('Change course').click()
   await page.getByRole('button', { name: 'Synthetic course', exact: true }).click()
-  const denied = page.waitForResponse(
-    (response) => response.url() === `${api}/notebook` && response.status() === 403,
-  )
   releasePreviousRequest()
-  await denied
+  const oldResponse = await oldRequest.response()
+  expect(oldResponse?.status()).toBe(lateStatus)
+  await oldResponse?.finished()
   await expect(page.getByText('Beta Student')).toBeVisible()
   await expect(page.getByText('Alpha Student')).toHaveCount(0)
   await expect(
@@ -532,7 +587,7 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
   await Promise.race([mismatch, refresh.click()])
   await mismatch
   await expect(page.getByText('Your session has expired. Please sign in again.')).toBeVisible()
-})
+}
 
 test('session restoration shows a neutral placeholder until signed out', async ({ page }) => {
   let release = () => {}

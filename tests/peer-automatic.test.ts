@@ -59,7 +59,7 @@ function reply(
 }
 
 const http = vi.fn<(path: string, init: RequestInit) => Promise<Response>>()
-const browser = new EventTarget()
+const browser = Object.assign(new EventTarget(), { location: new URL('https://app.test/') })
 const navigator = { onLine: true }
 const visible = Object.assign(new EventTarget(), { visibilityState: 'visible' })
 const advance = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
@@ -246,8 +246,14 @@ describe('automatic peer rendezvous', () => {
     await advance()
     expect(prepareIdentity).toHaveBeenCalledExactlyOnceWith(staff)
     const [path, init] = http.mock.calls[0]
-    expect(path).toBe('/api/peers/rendezvous')
-    expect(init).toMatchObject({ method: 'POST', credentials: 'same-origin', mode: 'same-origin' })
+    expect(path).toBe('https://app.test/api/peers/rendezvous')
+    expect(init).toMatchObject({
+      method: 'POST',
+      credentials: 'same-origin',
+      mode: 'cors',
+      referrerPolicy: 'no-referrer',
+      redirect: 'manual',
+    })
     expect(new Headers(init.headers).get('x-user-id')).toBe('staff')
     expect(JSON.parse(String(init.body))).toEqual({ key: localKey })
     expect(start).not.toHaveBeenCalled()
@@ -287,7 +293,8 @@ describe('automatic peer rendezvous', () => {
     await advance(1500)
     expect(start).not.toHaveBeenCalled()
     const [path, init] = http.mock.calls[0]
-    expect(path).toBe('/attendance-station/peers/rendezvous')
+    expect(path).toBe('https://app.test/attendance-station/peers/rendezvous')
+    expect(init).toMatchObject({ mode: 'cors', redirect: 'manual', referrerPolicy: 'no-referrer' })
     expect(new Headers(init.headers).has('x-user-id')).toBe(false)
     expect(JSON.parse(String(init.body))).toEqual({
       key: localKey,

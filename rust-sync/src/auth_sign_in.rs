@@ -1,4 +1,6 @@
-use ring::rand::{SecureRandom, SystemRandom};
+use sanad_core::auth::{
+    credentials::session_token as generate_session_token, session::LIFETIME_MS,
+};
 use serde_json::Value;
 use tokio_postgres::{Row, Transaction};
 
@@ -34,22 +36,7 @@ impl From<tokio_postgres::Error> for SignInError {
 }
 
 pub(crate) fn session_token() -> Result<String, SignInError> {
-    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    let random = SystemRandom::new();
-    let mut token = String::with_capacity(32);
-    while token.len() < 32 {
-        let mut bytes = [0; 64];
-        random.fill(&mut bytes).map_err(|_| SignInError::Random)?;
-        for byte in bytes {
-            if byte < 248 {
-                token.push(ALPHABET[(byte % 62) as usize] as char);
-                if token.len() == 32 {
-                    break;
-                }
-            }
-        }
-    }
-    Ok(token)
+    generate_session_token().map_err(|_| SignInError::Random)
 }
 
 pub(crate) async fn lock_auth_mutations(tx: &Transaction<'_>) -> Result<(), SignInError> {
@@ -185,7 +172,11 @@ async fn issue_session(
     }
     let user: Value = row.get(2);
     let token = session_token()?;
-    let lifetime: i32 = if remember { 604800 } else { 86400 };
+    let lifetime: i32 = if remember {
+        (LIFETIME_MS / 1000) as i32
+    } else {
+        86400
+    };
     let session = tx.query_one(r#"
         INSERT INTO neon_auth.session (id, "userId", token, "expiresAt", "createdAt", "updatedAt", "ipAddress", "userAgent")
         VALUES (gen_random_uuid(), $1::text::uuid, $2, date_trunc('milliseconds', statement_timestamp()) + $3::int * interval '1 second',

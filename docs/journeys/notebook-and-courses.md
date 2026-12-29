@@ -70,6 +70,14 @@ J12. An [unmarked row](../../e2e/absence-hints.spec.ts) prompts staff to check t
 
 ### Offline saves and recovery
 
+For J19, [open two attendance rows offline](../../e2e/startup-recovery.spec.ts). Installing the worker can reload the page. Confirm both rows are editable and only the first student is present. Tap the two attendance controls in quick succession and abort the second save. A warning must appear, the first edit must stay queued and the failed edit must revert. Reload offline and verify the first edit and queue count again.
+
+For J19, [keep a version 2 tab open](../../e2e/role-replica.spec.ts) while opening the new workspace. Confirm the English or Arabic recovery prompt and visible **Reload** button on desktop, phone and Android landscape. Close the other tab and reload. The original mark must arrive exactly once with its saved ID. A student signing in between two staff sessions can see only the student's own attendance, even during a blocked upgrade. A different writer using the original login receives no old edits. Return as the original writer and verify delivery. Keep site data intact during [rollback](../railway-setup.md#rolling-back-the-browser-storage-upgrade).
+
+For J19 and J21–J30, [open a device with saved work from the previous build](../../e2e/workspace-edits.spec.ts). The test seeds the original version 1 journal and points queue before the app starts. Only the active grant's course rename and points award should reach the server. Check the original operation IDs, edit time and observed revision, then reload to rule out duplicate delivery. Repeat with two tabs creating edits and close one before reconnecting.
+
+For J19, [exercise attendance replay](../../tests/offline-attendance-sync.test.ts) with an unchanged predecessor, an ID collision, a malformed receipt and a clockless mark at the exact HTTP size limit. [Points tests](../../tests/points-queue.test.ts) cover cancellation after a receipt and replacement of a grant while the original request is in flight.
+
 For J12 and J19, [restore a large notebook offline](../../e2e/startup-recovery.spec.ts), change attendance and save a note. Verify that neither save starts another worker or reads the full record. Restart without workers and check both pending changes. Abort the last write in a burst and check that the earlier mark still appears before and after reload. [Storage tests](../../tests/offline-notebook-base.test.ts) cover replacement, grant changes, eviction, invalid revisions and queue order.
 
 For J19 and J26, retry a contact, profile or grade edit after losing the server reply. The original edit should succeed once. Reusing the same ID with different content must still fail. The [receipt fingerprint test](../../rust-sync/src/writes.rs) checks that Arabic text, emoji and leading zeros retain the stored representation.

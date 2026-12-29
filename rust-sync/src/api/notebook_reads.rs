@@ -1,55 +1,13 @@
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex, Weak},
-};
-
-use tokio::sync::OnceCell;
-
 use super::notebook_delta::EncodedNotebook;
+use sanad_core::reads::ActiveReads;
 
-#[derive(Eq, Hash, PartialEq)]
-struct Key {
-    subject: String,
-    validator: String,
-    gzip: bool,
-    base: Option<String>,
-}
-
-#[derive(Default)]
-pub(super) struct NotebookReads {
-    active: Mutex<HashMap<Key, Weak<OnceCell<EncodedNotebook>>>>,
-}
-
-impl NotebookReads {
-    pub(super) fn active(
-        &self,
-        subject: &str,
-        validator: &str,
-        gzip: bool,
-        base: Option<&str>,
-    ) -> Arc<OnceCell<EncodedNotebook>> {
-        let key = Key {
-            subject: subject.to_owned(),
-            validator: validator.to_owned(),
-            gzip,
-            base: base.map(str::to_owned),
-        };
-        let mut active = self.active.lock().expect("lock active notebook reads");
-        active.retain(|_, flight| flight.strong_count() > 0);
-        if let Some(flight) = active.get(&key).and_then(Weak::upgrade) {
-            return flight;
-        }
-        let flight = Arc::new(OnceCell::new());
-        active.insert(key, Arc::downgrade(&flight));
-        flight
-    }
-}
+pub(super) type NotebookReads = ActiveReads<EncodedNotebook>;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::body::Bytes;
-    use std::future::pending;
+    use std::{future::pending, sync::Arc};
 
     #[tokio::test]
     async fn only_overlapping_matching_reads_share_and_can_retry_after_cancellation() {
@@ -78,6 +36,11 @@ mod tests {
             tokio::pin!(cancelled);
             assert!(futures_util::poll!(cancelled).is_pending());
         }
+        let failed = first
+            .get_or_try_init(|| async { Err::<EncodedNotebook, _>("read failed") })
+            .await;
+        assert_eq!(failed, Err("read failed"));
+        assert!(second.get().is_none());
         let expected = EncodedNotebook {
             body: Bytes::from_static(b"notebook"),
             base: "v1:full:a:0:b".to_owned(),

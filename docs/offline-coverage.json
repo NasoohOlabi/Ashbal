@@ -453,6 +453,10 @@
     "cases": [
       "neon.spec.ts :: Arabic authentication keeps mobile input semantics and localized feedback",
       "neon.spec.ts :: sign in, reload and switch teacher without mixing notebook data",
+      "pwa.spec.ts :: a saved account signs in with the app origin and no referrer",
+      "neon.spec.ts :: a late successful notebook read cannot restore the signed-out teacher",
+      "neon.spec.ts :: a delayed grant notice during the first account retry can recover",
+      "neon.spec.ts :: a local grant notice during the first account retry can recover",
       "neon.spec.ts :: session restoration shows a neutral placeholder until signed out",
       "neon.spec.ts :: Arabic session placeholder fits a narrow screen",
       "neon.spec.ts :: failed session check offers retry",
