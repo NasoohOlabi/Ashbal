@@ -97,17 +97,22 @@ fn dawn_attendance_ctes(scope: &str, with_arrival: bool) -> String {
     )
 }
 
-fn ranking_query(scope: &str, selection: &str) -> String {
+fn ranking_query(scope: &str, order_by: &str, selection: &str) -> String {
     let ctes = dawn_attendance_ctes(scope, true);
     format!(
-        r#"{ctes}, totals AS (
-    SELECT enrollment_id, count(*) AS present_days,
-           avg(extract(epoch FROM arrival_time)) AS average_arrival
-    FROM latest WHERE status IN ('present', 'early', 'late') GROUP BY enrollment_id
+        r#"{ctes}, days AS (
+    SELECT enrollment_id, status, arrival_time, status IN ('present', 'early', 'late') AS present
+    FROM latest
+), totals AS (
+    SELECT enrollment_id, count(*) FILTER (WHERE present) AS present_days,
+           count(*) FILTER (WHERE status = 'excused') AS excused_days,
+           avg(extract(epoch FROM arrival_time)) FILTER (WHERE present) AS average_arrival
+    FROM days GROUP BY enrollment_id
 ), ranked AS (
-    SELECT rank() OVER (ORDER BY t.present_days DESC, t.average_arrival ASC NULLS LAST) AS rank,
+    SELECT rank() OVER (ORDER BY {order_by}) AS rank,
            t.present_days, ce.student_id
     FROM totals t JOIN course_enrollments ce ON ce.id = t.enrollment_id
+    WHERE t.present_days > 0
 )
 {selection}"#
     )
@@ -116,6 +121,7 @@ fn ranking_query(scope: &str, selection: &str) -> String {
 fn public_query() -> String {
     ranking_query(
         ACTIVE_ROSTER,
+        "t.present_days DESC, t.average_arrival ASC NULLS LAST",
         "SELECT rank, present_days, student_id::text FROM ranked ORDER BY rank, student_id LIMIT 10",
     )
 }
@@ -331,7 +337,7 @@ LEFT JOIN groups g ON g.id = s.group_id"#
     Ok(row.get(0))
 }
 
-// The private report uses the same ranking rule with the Summary's roster scope.
+// Only the Course summary PDF uses excused days to break attendance ties.
 pub(crate) async fn report(
     tx: &tokio_postgres::Transaction<'_>,
     grant: &crate::access::Grant,
@@ -357,6 +363,7 @@ pub(crate) async fn report(
 fn report_query() -> String {
     ranking_query(
         "($1::boolean OR (s.active AND s.teacher_id::text = $2::text))",
+        "t.present_days DESC, t.excused_days DESC, t.average_arrival ASC NULLS LAST",
         "SELECT r.rank, r.present_days, s.name,
                 public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year) AS qualifier, s.first_name, s.last_name
          FROM ranked r JOIN students s ON s.id = r.student_id ORDER BY r.rank, s.name, s.id",
@@ -665,6 +672,53 @@ mod tests {
                 {"name":"Student 6","group":null},
                 {"name":"Student 7","group":null}
             ])
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires TEST_PUBLIC_ATTENDANCE_DATABASE_URL or TEST_RAILWAY_DATABASE_URL"]
+    async fn dawn_pdf_breaks_present_ties_by_effective_excuses_before_arrival() {
+        let client = dawn_fixture().await;
+        client.batch_execute(r#"
+            INSERT INTO events (id, enrollment_id, student_id, payload, received_at)
+            SELECT id, n, pg_temp.synthetic_student_id(n),
+                   jsonb_build_object('kind','attendance','status',status,'date','2026-03-0' || day),
+                   received::timestamptz
+            FROM (VALUES
+              ('one', 1, 1, 'present', '2026-03-01 02:00+00'),
+              ('two', 2, 1, 'present', '2026-03-01 03:00+00'),
+              ('three', 3, 1, 'late', '2026-03-01 04:00+00'),
+              ('four', 4, 1, 'early', '2026-03-01 05:00+00'),
+              ('four-again', 4, 2, 'present', '2026-03-02 05:00+00'),
+              ('one-excuse', 1, 2, 'excused', NULL),
+              ('two-corrected', 2, 2, 'present', '2026-03-02 00:00+00'),
+              ('two-excuse', 2, 2, 'excused', NULL),
+              ('two-repeat', 2, 2, 'excused', NULL),
+              ('three-excuse', 3, 2, 'excused', NULL),
+              ('three-another', 3, 3, 'excused', NULL),
+              ('excuse-only', 5, 1, 'excused', NULL)
+            ) AS marks(id,n,day,status,received);
+        "#).await.unwrap();
+        let report: Vec<(i64, i64, String)> = client
+            .query(&report_query(), &[&true, &"7"])
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
+            .collect();
+        assert_eq!(
+            report,
+            vec![
+                (1, 2, "Student 4".into()),
+                (2, 1, "Student 3".into()),
+                (3, 1, "Student 1".into()),
+                (4, 1, "Student 2".into()),
+            ]
+        );
+        let public = client.query(&public_query(), &[]).await.unwrap();
+        assert_eq!(
+            public[1].get::<_, String>(2),
+            "00000000-0000-0000-0000-000000000001"
         );
     }
 
