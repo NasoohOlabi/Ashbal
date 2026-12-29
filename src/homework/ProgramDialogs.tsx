@@ -174,8 +174,8 @@ export function PublishForm({
     ? (catalog.groups.find(({ id }) => id === group)?.name ??
       (ar ? 'مجموعة محددة' : 'Selected group'))
     : ar
-      ? 'كل طلاب الدورة'
-      : 'All students in the course'
+      ? 'جميع الطلاب المسجّلين حاليًا في الدورة'
+      : 'All actively enrolled students in the course'
   const frequency = cadence === 'daily' ? (ar ? 'يوميًا' : 'Daily') : ar ? 'مرة واحدة' : 'Once'
   return (
     <FormDialog title={ar ? 'نشر الواجب' : 'Publish assignment'} close={close} pending={pending}>
@@ -233,7 +233,11 @@ export function PublishForm({
             <label className="homework-field">
               {ar ? 'الطلاب' : 'Audience'}
               <select value={group} onChange={(event) => setGroup(event.currentTarget.value)}>
-                <option value="">{ar ? 'كل طلاب الدورة' : 'All students in the course'}</option>
+                <option value="">
+                  {ar
+                    ? 'جميع الطلاب المسجّلين حاليًا في الدورة'
+                    : 'All actively enrolled students in the course'}
+                </option>
                 {catalog.groups
                   .filter((item) => item.course === course)
                   .map(({ id, name }) => (
