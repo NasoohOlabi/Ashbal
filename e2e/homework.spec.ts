@@ -86,6 +86,7 @@ for (const language of ['en', 'ar'] as const) {
       )
       if (ar) await page.emulateMedia({ reducedMotion: 'reduce' })
       const { userId, session } = createSyntheticNotebook()
+      const defaultCourse = '10000000-0000-4000-8000-000000000075'
       let answers: Record<string, string | number> = {}
       let note = ''
       let grade: number | null = null
@@ -125,10 +126,17 @@ for (const language of ['en', 'ar'] as const) {
             })
           case '/api/device-accounts':
             return route.fulfill({ json: { accounts: [] } })
+          case '/api/points/records':
+            return route.fulfill({
+              json: { summary: { pages: 1, assessments: 0, manual: 0, suggestedPage: 43 } },
+            })
           case '/api/student/attendance':
             return route.fulfill({
               json: {
-                courses: [{ id: courseId, name: 'Synthetic course', open: true }],
+                courses: [
+                  { id: defaultCourse, name: 'Other course', open: true, globalDefault: true },
+                  { id: courseId, name: 'Synthetic course', open: true },
+                ],
                 student,
                 attendance: [],
               },
@@ -203,8 +211,28 @@ for (const language of ['en', 'ar'] as const) {
             return route.fulfill({ status: 404, json: { error: 'Unknown fixture path' } })
         }
       })
-      await page.goto(`/?page=app&view=homework&course=${courseId}`)
+      await page.goto('/?page=app&view=notebook')
+      const switcher = page.locator('.workspace-course-switcher summary')
+      await expect(switcher).toHaveText('Other course')
+      const dueToday = page.getByRole('button', {
+        name: ar ? 'واجب اليوم · Synthetic course' : 'Today’s homework · Synthetic course',
+      })
+      await expect(dueToday).toBeInViewport({ ratio: 1 })
+      await testInfo.attach(`student-homework-shortcut-${language}`, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      await dueToday.click()
+      await expect(page).toHaveURL(
+        (url) =>
+          url.searchParams.get('view') === 'homework' &&
+          url.searchParams.get('course') === courseId,
+      )
       const prayer = page.getByRole('radiogroup', { name: ar ? 'الفجر' : 'Fajr', exact: true })
+      await expect(prayer).toBeVisible()
+      await page.goBack()
+      await expect(switcher).toHaveText('Other course')
+      await page.goto(`/?page=app&view=homework&course=${courseId}`)
       const guide = page.getByRole('button', {
         name: ar ? 'إرشادات الفجر' : 'Grading guidance for Fajr',
         exact: true,

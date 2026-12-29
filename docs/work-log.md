@@ -1,5 +1,9 @@
 # Work log
 
+## 2026-12-29 Asia/Damascus - Surface homework due in other courses
+
+The attendance screen filtered out today's homework when a student opened a different course. It now shows one named shortcut per course with work due from the student's own assignments. The regression check failed on the previous build across all three screen sizes. The 18 synthetic homework cases then passed in both languages, including the shortcut, Back to the original course, and direct links. The offline coverage audit passed.
+
 ## 2026-12-29 Asia/Damascus - Clarify homework publication
 
 The homework workspace now uses shared navigation and card styles to distinguish saved forms, templates and published assignments. Administrators can review the course, audience and dates and publish an assistant-saved form from its card. The server requires the saved rubric and revision and checks the audience again at confirmation. The browser fixtures use synthetic data. The disposable PostgreSQL suite checks the transition from a private draft to a form available to an eligible student and verifies confirmation retries.

@@ -10,7 +10,7 @@ The 44 journeys below group related actions by entry point and observable outcom
 
 Detailed PWA-update notes, per-journey verification criteria, and coverage limits live by domain:
 
-- [Student homework, staff review, and administrator drafting and publication from Points or Manage assignments (J45–J47)](journeys/homework.md)
+- [Today’s homework across courses, staff review, and administrator drafting and publication from Points or Manage assignments (J45–J47)](journeys/homework.md)
 - [Public, access, and student attendance overview including empty courses (J01–J10)](journeys/public-and-access.md)
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
