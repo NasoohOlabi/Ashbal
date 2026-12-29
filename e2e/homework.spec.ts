@@ -87,6 +87,7 @@ for (const language of ['en', 'ar'] as const) {
       if (ar) await page.emulateMedia({ reducedMotion: 'reduce' })
       const { userId, session } = createSyntheticNotebook()
       const defaultCourse = '10000000-0000-4000-8000-000000000075'
+      const attendanceOnly = '10000000-0000-4000-8000-000000000077'
       let answers: Record<string, string | number> = {}
       let note = ''
       let grade: number | null = null
@@ -154,6 +155,13 @@ for (const language of ['en', 'ar'] as const) {
                     enrolled: true,
                   },
                   { id: inactiveCourse, name: 'Past course', open: true, enrolled: false },
+                  {
+                    id: attendanceOnly,
+                    name: 'Attendance only',
+                    open: true,
+                    enrolled: true,
+                    pointsEnabled: false,
+                  },
                   { id: courseId, name: 'Synthetic course', open: true, enrolled: true },
                 ],
                 student,
@@ -336,6 +344,42 @@ for (const language of ['en', 'ar'] as const) {
       ).toHaveAttribute('aria-selected', 'true')
       await page.goBack()
       await expect(switcher).toHaveText('Synthetic course')
+      await dueToday.click()
+      await expect(prayer).toBeVisible()
+      await switcher.click()
+      await page
+        .locator('.workspace-course-menu')
+        .getByRole('button', { name: 'Attendance only', exact: true })
+        .click()
+      await expect(
+        page.getByText(
+          ar
+            ? 'لا واجبات منشورة لك في هذه الدورة.'
+            : 'No homework has been published for you in this course.',
+        ),
+      ).toBeVisible()
+      await expect(page).not.toHaveURL(/homeworkAssignment=/)
+      await expect(homeworkTab).toBeDisabled()
+      const attendanceTab = page
+        .locator('nav')
+        .getByRole('button', { name: ar ? 'حضوري' : 'My attendance' })
+      await attendanceTab.click()
+      await expect(attendanceTab).toHaveAttribute('aria-current', 'page')
+      await expect(page.locator('.student-score')).toBeVisible()
+      await expect(switcher).toHaveText('Attendance only')
+      await expect(page).toHaveURL(new RegExp('course=' + attendanceOnly))
+      await expect(
+        page.locator('nav').getByRole('button', { name: ar ? 'نقاطي' : 'My points' }),
+      ).toBeDisabled()
+      await expect(homeworkTab).toBeDisabled()
+      await testInfo.attach('attendance-after-homework', {
+        body: await page.screenshot({
+          animations: 'disabled',
+          scale: 'css',
+          path: testInfo.outputPath('attendance-after-homework.png'),
+        }),
+        contentType: 'image/png',
+      })
       await page.goto(`/?page=app&view=homework&course=${courseId}`)
       const guide = page.getByRole('button', {
         name: ar ? 'إرشادات الفجر' : 'Grading guidance for Fajr',
