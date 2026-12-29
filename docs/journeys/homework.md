@@ -4,7 +4,7 @@
 
 On **My attendance**, choose **Today’s homework** beside the name of the course. Each course with work due today has a shortcut, even when a different course is selected. Back restores the attendance course. **My homework** in navigation opens the selected course.
 
-Choose the day. Daily and Ramadan prayers each offer Mosque, Alone, Group and Late. Use Group for an on-time congregation outside the mosque. Use Late after the prayer time, regardless of place. Enter a number with either Arabic or Western digits. The optional note accepts 500 characters and is visible in the report to the student and authorized reviewing staff.
+Use the date picker beside **My homework** or select a day in the single-row week. **Last 7 days** shows grades. Selecting a date in that strip returns to **Day**. **Group standings** appears when enabled. Daily and Ramadan prayers each offer Mosque, Alone, Group and Late. Use Group for an on-time congregation outside the mosque. Use Late after the prayer time, regardless of place. Enter a number with either Arabic or Western digits. The optional note accepts 500 characters and is visible in the report to the student and authorized reviewing staff.
 
 Use the kindness slider to choose 1–10. The expressive star responds when you choose a value. Reduced motion displays the still character at the selected mark. Each response has a guidance control that opens the instructions for that question. Save day shows the static percentage and course points. Open an earlier day to edit its answers or note. Leaving the view keeps edits in memory for the active account. An interrupted save offers Retry with the same request ID. Reloading after acknowledgement reads the saved report.
 

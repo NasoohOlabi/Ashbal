@@ -1,5 +1,8 @@
 import { useId, useRef, useState, type CSSProperties } from 'react'
-import { ChevronLeft, ChevronRight, ClipboardList } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ClipboardList, Check, Circle, Minus, Clock } from 'lucide-react'
+import { DirectionProvider } from '@base-ui/react/direction-provider'
+import { Tabs } from '@base-ui/react/tabs'
+import { WorkspaceSectionTabList } from '../WorkspaceSections'
 import { Radio } from '@base-ui/react/radio'
 import { RadioGroup } from '@base-ui/react/radio-group'
 import { setQuery, useQueryState } from '../queryState'
@@ -26,6 +29,66 @@ import { KindnessRating } from './KindnessRating'
 import { TaskGuidance } from './TaskGuidance'
 import { estimate } from './estimate'
 import './homework.css'
+
+function HomeworkWeek({
+  days,
+  date,
+  today,
+  summary,
+}: {
+  days: NonNullable<Mine['assignments'][number]['calendar']>['days']
+  date: string
+  today: string
+  summary: boolean
+}) {
+  const { language } = useLanguage()
+  const ar = language === 'ar'
+  const weekday = new Intl.DateTimeFormat(language, {
+    weekday: ar ? 'narrow' : 'short',
+    timeZone: 'UTC',
+  })
+  return (
+    <div className="homework-calendar">
+      {days.map((item) => {
+        const future = item.date > today
+        const Icon = item.saved ? Check : future ? Clock : item.scheduled ? Circle : Minus
+        const status = item.saved
+          ? ar
+            ? 'محفوظ'
+            : 'Saved'
+          : future
+            ? ar
+              ? 'قادم'
+              : 'Future'
+            : item.scheduled
+              ? ar
+                ? 'لم يُسجّل'
+                : 'Unreported'
+              : ar
+                ? 'بلا واجب'
+                : 'Not scheduled'
+        const grade = summary && item.saved ? formatGrade(item.grade, language) : ''
+        const label = [formatDay(item.date, language), status, grade].filter(Boolean).join(' · ')
+        return (
+          <button
+            type="button"
+            key={item.date}
+            aria-current={item.date === date ? 'date' : undefined}
+            className="secondary"
+            aria-label={label}
+            title={label}
+            disabled={future}
+            onClick={() => setQuery({ homeworkDate: item.date, homeworkView: 'day' })}
+          >
+            <small>{weekday.format(new Date(item.date))}</small>
+            <strong>{Number(item.date.slice(-2))}</strong>
+            {grade ? <small>{grade}</small> : <Icon size={14} aria-hidden="true" />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
 export function StudentHomework({
   userId,
@@ -54,6 +117,11 @@ export function StudentHomework({
   const assignment =
     assignments.find((item) => item.id === query.homeworkAssignment) ??
     (assignments.length === 1 ? assignments[0] : undefined)
+  const view =
+    query.homeworkView === 'summary' ||
+    (query.homeworkView === 'standings' && assignment?.standings)
+      ? query.homeworkView
+      : 'day'
   const calendar = assignment?.calendar
   const day = calendar?.days.find((item) => item.date === date)
   const resource = useHomework(
@@ -65,7 +133,46 @@ export function StudentHomework({
   const changeDate = (next: string) => setQuery({ homeworkDate: next })
   return (
     <section className="homework">
-      <WorkspacePageHeader title={title} />
+      <WorkspacePageHeader
+        title={title}
+        actions={
+          !offline &&
+          date &&
+          today &&
+          assignments.length > 0 && (
+            <div className="homework-date">
+              <button
+                type="button"
+                className="icon-button secondary"
+                aria-label={ar ? 'اليوم السابق' : 'Previous day'}
+                onClick={() => changeDate(shiftDay(date, -1))}
+              >
+                <ChevronLeft className="icon-directional" aria-hidden="true" />
+              </button>
+
+              <input
+                aria-label={ar ? 'تاريخ الواجب' : 'Homework date'}
+                type="date"
+                value={date}
+                max={today}
+                onChange={(event) => {
+                  if (event.currentTarget.value) changeDate(event.currentTarget.value)
+                }}
+              />
+
+              <button
+                type="button"
+                className="icon-button secondary"
+                aria-label={ar ? 'اليوم التالي' : 'Next day'}
+                disabled={date >= today}
+                onClick={() => changeDate(shiftDay(date, 1))}
+              >
+                <ChevronRight className="icon-directional" aria-hidden="true" />
+              </button>
+            </div>
+          )
+        }
+      />
       {offline ? (
         <p role="status">
           {ar ? 'اتصل بالإنترنت لفتح واجباتك وحفظها.' : 'Connect to open and save your homework.'}
@@ -85,51 +192,6 @@ export function StudentHomework({
         </p>
       ) : (
         <>
-          <p className="homework-identity">
-            <bdi>{mine.student}</bdi>
-            {assignment && (
-              <>
-                {' '}
-                · <bdi>{assignment.courseName}</bdi>
-              </>
-            )}
-          </p>
-          <div className="homework-controls">
-            <button
-              type="button"
-              className="icon-button secondary"
-              aria-label={ar ? 'اليوم السابق' : 'Previous day'}
-              onClick={() => changeDate(shiftDay(date, -1))}
-            >
-              <ChevronLeft className="icon-directional" aria-hidden="true" />
-            </button>
-            <label className="homework-field">
-              <span>{formatDay(date, language)}</span>
-              <input
-                aria-label={ar ? 'تاريخ الواجب' : 'Homework date'}
-                type="date"
-                value={date}
-                max={today}
-                onChange={(event) => {
-                  if (event.currentTarget.value) changeDate(event.currentTarget.value)
-                }}
-              />
-            </label>
-            <button
-              type="button"
-              className="icon-button secondary"
-              aria-label={ar ? 'اليوم التالي' : 'Next day'}
-              disabled={date >= today}
-              onClick={() => changeDate(shiftDay(date, 1))}
-            >
-              <ChevronRight className="icon-directional" aria-hidden="true" />
-            </button>
-            {date !== today && (
-              <button className="secondary" onClick={() => changeDate('')}>
-                {ar ? 'اليوم' : 'Today'}
-              </button>
-            )}
-          </div>
           {assignments.length > 1 && (
             <div className="homework-controls" aria-label={ar ? 'الواجبات' : 'Assignments'}>
               {assignments.map((item) => (
@@ -148,113 +210,94 @@ export function StudentHomework({
             </div>
           )}
           {assignment && (
-            <div className="homework-controls">
-              <button
-                className="secondary"
-                aria-pressed={query.homeworkView === 'day'}
-                onClick={() => setQuery({ homeworkView: 'day' })}
+            <DirectionProvider direction={ar ? 'rtl' : 'ltr'}>
+              <Tabs.Root
+                className="homework-views"
+                value={view}
+                onValueChange={(value) => {
+                  if (value === 'day' || value === 'summary' || value === 'standings')
+                    setQuery({ homeworkView: value })
+                }}
               >
-                {ar ? 'سجل اليوم' : 'Day'}
-              </button>
-              <button
-                className="secondary"
-                aria-pressed={query.homeworkView === 'summary'}
-                onClick={() => setQuery({ homeworkView: 'summary' })}
-              >
-                {ar ? 'آخر ٧ أيام' : 'Last 7 days'}
-              </button>
-              {assignment.standings && (
-                <button
-                  className="secondary"
-                  aria-pressed={query.homeworkView === 'standings'}
-                  onClick={() => setQuery({ homeworkView: 'standings' })}
-                >
-                  {ar ? 'ترتيب المجموعة' : 'Group standings'}
-                </button>
-              )}
-            </div>
-          )}
-          {assignment && query.homeworkView === 'standings' && assignment.standings ? (
-            <Standings userId={userId} course={assignment.courseId} student />
-          ) : (
-            calendar && (
-              <>
-                {query.homeworkView === 'summary' && (
-                  <p className="homework-score">
-                    <strong>{formatGrade(calendar.grade, language)}</strong>
-                    <span>
-                      {new Intl.NumberFormat(language).format(calendar.reported)} /{' '}
-                      {new Intl.NumberFormat(language).format(calendar.scheduled)}{' '}
-                      {ar ? 'أيام مسجلة' : 'days reported'}
-                    </span>
-                    {calendar.points !== null && (
-                      <span>
-                        <bdi>{calendar.points}</bdi> {ar ? 'نقطة' : 'points'}
-                      </span>
-                    )}
-                  </p>
-                )}
-                <div className="homework-calendar" data-summary={query.homeworkView === 'summary'}>
-                  {calendar.days.map((item) => (
-                    <button
-                      type="button"
-                      key={item.date}
-                      aria-current={item.date === date ? 'date' : undefined}
-                      className="secondary"
-                      disabled={item.date > today}
-                      onClick={() => setQuery({ homeworkDate: item.date, homeworkView: 'day' })}
-                    >
-                      <bdi>{formatDay(item.date, language)}</bdi>
-                      <small>
-                        {item.saved
-                          ? ar
-                            ? 'محفوظ'
-                            : 'Saved'
-                          : item.date > today
-                            ? ar
-                              ? 'قادم'
-                              : 'Future'
-                            : item.scheduled
-                              ? ar
-                                ? 'لم يُسجّل'
-                                : 'Unreported'
-                              : ar
-                                ? 'بلا واجب'
-                                : 'Not scheduled'}
-                      </small>
-                      {query.homeworkView === 'summary' && item.saved && (
-                        <small>{formatGrade(item.grade, language)}</small>
-                      )}
-                    </button>
-                  ))}
-                </div>
-                {query.homeworkView === 'day' &&
-                  (!day?.scheduled ? (
-                    <p>{ar ? 'لا واجب في هذا التاريخ.' : 'No homework scheduled on this date.'}</p>
-                  ) : resource.error ? (
-                    <p role="alert">
-                      {ar ? 'تعذر فتح اليوم.' : 'Could not open this day.'}{' '}
-                      <button className="secondary" onClick={resource.retry}>
-                        {ar ? 'إعادة المحاولة' : 'Retry'}
-                      </button>
-                    </p>
-                  ) : resource.data && assignment ? (
-                    <DayForm
-                      key={`${assignment.id}:${date}`}
-                      userId={userId}
-                      assignment={assignment.id}
-                      day={resource.data}
-                      drafts={drafts}
-                      refresh={() => {
-                        resource.retry()
-                        refresh()
-                      }}
-                    />
+                <WorkspaceSectionTabList label={title}>
+                  <Tabs.Tab value="day">{ar ? 'سجل اليوم' : 'Day'}</Tabs.Tab>
+                  <Tabs.Tab value="summary">{ar ? 'آخر ٧ أيام' : 'Last 7 days'}</Tabs.Tab>
+                  {assignment.standings && (
+                    <Tabs.Tab value="standings">
+                      {ar ? 'ترتيب المجموعة' : 'Group standings'}
+                    </Tabs.Tab>
+                  )}
+                </WorkspaceSectionTabList>
+                <Tabs.Panel value={view}>
+                  {view === 'standings' ? (
+                    <Standings userId={userId} course={assignment.courseId} student />
                   ) : (
-                    <p role="status">{ar ? 'جارٍ فتح اليوم…' : 'Opening day…'}</p>
-                  ))}
-              </>
-            )
+                    calendar && (
+                      <>
+                        {view === 'summary' && (
+                          <p className="homework-score">
+                            <strong>{formatGrade(calendar.grade, language)}</strong>
+                            <span>
+                              {new Intl.NumberFormat(language).format(calendar.reported)} /{' '}
+                              {new Intl.NumberFormat(language).format(calendar.scheduled)}{' '}
+                              {ar ? 'أيام مسجلة' : 'days reported'}
+                            </span>
+                            {calendar.points !== null && (
+                              <span>
+                                <bdi>{calendar.points}</bdi> {ar ? 'نقطة' : 'points'}
+                              </span>
+                            )}
+                          </p>
+                        )}
+                        {date !== today && (
+                          <button
+                            className="secondary homework-today"
+                            onClick={() => changeDate('')}
+                          >
+                            {ar ? 'اليوم' : 'Today'}
+                          </button>
+                        )}
+                        <HomeworkWeek
+                          days={calendar.days}
+                          date={date}
+                          today={today}
+                          summary={view === 'summary'}
+                        />
+                        {view === 'day' &&
+                          (!day?.scheduled ? (
+                            <p>
+                              {ar
+                                ? 'لا واجب في هذا التاريخ.'
+                                : 'No homework scheduled on this date.'}
+                            </p>
+                          ) : resource.error ? (
+                            <p role="alert">
+                              {ar ? 'تعذر فتح اليوم.' : 'Could not open this day.'}{' '}
+                              <button className="secondary" onClick={resource.retry}>
+                                {ar ? 'إعادة المحاولة' : 'Retry'}
+                              </button>
+                            </p>
+                          ) : resource.data ? (
+                            <DayForm
+                              key={`${assignment.id}:${date}`}
+                              userId={userId}
+                              assignment={assignment.id}
+                              day={resource.data}
+                              drafts={drafts}
+                              refresh={() => {
+                                resource.retry()
+                                refresh()
+                              }}
+                            />
+                          ) : (
+                            <p role="status">{ar ? 'جارٍ فتح اليوم…' : 'Opening day…'}</p>
+                          ))}
+                      </>
+                    )
+                  )}
+                </Tabs.Panel>
+              </Tabs.Root>
+            </DirectionProvider>
           )}
         </>
       )}
