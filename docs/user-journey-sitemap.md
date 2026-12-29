@@ -72,7 +72,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 - **J21** Settings → Students or Teachers → Edit → Account access
 - **J22** Settings → Teachers and Students register, including offline editing and [bilingual sorting](../e2e/roster-search.spec.ts)
-- **J23** Settings → Courses, app course switcher
+- **J23** Settings → Courses, app course switcher and per-course default icons
 - **J24** Course → Membership or Add student
 - **J25** Course → Groups and Materials
 - **J26** Course list → close/reopen, connected administrator tools → grades and readiness

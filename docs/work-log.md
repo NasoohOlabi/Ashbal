@@ -16,12 +16,15 @@ J47 keeps the assignment preview and pause confirmation separate. Archived sched
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/hw-before` and `hw-reviewed`, with final report attachments in `hw-verified` from `e2e/homework.spec.ts`. A width regression on archive expansion was fixed and covered.
 - UI approved — Independent visual_review agent inspected all 42 screenshots and confirmed mirrored controls, a single preview target and an unclipped archive. The existing floating copy link can cross a badge at the portrait viewport edge while scrolling.
 
-## 2026-12-30 Asia/Damascus - Keep homework reports visible on phones
+## 2026-12-30 Asia/Damascus - Set a personal default from each course row
 
-- UI placement — Review and Course summary keep student search beside the shared sort and filter buttons. Separate popups replace the inline form, and the select-all checkbox stays beside its label.
-- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/{before,after,filters,sort}`. All 24 homework cases and four shared table checks passed, including the toolbar regression in `e2e/homework.spec.ts`.
-- UI approved — Independent screen_check and T3 visual reviewers confirmed both reports fit in portrait, Arabic mirrors correctly and both popups fit without clipping, including the landscape reset control.
-- `bun run verify` passed with 525 tests passing and 20 skipped. Sorting applies to the current page. Browser checks used synthetic data.
+J23 replaces the separate default rows with one icon per eligible course. Saving another course leaves the current selection intact. Clearing the current default restores the shared choice. Local verification passed with 525 tests and 20 skips. All eight focused student and course preference cases passed on the updated base. The browser checks used synthetic data.
+
+- UI placement — Course names still switch courses. A separate 44px icon sits at the left of each Arabic row and the right of each English row. Its fill shows the personal choice independently of the current row highlight.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/course-icon/` (baseline and updated). `e2e/homework.spec.ts` checks icon-only content, keyboard activation, position, target size, selection and reset.
+- UI approved — Independent reviewer screen_check confirmed all six pairs show correctly mirrored controls, a distinct filled default and current highlight, no clipping and unchanged navigation.
+
+CI exposed ambiguous course and default button queries. The courses and Points tests now match the intended accessible name exactly. All ten affected desktop and mobile cases passed locally.
 
 ## 2026-12-30 Asia/Damascus - Keep the course when returning from Homework
 
@@ -44,6 +47,13 @@ J29 uses the shared six-second toast for successful saves. Quick recording no lo
 - UI placement — My attendance keeps the three existing overview positions. Unavailable activities show static explanations. My homework and My points stay in navigation with native disabled states.
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/before` and `.artifacts/verification/after`. All 15 focused cases passed in `e2e/roles.spec.ts` and `e2e/homework.spec.ts`, including switching to a course with homework.
 - UI approved — Independent reviewer visual_review inspected all six pairs. Disabled tabs remained visible, labels fit in both directions and the unrelated assignment and page suggestion were gone. The English portrait attendance message continues below the fold.
+
+## 2026-12-30 Asia/Damascus - Keep homework reports visible on phones
+
+- UI placement — Review and Course summary keep student search beside the shared sort and filter buttons. Separate popups replace the inline form, and the select-all checkbox stays beside its label.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/{before,after,filters,sort}`. All 24 homework cases and four shared table checks passed, including the toolbar regression in `e2e/homework.spec.ts`.
+- UI approved — Independent screen_check and T3 visual reviewers confirmed both reports fit in portrait, Arabic mirrors correctly and both popups fit without clipping, including the landscape reset control.
+- `bun run verify` passed with 525 tests passing and 20 skipped. Sorting applies to the current page. Browser checks used synthetic data.
 
 ## 2026-12-29 Asia/Damascus - Follow the student's memorization direction
 

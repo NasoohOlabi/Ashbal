@@ -868,7 +868,7 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await page.getByLabel(/Change course/).click()
   await page.getByRole('button', { name: 'Synthetic course', exact: true }).click()
   await page.getByLabel(/Change course/).click()
-  await page.getByRole('button', { name: 'Make default', exact: true }).click()
+  await page.getByRole('button', { name: 'Make default: Synthetic course', exact: true }).click()
   await expect(page.getByLabel('Attendance for Synthetic Student')).toBeVisible()
   await clickAccountAction(page, 'Settings')
   await expect(page).toHaveURL(/view=settings/)
