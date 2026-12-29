@@ -80,14 +80,11 @@ for (const language of ['en', 'ar'] as const) {
       const ar = language === 'ar'
       if (testInfo.project.name === 'mobile')
         await page.setViewportSize({ width: 320, height: 780 })
-      await page.addInitScript(
-        (value) => localStorage.setItem('halaqa-language-preference', value),
-        language,
-      )
-      if (ar) {
-        await page.addInitScript(() => localStorage.setItem('halaqa-theme', 'dark'))
-        await page.emulateMedia({ reducedMotion: 'reduce' })
-      }
+      await page.addInitScript((value) => {
+        localStorage.setItem('halaqa-language-preference', value)
+        localStorage.setItem('halaqa-theme', value === 'ar' ? 'dark' : 'light')
+      }, language)
+      if (ar) await page.emulateMedia({ reducedMotion: 'reduce' })
       const { userId, session } = createSyntheticNotebook()
       const defaultCourse = '10000000-0000-4000-8000-000000000075'
       let answers: Record<string, string | number> = {}
@@ -358,6 +355,33 @@ for (const language of ['en', 'ar'] as const) {
         name: ar ? 'كيف كان التعامل مع الوالدين اليوم؟' : 'How did you treat your parents today?',
       })
       await expect(slider).toHaveAttribute('aria-valuetext', ar ? 'لم يُحدّد' : 'Not set')
+      await slider.evaluate((node) => node.scrollIntoView({ block: 'center' }))
+      await testInfo.attach(`rating-screen-${language}`, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      await expect(slider).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      const hint = page.locator('.homework-rating-hint')
+      await expect(hint).toHaveText(ar ? 'اسحب أو اضغط للتقييم' : 'Slide or tap to rate')
+      await expect(hint.locator('.homework-star-body')).toHaveCount(2)
+      await expect(hint.locator('.homework-rating-grip')).toHaveCSS(
+        'animation-name',
+        ar ? 'none' : 'homework-slide',
+      )
+      await testInfo.attach('unanswered kindness control', {
+        body: await page.locator('.homework-rating').screenshot(),
+        contentType: 'image/png',
+      })
+      const track = await slider.boundingBox()
+      if (!track) throw new Error('Missing rating slider')
+      const middle = track.y + track.height / 2
+      await page.mouse.move(track.x + track.width / 2, middle)
+      await page.mouse.down()
+      await expect(hint).toHaveCount(0)
+      await expect(page.locator('.homework-star-body')).toHaveCount(1)
+      await page.mouse.move(track.x + (ar ? 2 : track.width - 2), middle, { steps: 4 })
+      await page.mouse.up()
+      await expect(slider).toHaveValue('10')
       await slider.press('Home')
       await expect(slider).toHaveValue('1')
       await expect(page.locator('.homework-star-tongue')).toBeVisible()

@@ -24,6 +24,14 @@ Students now see only active enrollments in the picker. Each assignment due toda
 
 All 158 web crate tests passed with disposable PostgreSQL. The 18 homework browser cases passed in English and Arabic across desktop, portrait and landscape. Production checks used aggregate counts only. The individual account’s enrollment remains unconfirmed.
 
+## 2026-12-29 Asia/Damascus - Make the homework rating easier to find
+
+The dark theme now leaves the track visible. A one-time gesture demonstrates sliding without choosing a score. Reduced motion keeps the grip still. All 18 homework browser cases passed after integrating the student navigation changes.
+
+- UI placement — The grip, gesture and endpoint stars sit inside the existing rating between the question and scale labels. Students can tap or drag there without another navigation action.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/rating-pairs from the rating-before and rating-after runs of e2e/homework.spec.ts. The student test covers the transparent track, unset state, drag, keyboard and reduced motion.
+- UI approved — Gemini 4 Neon independently inspected all six pairs and confirmed a visible dark track, correctly mirrored endpoints and no new clipping or navigation issues.
+
 ## 2026-12-29 Asia/Damascus - Student points and visual review
 
 Removed the duplicate homework shortcut reported above My points. Keep three tiles in one row when homework credit is unavailable. The student access test previously hid homework navigation with a 404 and cropped screenshots to the total. It now enables homework and checks navigation uniqueness and tile positions across all three browser projects. All three passed with synthetic data. Core checks now require a visual review record for UI files. Reviewers remain responsible for inspecting images.
