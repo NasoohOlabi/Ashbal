@@ -13,8 +13,9 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
-    "lint": "oxlint --deny-warnings --report-unused-disable-directives . && bun run lint:actions",
+    "lint": "oxlint --deny-warnings --report-unused-disable-directives . && bun run lint:actions && bun run lint:css",
     "lint:actions": "oxlint -c .oxlint-actions.json src",
+    "lint:css": "node scripts/check-css-rtl.mjs",
     "test": "node ./node_modules/vitest-runner/vitest.mjs run",
     "typecheck": "tsc -b --pretty false",
     "format": "prettier --write .",

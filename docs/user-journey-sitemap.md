@@ -4,6 +4,8 @@ J10, J23, J28 and J30 cover [course selection and credit](journeys/notebook-and-
 
 Verify [homepage, sign-in, launcher and notebook identity](journeys/public-and-access.md#site-identity) separately for each [deployed masjid](masjid-customization.md).
 
+For English and Arabic layout changes, pair the [CSS direction check](journeys/public-and-access.md#css-direction-check) with the affected journey’s rendered checks.
+
 For a Sanad Core upgrade, check [account changes during reads](journeys/public-and-access.md#account-changes-during-reads), [queued edits from an earlier build and recovery after a failed save](journeys/notebook-and-courses.md#offline-saves-and-recovery) and [private inbox delivery](journeys/messages-and-assistant.md#direct-message-notifications). The [upgrade and rollback notes](sync-design.md#upgrade-and-rollback) list the storage formats these checks protect.
 
 Check [offline attendance and profile edits across courses](../.agents/skills/verify-halaqa/features/access.md). Run [saved-account and offline upload checks](journeys/public-and-access.md#browser-origin-checks) on Chromium, WebKit and Firefox. Confirm the application origin reaches the server and the page URL stays private. Exercise the [two-tab access check](journeys/public-and-access.md#account-changes-during-reads) with a late first-grant notice during sign-in and during a [direct message retry](journeys/messages-and-assistant.md#messages-and-assistant-checks).

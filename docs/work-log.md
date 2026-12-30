@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Guard against physical CSS directions
+
+Added `bun run lint:css` to lint and verification so new physical declarations get logical replacements with file and line numbers. The baseline records 25 existing declarations in 10 of 45 stylesheets. Removing a declaration or file requires lowering or deleting its entry. Counts cannot distinguish a same-file replacement that leaves the total unchanged.
+
+The frozen install, security setup and `bun run verify` passed with 559 tests passing and 20 skipped. The 32 guardrail cases include CLI failures and a live scan. Strict lint and the CSS check passed without warnings. The separate action lint reported five existing suggestions and Vite reported existing build warnings. No application styles or dependencies changed.
+
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 
 The advisory Oxlint pass flags common Lucide actions with visible labels or missing naming and tooltip attributes. Its regression test checks warning severity and a successful exit. The existing strict lint pass still rejects warnings.
