@@ -56,6 +56,13 @@ J29 uses the shared six-second toast for successful saves. Quick recording no lo
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/before` and `.artifacts/verification/after`. All 15 focused cases passed in `e2e/roles.spec.ts` and `e2e/homework.spec.ts`, including switching to a course with homework.
 - UI approved — Independent reviewer visual_review inspected all six pairs. Disabled tabs remained visible, labels fit in both directions and the unrelated assignment and page suggestion were gone. The English portrait attendance message continues below the fold.
 
+## 2026-12-30 Asia/Damascus - Keep homework reports visible on phones
+
+- UI placement — Points → Homework keeps student search and separate sort and filter buttons above Awaiting review and Reviewed. The same toolbar serves Course summary. Select-all stays beside its label.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/{before355,after355,filters355,sort355}`. All 24 synthetic homework browser cases passed, including filtering to Reviewed and sorting in `e2e/homework.spec.ts`.
+- UI approved — Independent points_review reviewer checked all six comparisons and both popups. Arabic mirrored correctly, the reset control fit in landscape and no controls overlapped.
+- Sorting applies to the current page of each section. The offline coverage audit passed for 447 cases. No live records were used.
+
 ## 2026-12-29 Asia/Damascus - Follow the student's memorization direction
 
 J10 now suggests one uncompleted page. Start backward at 604, continue backward after consecutive descending pages, and start forward in a new section such as 582. Same-day entries use database sequence. Only the student summary changed. All 159 Rust web tests passed with disposable PostgreSQL, including the direction examples. The HTTP regression runs in CI. No live student records were used.

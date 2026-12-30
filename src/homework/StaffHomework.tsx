@@ -9,6 +9,9 @@ import {
   setQuery,
   useQueryState,
 } from '../queryState'
+import { TableToolbar, TableControls } from '../DataTable'
+import { FilterPopup } from '../TableFilters'
+import { useDataTable } from '../useDataTable'
 import { createStudentSearch } from '../rankedStudentSearch'
 import { WorkspacePageHeader } from '../WorkspacePageHeader'
 import { WorkspaceSectionLinks } from '../WorkspaceSections'
@@ -396,7 +399,9 @@ export function HomeworkReports({
     !!course,
   )
   const [search, setSearch] = useState('')
-  const [changed, setChanged] = useState('')
+  const changed = summaryView ? '' : query.homeworkType
+  const sections =
+    query.homeworkFilter === 'all' ? (['outstanding', 'reviewed'] as const) : [query.homeworkFilter]
 
   const filters = {
     course,
@@ -409,7 +414,7 @@ export function HomeworkReports({
   }
   const queuePath = homeworkPath('reviews', {
     ...filters,
-    filter: summaryView ? 'all' : 'outstanding',
+    filter: summaryView ? 'all' : query.homeworkFilter === 'unread' ? 'unread' : 'outstanding',
   })
   const list = useHomework(queuePath, userId, reviewsSchema, !!query.homeworkOccurrence)
   const summary = useHomework(
@@ -431,100 +436,165 @@ export function HomeworkReports({
     reviewsSchema,
     !!query.homeworkOccurrence,
   )
+  const reviews = useReviewTable(list.data?.rows, search, ar)
+  const summarySearch = useMemo(() => createStudentSearch(summary.data?.rows ?? []), [summary.data])
+  const students = useDataTable(
+    'homeworkSummary',
+    summarySearch(search),
+    [
+      { id: 'name', label: ar ? 'الطالب' : 'Student', value: (row) => row.name },
+      { id: 'reported', label: ar ? 'أيام مسجلة' : 'Days reported', value: (row) => row.reported },
+      { id: 'grade', label: ar ? 'الدرجة' : 'Grade', value: (row) => row.grade },
+      { id: 'review', label: ar ? 'تحتاج مراجعة' : 'Needs review', value: (row) => row.review },
+    ],
+    false,
+  )
+  const activeFilters = [
+    query.homeworkGroup,
+    query.homeworkFrom,
+    query.homeworkDate,
+    changed,
+    !summaryView
+      ? query.homeworkFilter !== 'all'
+      : ['month', 'custom'].includes(query.homeworkRange),
+  ].filter(Boolean).length
   const selectedRow = detail.data?.rows[0]
   return (
     <>
-      <details
-        hidden={!!query.homeworkOccurrence}
-        className="homework-filters"
-        open={summaryView || !!(query.homeworkFrom || query.homeworkDate || query.homeworkGroup)}
-      >
-        {' '}
-        <summary hidden={summaryView}>{ar ? 'البحث والتصفية' : 'Search and filter'}</summary>
-        <div className="homework-controls">
+      {!query.homeworkOccurrence && (
+        <TableToolbar
+          className="homework-tools"
+          actions={
+            <>
+              {!summaryView ? (
+                <TableControls model={reviews} />
+              ) : (
+                <TableControls model={students} />
+              )}
+              <FilterPopup
+                ar={ar}
+                activeCount={activeFilters}
+                reset={() => {
+                  setQuery({
+                    homeworkGroup: '',
+                    homeworkDate: '',
+                    homeworkFrom: '',
+                    ...(!summaryView
+                      ? { homeworkFilter: 'all', homeworkType: '' }
+                      : { homeworkRange: '' }),
+                  })
+                }}
+              >
+                <div className="homework-filters">
+                  {groupOptions.data && (
+                    <label className="homework-field">
+                      {ar ? 'المجموعة' : 'Group'}
+                      <select
+                        value={query.homeworkGroup}
+                        onChange={(event) => {
+                          setQuery({ homeworkGroup: event.currentTarget.value })
+                        }}
+                      >
+                        <option value="">{ar ? 'جميع المجموعات' : 'All groups'}</option>
+                        {groupOptions.data.groups.map((group) => (
+                          <option key={group.id} value={group.id}>
+                            {group.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {!summaryView ? (
+                    <>
+                      <label className="homework-field">
+                        {ar ? 'حالة السجل' : 'Report status'}
+                        <select
+                          value={query.homeworkFilter}
+                          onChange={(event) => {
+                            setQuery({ homeworkFilter: event.currentTarget.value })
+                          }}
+                        >
+                          <option value="outstanding">
+                            {ar ? 'تحتاج مراجعة' : 'Needs review'}
+                          </option>
+                          <option value="all">{ar ? 'الكل' : 'All'}</option>
+                          <option value="reviewed">{ar ? 'تمت المراجعة' : 'Reviewed'}</option>
+                          <option value="unread">{ar ? 'غير مقروءة' : 'Unread'}</option>
+                        </select>
+                      </label>
+                      <label className="homework-field">
+                        {ar ? 'نوع السجل' : 'Report type'}
+                        <select
+                          value={changed}
+                          onChange={(event) => {
+                            setQuery({ homeworkType: event.currentTarget.value })
+                          }}
+                        >
+                          <option value="">{ar ? 'الكل' : 'All'}</option>
+                          <option value="new">{ar ? 'جديد' : 'New'}</option>
+                          <option value="changed">{ar ? 'معدّل' : 'Changed'}</option>
+                        </select>
+                      </label>
+                    </>
+                  ) : (
+                    <label className="homework-field">
+                      {ar ? 'الفترة' : 'Date range'}
+                      <select
+                        value={query.homeworkRange === 'all' ? 'week' : query.homeworkRange}
+                        onChange={(event) =>
+                          setQuery({
+                            homeworkRange: event.currentTarget.value,
+                            homeworkFrom: '',
+                            homeworkDate: '',
+                          })
+                        }
+                      >
+                        <option value="week">{ar ? 'آخر ٧ أيام' : 'Last 7 days'}</option>
+                        <option value="month">{ar ? 'آخر ٣٠ يومًا' : 'Last 30 days'}</option>
+                        <option value="custom">{ar ? 'فترة مخصصة' : 'Custom dates'}</option>
+                      </select>
+                    </label>
+                  )}
+                  {(!summaryView || query.homeworkRange === 'custom') && (
+                    <>
+                      <label className="homework-field">
+                        {ar ? 'من' : 'From'}
+                        <input
+                          type="date"
+                          value={query.homeworkFrom}
+                          onChange={(event) => {
+                            setQuery({ homeworkFrom: event.currentTarget.value })
+                          }}
+                        />
+                      </label>
+                      <label className="homework-field">
+                        {ar ? 'إلى' : 'Through'}
+                        <input
+                          type="date"
+                          value={query.homeworkDate}
+                          onChange={(event) => {
+                            setQuery({ homeworkDate: event.currentTarget.value })
+                          }}
+                        />
+                      </label>
+                    </>
+                  )}
+                </div>
+              </FilterPopup>
+            </>
+          }
+        >
           <label className="homework-field">
-            {ar ? 'بحث عن طالب' : 'Find a student'}
             <input
               type="search"
+              aria-label={ar ? 'بحث عن طالب' : 'Find a student'}
+              placeholder={ar ? 'بحث عن طالب' : 'Find a student'}
               value={search}
               onChange={(event) => setSearch(event.currentTarget.value)}
             />
           </label>
-          {groupOptions.data && (
-            <label className="homework-field">
-              {ar ? 'المجموعة' : 'Group'}
-              <select
-                value={query.homeworkGroup}
-                onChange={(event) => {
-                  setQuery({ homeworkGroup: event.currentTarget.value })
-                }}
-              >
-                <option value="">{ar ? 'جميع المجموعات' : 'All groups'}</option>
-                {groupOptions.data.groups.map((group) => (
-                  <option key={group.id} value={group.id}>
-                    {group.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {!summaryView ? (
-            <>
-              <label className="homework-field">
-                {ar ? 'نوع السجل' : 'Report type'}
-                <select
-                  value={changed}
-                  onChange={(event) => {
-                    setChanged(event.currentTarget.value)
-                  }}
-                >
-                  <option value="">{ar ? 'الكل' : 'All'}</option>
-                  <option value="new">{ar ? 'جديد' : 'New'}</option>
-                  <option value="changed">{ar ? 'معدّل' : 'Changed'}</option>
-                </select>
-              </label>
-            </>
-          ) : (
-            <label className="homework-field">
-              {ar ? 'الفترة' : 'Date range'}
-              <select
-                value={query.homeworkRange === 'all' ? 'week' : query.homeworkRange}
-                onChange={(event) =>
-                  setQuery({
-                    homeworkRange: event.currentTarget.value,
-                    homeworkFrom: '',
-                    homeworkDate: '',
-                  })
-                }
-              >
-                <option value="week">{ar ? 'آخر ٧ أيام' : 'Last 7 days'}</option>
-                <option value="month">{ar ? 'آخر ٣٠ يومًا' : 'Last 30 days'}</option>
-                <option value="custom">{ar ? 'فترة مخصصة' : 'Custom dates'}</option>
-              </select>
-            </label>
-          )}
-          {(!summaryView || query.homeworkRange === 'custom') && (
-            <>
-              <label className="homework-field">
-                {ar ? 'من' : 'From'}
-                <input
-                  type="date"
-                  value={query.homeworkFrom}
-                  onChange={(event) => setQuery({ homeworkFrom: event.currentTarget.value })}
-                />
-              </label>
-              <label className="homework-field">
-                {ar ? 'إلى' : 'Through'}
-                <input
-                  type="date"
-                  value={query.homeworkDate}
-                  onChange={(event) => setQuery({ homeworkDate: event.currentTarget.value })}
-                />
-              </label>
-            </>
-          )}
-        </div>
-      </details>
+        </TableToolbar>
+      )}
       {query.homeworkOccurrence && (
         <section className="homework-detail" aria-label={ar ? 'تفاصيل الواجب' : 'Report details'}>
           <button
@@ -548,7 +618,7 @@ export function HomeworkReports({
                 detail.retry()
               }}
               next={() => {
-                const next = list.data?.rows.find(
+                const next = reviews.rows.find(
                   (item) => item.outstanding && item.id !== selectedRow.id,
                 )
                 setQuery({ homeworkOccurrence: next?.id ?? '' })
@@ -579,19 +649,19 @@ export function HomeworkReports({
             summary.data && (
               <CourseSummary
                 data={summary.data}
-                search={search}
+                rows={students.rows}
                 open={(occurrence) => openChildView({ homeworkOccurrence: occurrence })}
               />
             )
           )
         ) : (
-          (['outstanding', 'reviewed'] as const).map((filter) => {
+          sections.map((filter) => {
             const path = homeworkPath('reviews', { ...filters, filter })
             return (
               <ReviewSection
                 key={path}
                 path={path}
-                pending={filter === 'outstanding'}
+                filter={filter}
                 search={search}
                 userId={userId}
                 canWrite={canWrite}
@@ -604,16 +674,34 @@ export function HomeworkReports({
   )
 }
 
+function useReviewTable(data: Review[] | undefined, search: string, ar: boolean) {
+  const rows = useMemo(() => (data ?? []).map((row) => ({ ...row, name: row.student })), [data])
+  const searchRows = useMemo(() => createStudentSearch(rows), [rows])
+  return useDataTable(
+    'homeworkReviews',
+    searchRows(search),
+    [
+      { id: 'name', label: ar ? 'الطالب' : 'Student', value: (row) => row.student },
+      { id: 'date', label: ar ? 'التاريخ' : 'Date', value: (row) => row.date },
+      {
+        id: 'grade',
+        label: ar ? 'الدرجة' : 'Grade',
+        value: (row) => (row.outstanding ? row.grade : row.officialGrade),
+      },
+    ],
+    false,
+  )
+}
 function ReviewSection({
   path,
-  pending,
+  filter,
   search,
   userId,
   canWrite,
   showCourse,
 }: {
   path: string
-  pending: boolean
+  filter: 'unread' | 'outstanding' | 'reviewed'
   search: string
   userId: string
   canWrite: boolean
@@ -623,19 +711,20 @@ function ReviewSection({
   const ar = language === 'ar'
   const [before, setBefore] = useState('')
   const list = useHomework(before ? path + '&before=' + before : path, userId, reviewsSchema)
-  const rows = useMemo(
-    () => (list.data?.rows ?? []).map((row) => ({ ...row, name: row.student })),
-    [list.data],
-  )
-  const searchRows = useMemo(() => createStudentSearch(rows), [rows])
-  const visible = searchRows(search)
-  const heading = pending
-    ? ar
-      ? 'بانتظار المراجعة'
-      : 'Awaiting review'
-    : ar
-      ? 'تمت المراجعة'
-      : 'Reviewed'
+  const visible = useReviewTable(list.data?.rows, search, ar).rows
+  const pending = filter === 'outstanding'
+  const heading =
+    filter === 'unread'
+      ? ar
+        ? 'غير مقروءة'
+        : 'Unread'
+      : pending
+        ? ar
+          ? 'بانتظار المراجعة'
+          : 'Awaiting review'
+        : ar
+          ? 'تمت المراجعة'
+          : 'Reviewed'
   return (
     <section className="panel homework-review-section" aria-label={heading}>
       <h2>
@@ -662,7 +751,7 @@ function ReviewSection({
           canWrite={canWrite}
           showCourse={showCourse}
           empty={
-            search || before
+            search || before || filter === 'unread'
               ? ar
                 ? 'لا سجلات في هذا العرض.'
                 : 'No reports in this view.'
@@ -861,17 +950,15 @@ function ReviewList({
 
 function CourseSummary({
   data,
-  search,
+  rows,
   open,
 }: {
   data: z.infer<typeof courseSummarySchema>
-  search: string
+  rows: z.infer<typeof courseSummarySchema>['rows']
   open: (occurrence: string) => void
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
-  const lookup = useMemo(() => createStudentSearch(data.rows), [data.rows])
-  const rows = lookup(search)
   const states = {
     missing: ar ? 'بلا سجل' : 'No report',
     unscheduled: ar ? 'بلا واجب' : 'Not scheduled',

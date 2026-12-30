@@ -100,6 +100,11 @@ export function useQueryState() {
     homeworkDate: z.iso.date().safeParse(query.get('homeworkDate')).data ?? '',
     homeworkFrom: z.iso.date().safeParse(query.get('homeworkFrom')).data ?? '',
     homeworkGroup: z.uuid().safeParse(query.get('homeworkGroup')).data ?? '',
+    homeworkType: z.enum(['', 'new', 'changed']).catch('').parse(query.get('homeworkType')),
+    homeworkFilter: z
+      .enum(['all', 'unread', 'outstanding', 'reviewed'])
+      .catch('all')
+      .parse(query.get('homeworkFilter')),
     homeworkMetric: z
       .enum(['all', 'pages', 'assessments', 'manual', 'homework'])
       .catch('all')
