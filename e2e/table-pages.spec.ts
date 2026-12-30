@@ -196,7 +196,7 @@ async function syntheticTables(
           attendance: [
             { courseId, date: '2026-11-14', status: 'absent', course: 'Alpha course' },
             { courseId, date: '2026-11-12', status: 'present', course: 'Alpha course' },
-            { courseId, date: '2026-11-13', status: 'excused', course: 'Alpha course' },
+            { courseId, date: '2026-10-13', status: 'excused', course: 'Alpha course' },
           ],
         },
       })
@@ -1225,7 +1225,7 @@ test(
 )
 
 test(
-  'student portal dates sort chronologically and combine course/status filters',
+  'student portal calendar shows read-only attendance by month and day',
   { tag: '@offline' },
   async ({ page }) => {
     const { writes } = await syntheticTables(page, 'student')
@@ -1237,12 +1237,23 @@ test(
         .locator('dd'),
     ).toHaveText('Assigned A')
     await offlineCheckpoint(page, 'signed-in')
-    const table = page.locator('table')
+
+    const table = page.locator('.student-calendar-grid')
     for (const ar of [false, true]) {
       if (ar) await clickAccountAction(page, 'العربية')
       const title = page.getByRole('heading', { name: ar ? 'حضوري' : 'My attendance' })
       const refresh = page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true })
-      await expect(table.locator('tbody tr')).toHaveCount(3)
+      const details = page.locator('.student-calendar-details')
+      await expect(details.locator('time')).toHaveAttribute('datetime', '2026-11-14')
+      await table.locator('time[datetime="2026-11-12"]').click()
+      await expect(details.locator('[data-status="present"]')).toBeVisible()
+      await expect(page.getByRole('radio')).toHaveCount(0)
+      const months = page.locator('.student-calendar-month button')
+      await months.first().click()
+      await expect(details.locator('time')).toHaveAttribute('datetime', '2026-10-13')
+      await expect(months.first()).toBeDisabled()
+      await months.last().click()
+      await expect(months.last()).toBeDisabled()
       for (const width of [320, 360, 390, 1280]) {
         await page.setViewportSize({ width, height: 844 })
         const heading = await title.boundingBox()
@@ -1254,36 +1265,6 @@ test(
         )
       }
     }
-    await clickAccountAction(page, 'English')
-    await everyColumn(table, 3)
-    await sortFromToolbar(page, { column: 'date' })
-    await expect(table.locator('tbody tr td:nth-child(2)')).toHaveText([
-      '2026-11-12',
-      '2026-11-13',
-      '2026-11-14',
-    ])
-    await page.getByRole('button', { name: 'Filter options' }).click()
-    await page.getByLabel('Add filter').selectOption({ label: 'Course' })
-    await page.getByLabel('Filter Course', { exact: true }).fill('Alpha')
-    await page.getByLabel('Add filter').selectOption({ label: 'Status' })
-    await page.getByLabel('Filter Status', { exact: true }).selectOption({ label: 'present' })
-    await page.getByRole('button', { name: 'Remove filter Status' }).click()
-    await page.getByLabel('Add filter').selectOption({ label: 'Status' })
-    await page.getByLabel('Filter Status', { exact: true }).selectOption({ label: 'present' })
-    await expect(table.locator('tbody tr')).toHaveCount(1)
-    await expect(table.locator('tbody')).toContainText('2026-11-12')
-    await page.reload()
-    await expect(table.locator('tbody tr')).toHaveCount(1)
-    await page.getByRole('button', { name: 'Sort options' }).click()
-    await page.getByRole('button', { name: 'Reset sort', exact: true }).click()
-    await page.getByRole('button', { name: 'Filter options' }).click()
-    await expect(page.getByLabel('Filter Course', { exact: true })).toHaveValue('Alpha')
-    await expect(
-      page.getByLabel('Filter Status', { exact: true }).locator('option:checked'),
-    ).toHaveText('present')
-    await expect(table.locator('tbody tr')).toHaveCount(1)
-    await page.getByRole('button', { name: 'Clear filters' }).click()
-    await expect(table.locator('tbody tr')).toHaveCount(3)
     expect(writes).toEqual([])
   },
 )

@@ -175,7 +175,7 @@ for (const blocked of [false, true]) {
         }),
       )
       await page.goto('/?page=app')
-      await expect(page.getByRole('cell', { name: date })).toBeVisible()
+      await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
       const persistent = await page.evaluate(() =>
         JSON.parse(localStorage.getItem('ashbal-local-grant') ?? 'null'),
       )
@@ -479,7 +479,7 @@ test(
     await page.route('**/api/device-accounts', (route) => route.fulfill({ json: { accounts: [] } }))
 
     await page.goto('/?page=app')
-    await expect(page.getByRole('cell', { name: date })).toBeVisible()
+    await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
     await expect
       .poll(() => storedReplicas(page))
       .toBe(
@@ -494,40 +494,40 @@ test(
 
     await page.evaluate(() => navigator.serviceWorker.ready)
     await page.reload()
-    await expect(page.getByRole('cell', { name: date })).toBeVisible()
+    await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
     attendanceUnavailable = true
     await page.getByRole('button', { name: 'Refresh', exact: true }).click()
     await expect(
       page.getByRole('status').filter({ hasText: 'Showing attendance saved' }),
     ).toBeVisible()
-    await expect(page.getByRole('cell', { name: date })).toBeVisible()
+    await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
     await expect(page.getByRole('main')).not.toContainText('synthetic-private-note')
     attendanceUnavailable = false
     connected = false
     await context.setOffline(true)
     await page.reload()
     await expect(page.getByText('Offline', { exact: true })).toBeVisible()
-    await expect(page.getByRole('cell', { name: date })).toBeVisible()
+    await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
 
     hold = new Promise<void>((resolve) => (release = resolve))
     connected = true
     await context.setOffline(false)
     await page.reload()
-    await expect(page.getByRole('cell', { name: date })).toBeVisible()
+    await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
     await expect(page.getByText('Offline', { exact: true })).toHaveCount(0)
 
     active = false
     finishingAttendance = new Promise<void>((resolve) => (finishAttendance = resolve))
     release()
     await expect(page.getByRole('alert')).toContainText('no longer has access')
-    await expect(page.getByRole('cell', { name: date })).toHaveCount(0)
+    await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toHaveCount(0)
 
     assigned = otherStudentId
     active = true
     await page.reload()
     await expect(page.getByText('Loading records…')).toBeVisible()
     await expect(page.getByText('Cached Student', { exact: true })).toHaveCount(0)
-    await expect(page.getByRole('cell', { name: date })).toHaveCount(0)
+    await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toHaveCount(0)
     finishAttendance()
     await expect(page.getByText('New Student', { exact: true })).toBeVisible()
   },
@@ -605,10 +605,9 @@ test(
 
 for (const language of ['en', 'ar']) {
   test(
-    `a long student history can be filtered down to its oldest day offline in ${language}`,
+    `a long student history can be browsed back to its oldest day offline in ${language}`,
     { tag: ['@offline', '@landscape'] },
     async ({ context, page }) => {
-      const ar = language === 'ar'
       const attendance = Array.from({ length: 240 }, (_, index) => ({
         courseId,
         date: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
@@ -651,36 +650,34 @@ for (const language of ['en', 'ar']) {
         route.fulfill({ json: { accounts: [] } }),
       )
       await page.goto('/?page=app')
-      const table = page.getByRole('table')
-      const rows = table.locator('tbody tr')
+      const selected = page.locator('.student-calendar-details time')
       const oldest = attendance[0].date
       const latest = attendance[attendance.length - 1].date
-      await expect(rows.first()).toContainText(latest)
+      await expect(selected).toHaveAttribute('datetime', latest)
       await expect.poll(() => storedReplicas(page)).toContain(oldest)
       await page.evaluate(() => navigator.serviceWorker.ready)
       online = false
       await context.setOffline(true)
       await page.reload()
-      await expect(rows.first()).toContainText(latest)
-      await expect(table).toHaveAttribute('aria-rowcount', '241')
-      const trigger = page.getByRole('button', { name: ar ? 'خيارات التصفية' : 'Filter options' })
-      await trigger.click()
-      const filters = page.getByRole('dialog', { name: ar ? 'خيارات التصفية' : 'Filter options' })
-      await filters
-        .getByRole('combobox', { name: ar ? 'إضافة تصفية' : 'Add filter' })
-        .selectOption('date')
-      await filters.getByRole('searchbox').fill(oldest)
-      await expect(rows).toHaveCount(1)
-      await expect(rows.first()).toContainText(oldest)
-      await expect(table).toHaveAttribute('aria-rowcount', '2')
+      await expect(selected).toHaveAttribute('datetime', latest)
+      const months = page.locator('.student-calendar-month button')
+      const days = page.locator('.student-calendar-grid time')
+      await expect(months.last()).toBeDisabled()
+      const dates = attendance.map((item) => item.date)
+      for (const month of new Set(dates.map((day) => day.slice(0, 7)).reverse())) {
+        if (!latest.startsWith(month)) await months.first().click()
+        await expect
+          .poll(() =>
+            days.evaluateAll((items) => items.map((item) => item.getAttribute('datetime'))),
+          )
+          .toEqual(dates.filter((day) => day.startsWith(month)))
+      }
+      await expect(months.first()).toBeDisabled()
+      await days.first().click()
+      await expect(selected).toHaveAttribute('datetime', oldest)
+      await expect(page.locator('.student-calendar-details [data-status="excused"]')).toBeVisible()
       await page.reload()
-      await expect(rows).toHaveCount(1)
-      await expect(rows.first()).toContainText(oldest)
-      await trigger.click()
-      await filters.getByRole('button', { name: ar ? 'مسح التصفية' : 'Clear filters' }).click()
-      await expect(rows).toHaveCount(attendance.length)
-      await expect(rows.first()).toContainText(latest)
-      await expect(rows.last()).toContainText(oldest)
+      await expect(selected).toHaveAttribute('datetime', latest)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       )

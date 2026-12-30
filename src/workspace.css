@@ -1151,7 +1151,8 @@
   }
 }
 
-.student-details {
+.student-details,
+.student-history:has(.student-calendar) {
   --student-divider: #e8e4d4;
   container-type: inline-size;
 }
@@ -1161,7 +1162,7 @@
 .student-details :is(.student-details-overview, .student-details-flags) {
   padding-block: 0.625rem;
 }
-:root[data-theme='dark'] :is(.student-details, .attendance-table) {
+:root[data-theme='dark'] :is(.student-details, .student-history, .attendance-table) {
   --student-divider: var(--dark-border);
 }
 .student-course-warning {
@@ -2198,6 +2199,10 @@ button.student-calendar-day {
 .student-overview {
   margin-block-end: 1rem;
 }
+/* Leave room for the floating link when scrolled to the selected day. */
+.student-history:has(.student-calendar) {
+  margin-block-end: 2rem;
+}
 .student-identity dt,
 .student-today {
   color: var(--workspace-muted);
@@ -2404,15 +2409,15 @@ button.student-score:focus-visible {
 .student-history [data-status='excused'] {
   color: var(--dark-excused, #844b17);
 }
-.student-history [data-status] {
+.student-history :is(.student-counts, .compact-record-table) [data-status] {
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
-.student-history td span {
+.student-history .compact-record-table td span {
   border-radius: 1rem;
   padding: 0.15rem 0.4rem;
   font-weight: 600;
 }
-.student-history td:not(:first-child) {
+.student-history .compact-record-table td:not(:first-child) {
   white-space: nowrap;
 }
 .student-today {
@@ -2432,7 +2437,7 @@ button.student-score:focus-visible {
   .student-history .compact-record-table :is(th, td) {
     padding-inline: 0.25rem;
   }
-  .student-history td span {
+  .student-history .compact-record-table td span {
     padding-inline: 0.25rem;
   }
   .student-total,

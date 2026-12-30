@@ -593,7 +593,7 @@
   {
     "reason": "A prepared student can read their own cached attendance. Opening points from a cold start requires a connection. Loaded lists remain in memory during a disconnect and are cleared on course or account change. The access replica removes the visible data following confirmed withdrawal.",
     "tests": [
-      "table-pages.spec.ts :: student portal dates sort chronologically and combine course/status filters",
+      "table-pages.spec.ts :: student portal calendar shows read-only attendance by month and day",
       "role-replica.spec.ts :: warm attendance is scoped to the last grant and disappears on confirmed withdrawal"
     ],
     "benchmark": ["student-portal"],
@@ -686,7 +686,7 @@
     "tests": [
       "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar",
       "table-pages.spec.ts :: wide student details align profile fields, attendance and notes",
-      "table-pages.spec.ts :: student portal dates sort chronologically and combine course/status filters",
+      "table-pages.spec.ts :: student portal calendar shows read-only attendance by month and day",
       "table-controls.spec.ts :: table filtering preserves marks on hidden students",
       "table-pages.spec.ts :: course list controls share the heading row at the opposite edge"
     ],
