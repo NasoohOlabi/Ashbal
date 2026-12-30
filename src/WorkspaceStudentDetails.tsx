@@ -4,7 +4,15 @@ import { bilingual, isNumericValueInRange, NumericField } from './ui'
 import { Toggle } from '@base-ui/react/toggle'
 import { PhoneNumber } from './PhoneNumber'
 import { StudentContactPhoneList, StudentContactPhones } from './StudentContactPhones'
-import { studentContactPhoneValues } from './studentContactPhoneValues'
+import {
+  studentContactPhoneValues,
+  studentPhoneDraft,
+  studentPhoneLabel,
+  studentPhoneRows,
+  studentPhoneSaveValues,
+  studentPrimaryPhone,
+  type PhoneField,
+} from './studentContactPhoneValues'
 import { studentDisplayName } from './studentSearch'
 import {
   BookOpen,
@@ -289,9 +297,9 @@ export function StudentDetails({
           )}
           <div className="student-detail-meta">
             <span>
-              <span className="sr-only">
-                {ar ? '\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062a\u0641' : 'Phone'}:{' '}
-              </span>
+              {student.whatsapp && studentPhoneRows(student)[0] && (
+                <span>{studentPhoneLabel(student, studentPhoneRows(student)[0].field, ar)}: </span>
+              )}
               {student.whatsapp ? (
                 <PhoneNumber value={student.whatsapp} part="dial" />
               ) : ar ? (
@@ -669,8 +677,10 @@ function TeacherStudentForm({
   const [firstName, setFirstName] = useState(student.firstName ?? student.name)
   const [lastName, setLastName] = useState(student.lastName ?? '')
   const group = student.group
-  const [whatsapp, setWhatsapp] = useState(student.whatsapp ?? '')
-  const [contactPhones, setContactPhones] = useState(() => studentContactPhoneValues(student))
+  const [primaryPhone, setPrimaryPhone] = useState<PhoneField | null>(
+    () => studentPhoneRows(student).find((row) => row.primary)?.field ?? null,
+  )
+  const [contactPhones, setContactPhones] = useState(() => studentPhoneDraft(student))
   const [location, setLocation] = useState(student.location ?? '')
   const [birthYear, setBirthYear] = useState(student.birthYear?.toString() ?? '')
   const [busy, setBusy] = useState(false)
@@ -698,8 +708,8 @@ function TeacherStudentForm({
           firstName,
           lastName,
           group,
-          whatsapp: whatsapp.trim() || null,
-          ...studentContactPhoneValues(contactPhones),
+          whatsapp: studentPrimaryPhone(contactPhones, primaryPhone),
+          ...studentPhoneSaveValues(contactPhones, primaryPhone, student),
           location: location.trim() || null,
           birthYear: trimmedBirthYear ? Number(trimmedBirthYear) : null,
           expected,
@@ -756,17 +766,6 @@ function TeacherStudentForm({
           />
         </label>
         <label>
-          {ar ? '\u0631\u0642\u0645 \u0648\u0627\u062a\u0633\u0627\u0628' : 'WhatsApp number'}
-          <input
-            placeholder="09xx xxx xxx"
-            type="tel"
-            maxLength={40}
-            dir="ltr"
-            value={whatsapp}
-            onChange={(e) => setWhatsapp(e.target.value)}
-          />
-        </label>
-        <label>
           {ar ? '\u0627\u0644\u0645\u0646\u0637\u0642\u0629' : 'Location'}
           <input
             placeholder={ar ? 'المدينة أو الحي' : 'City or neighborhood'}
@@ -789,6 +788,8 @@ function TeacherStudentForm({
       </div>
       <StudentContactPhones
         phones={contactPhones}
+        preferred={primaryPhone}
+        onPrimaryChange={setPrimaryPhone}
         onChange={setContactPhones}
         ar={ar}
         readOnly={disabled || busy}

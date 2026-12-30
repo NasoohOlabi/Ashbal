@@ -1414,7 +1414,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await page.getByLabel('Last name').fill('Student')
   await expect(page.getByLabel('Level', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Course level')).toHaveCount(0)
-  await page.getByLabel('WhatsApp number').fill('+963 123')
+  await page.getByLabel('Phone number: Unspecified').fill('+963 123')
   await page.getByLabel('Location').fill('Area')
   await page.getByLabel('Birth year').fill('2000')
   await expect(page.getByLabel('Teacher', { exact: true })).toHaveCount(0)

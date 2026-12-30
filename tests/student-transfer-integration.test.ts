@@ -587,9 +587,11 @@ integration(
         await target.query('TRUNCATE neon_auth."user", public.teachers, public.courses CASCADE')
       const pointsVisibility = '050-course-points-visibility.sql'
       const rosterPhotos = '051-roster-photos.sql'
+      const primaryPhone = '068-primary-phone.sql'
       const migrations = (await readdir('neon'))
         .filter(
-          (name) => name.endsWith('.sql') && name !== pointsVisibility && name !== rosterPhotos,
+          (name) =>
+            name.endsWith('.sql') && ![pointsVisibility, rosterPhotos, primaryPhone].includes(name),
         )
         .sort()
       for (const pool of current) {
@@ -648,11 +650,17 @@ integration(
       run('compare', beforePhotos, urls[0], false)
       await source.query('UPDATE students SET roster_photo = $1 WHERE id = $2', [photo, student])
       await migrate(source, `neon/${rosterPhotos}`)
-      const currentFile = resolve(directory, 'v28.json')
+      const beforePhones = resolve(directory, 'v28.json')
+      run('export', beforePhones, urls[0])
+      for (const pool of current) await migrate(pool, `neon/${primaryPhone}`)
+      run('compare', beforePhones, urls[0])
+      await source.query("UPDATE students SET unspecified_phone = '01005' WHERE id = $1", [student])
+      run('compare', beforePhones, urls[0], false)
+      const currentFile = resolve(directory, 'v29.json')
       run('export', currentFile, urls[0])
       const currentBackup = z
         .object({
-          version: z.literal(28),
+          version: z.literal(29),
           tables: z.array(
             z.object({ name: z.string(), rows: z.array(z.record(z.string(), z.json())) }),
           ),
@@ -694,7 +702,7 @@ integration(
       expect(
         (
           await targets[0].query(
-            'SELECT personal_phone, father_phone, mother_phone, other_phone, other_phone_label FROM students WHERE id = $1',
+            'SELECT personal_phone, father_phone, mother_phone, other_phone, other_phone_label, unspecified_phone FROM students WHERE id = $1',
             [student],
           )
         ).rows,
@@ -705,6 +713,7 @@ integration(
           mother_phone: '01003',
           other_phone: '01004',
           other_phone_label: 'Home',
+          unspecified_phone: '01005',
         },
       ])
       const groups = await targets[0].query(

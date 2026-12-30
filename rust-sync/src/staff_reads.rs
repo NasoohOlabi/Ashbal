@@ -52,7 +52,7 @@ const NOTEBOOK_DELETED_FIELD: &str =
     "CASE WHEN s.deleted_at IS NOT NULL THEN '{\"deleted\":true}'::jsonb ELSE '{}'::jsonb END";
 const CONTACT_FIELDS: &str = " || jsonb_strip_nulls(jsonb_build_object(
     'personalPhone',s.personal_phone,'fatherPhone',s.father_phone,'motherPhone',s.mother_phone,
-    'otherPhone',s.other_phone,'otherPhoneLabel',s.other_phone_label))";
+    'otherPhone',s.other_phone,'otherPhoneLabel',s.other_phone_label,'unspecifiedPhone',s.unspecified_phone))";
 
 fn student_name_projection(all_students: bool) -> (String, &'static str) {
     // The existing qualifier decides which peers count. The prefilter only

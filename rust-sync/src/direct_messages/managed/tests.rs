@@ -73,7 +73,7 @@ async fn organization_queue_dispatch_and_cancel() {
     tx.execute("INSERT INTO course_enrollments(id,course_id,student_id) VALUES(gen_random_uuid(),$1::text::uuid,$2::text::uuid)",&[course,student]).await.unwrap();
     tx.execute(
         "INSERT INTO wa_permission(student,field,phone,purposes,language,source,verifier,revision)
-         VALUES($1::text::uuid,'mother',$2,'{general,announcement}','en','phone',$3::text::uuid,$4::text::uuid)",
+         VALUES($1::text::uuid,'primary',$2,'{general,announcement}','en','phone',$3::text::uuid,$4::text::uuid)",
         &[student, &phone, me, permission],
     ).await.unwrap();
     tx.execute(

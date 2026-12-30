@@ -23,6 +23,7 @@ export const studentContactPhoneSchema = z.object({
   motherPhone: optionalContactText(40),
   otherPhone: optionalContactText(40),
   otherPhoneLabel: optionalContactText(60),
+  unspecifiedPhone: optionalContactText(40),
 })
 export const studentContactPhoneFields = studentContactPhoneSchema.keyof().options
 export const studentContactPhoneMask = {
@@ -31,6 +32,7 @@ export const studentContactPhoneMask = {
   motherPhone: true,
   otherPhone: true,
   otherPhoneLabel: true,
+  unspecifiedPhone: true,
 } as const
 
 export const neonTeacherSchema = z.object({

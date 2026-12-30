@@ -9,6 +9,11 @@ import {
 type SearchStudent = Parameters<typeof studentDisplayName>[0] & {
   groupName?: string
   whatsapp?: string | null
+  personalPhone?: string | null
+  fatherPhone?: string | null
+  motherPhone?: string | null
+  otherPhone?: string | null
+  unspecifiedPhone?: string | null
 } & ({ studentId: string } | { id: string })
 
 type Ranking = {
@@ -142,7 +147,16 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
       labelIndex: indexOf(label),
       group,
       groupIndex: group ? indexOf(group) : -1,
-      phone: roster && student.whatsapp ? phoneDigits(student.whatsapp) : '',
+      phones: roster
+        ? [
+            student.whatsapp,
+            student.personalPhone,
+            student.fatherPhone,
+            student.motherPhone,
+            student.otherPhone,
+            student.unspecifiedPhone,
+          ].map((phone) => phoneDigits(phone ?? ''))
+        : [],
     }
   })
   let fuse: Fuse<string> | undefined
@@ -198,7 +212,9 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
     if (roster) {
       const number = phoneDigits(query)
       if (number)
-        return entries.filter(({ phone }) => phone.includes(number)).map(({ student }) => student)
+        return entries
+          .filter(({ phones }) => phones.some((phone) => phone.includes(number)))
+          .map(({ student }) => student)
     }
     const term = normalizeSearchText(query)
     if (last?.term !== term) {

@@ -108,43 +108,55 @@
   border: 1px solid var(--dark-border, #dce9e8);
   border-radius: 0.75rem;
   background: var(--dark-navigation, #f8fbfa);
+  padding: 0.75rem;
+  min-width: 0;
 }
-.student-contact-phones-trigger {
+.student-contact-phones > p {
+  margin: 0.25rem 0;
+}
+.student-contact-phone-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: end;
   gap: 0.5rem;
+  min-width: 0;
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--dark-border, #dce9e8);
+}
+.student-contact-phone-row > label:not(.student-contact-primary) {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.student-contact-phone-row select,
+.student-contact-phone-row input:not([type='radio']) {
   width: 100%;
+  box-sizing: border-box;
   min-height: 44px;
-  padding-inline: 0.75rem;
-  border-radius: 0.75rem;
-  color: var(--dark-accent, var(--site-primary));
-  font-size: 0.875rem;
-  font-weight: 600;
-  text-align: start;
 }
-.student-contact-phones-trigger:is(:hover, [aria-expanded='true']) {
-  background: color-mix(in srgb, currentColor 7%, transparent);
+.student-contact-primary {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
 }
-.student-contact-phones-trigger svg {
+.workspace .student-contact-primary input[type='radio'] {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  padding: 0;
   flex: none;
+  accent-color: var(--site-primary);
 }
-.student-contact-phones-trigger[aria-expanded='true'] svg {
-  transform: rotate(180deg);
+.student-contact-phone-row > button,
+.student-contact-phones-body > button {
+  min-height: 44px;
 }
 .student-contact-phones-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
-  padding: 0.75rem;
-}
-.student-contact-phone-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: 0.75rem;
-}
-.student-contact-phone-fields input {
-  width: 100%;
-  min-height: 44px;
+  padding-block: 0.75rem;
 }
 .account-editor {
   margin-block-start: 0.75rem;

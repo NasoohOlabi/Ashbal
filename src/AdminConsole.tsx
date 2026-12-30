@@ -7,7 +7,15 @@ import { CopyableInvitation, InviteAccounts, type Invitation } from './InviteAcc
 import { PhoneNumber } from './PhoneNumber'
 import { StudentContactPhones } from './StudentContactPhones'
 import { StudentCourseMemberships } from './StudentCourseMemberships'
-import { studentContactPhoneChanges, studentContactPhoneValues } from './studentContactPhoneValues'
+import {
+  studentContactPhoneChanges,
+  studentContactPhoneValues,
+  studentPhoneDraft,
+  studentPhoneRows,
+  studentPhoneSaveValues,
+  studentPrimaryPhone,
+  type PhoneField,
+} from './studentContactPhoneValues'
 import { TableHeader, TableToolbar } from './DataTable'
 import { matchesText, studentDisplayName, studentNameColumns } from './studentSearch'
 import { useDataTable } from './useDataTable'
@@ -1460,11 +1468,11 @@ function StudentForm({
       firstName,
       lastName,
       fatherName,
-      whatsapp,
       location,
       birthYear,
       active,
       contactPhones,
+      primaryPhone,
     },
     change,
   ] = useRecordDraft({
@@ -1472,11 +1480,11 @@ function StudentForm({
     firstName: record?.firstName ?? '',
     lastName: record?.lastName ?? '',
     fatherName: record?.fatherName ?? '',
-    whatsapp: record?.whatsapp ?? '',
     location: record?.location ?? '',
     birthYear: record?.birthYear?.toString() ?? '',
     active: record?.active ?? true,
-    contactPhones: studentContactPhoneValues(record),
+    contactPhones: studentPhoneDraft(record),
+    primaryPhone: studentPhoneRows(record).find((row) => row.primary)?.field ?? null,
   })
   const [requirement, setRequirement] = useState<'father' | 'year' | null>(null)
   const [nameError, setNameError] = useState<
@@ -1559,8 +1567,11 @@ function StudentForm({
           lastName,
           fatherName: father || (student?.fatherName ? null : undefined),
           group,
-          whatsapp: whatsapp || null,
-          ...studentContactPhoneChanges(contactPhones, savedContactPhones),
+          whatsapp: studentPrimaryPhone(contactPhones, primaryPhone),
+          ...studentContactPhoneChanges(
+            studentPhoneSaveValues(contactPhones, primaryPhone, student),
+            savedContactPhones,
+          ),
           location: location || null,
           birthYear: year ? Number(year) : null,
           teacherId: student?.teacherId ?? null,
@@ -1662,17 +1673,6 @@ function StudentForm({
           />
         </label>
         <label>
-          {ar ? 'رقم واتساب' : 'WhatsApp number'}
-          <input
-            placeholder="09xx xxx xxx"
-            type="tel"
-            dir="ltr"
-            maxLength={40}
-            value={whatsapp}
-            onChange={(e) => change({ whatsapp: e.target.value })}
-          />
-        </label>
-        <label>
           {ar ? 'المنطقة' : 'Location'}
           <input
             placeholder={ar ? 'المدينة أو الحي' : 'City or neighborhood'}
@@ -1694,6 +1694,8 @@ function StudentForm({
       </div>
       <StudentContactPhones
         phones={contactPhones}
+        preferred={primaryPhone}
+        onPrimaryChange={(primaryPhone: PhoneField) => change({ primaryPhone })}
         onChange={(contactPhones) => change({ contactPhones })}
         ar={ar}
         readOnly={Boolean(submitDisabled)}

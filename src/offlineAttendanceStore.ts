@@ -895,12 +895,32 @@ export async function resolveStudentConflict(
             }
             const expected = { ...item.operation.expected, [field]: current[field] }
             const changes = { ...item.operation.changes }
+            const resolved = new Set<ProfileField>([field])
             if (choice === 'server') {
-              delete expected[field]
-              delete changes[field]
+              // Keeping the server's number also cancels a switch to its stale value.
+              if (
+                field !== 'whatsapp' &&
+                field.endsWith('Phone') &&
+                changes[field] &&
+                changes[field] === changes.whatsapp
+              )
+                resolved.add('whatsapp')
+              if (
+                resolved.has('whatsapp') &&
+                expected.whatsapp &&
+                changes.unspecifiedPhone === expected.whatsapp &&
+                !expected.unspecifiedPhone
+              )
+                resolved.add('unspecifiedPhone')
+              for (const key of resolved) {
+                delete expected[key]
+                delete changes[key]
+              }
             }
             const replacementId = crypto.randomUUID()
-            const remainingConflicts = item.outcome.profileConflicts.filter((key) => key !== field)
+            const remainingConflicts = item.outcome.profileConflicts.filter(
+              (key) => !resolved.has(key),
+            )
             const replacement = profileFields.some((key) => changes[key] !== undefined)
               ? [
                   {

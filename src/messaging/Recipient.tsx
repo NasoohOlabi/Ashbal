@@ -49,11 +49,13 @@ export function Recipient({
     primary: t('WhatsApp', 'واتساب'),
     personal: t('Personal', 'شخصي'),
     other: t('Other', 'آخر'),
+    unspecified: t('Unspecified', 'غير محدد'),
   }
   const allowed = student.contacts.filter((c) => !c.blocked && c.purposes.includes(purpose))
   const [choice, choose] = useState('')
   const target =
     student.contacts.find((c) => c.field === choice) ??
+    student.contacts.find((c) => c.field === 'primary') ??
     (allowed.length === 1
       ? allowed[0]
       : student.contacts.length === 1
@@ -262,7 +264,11 @@ export function Recipient({
                       }}
                     >
                       <span>
-                        {fields[c.field]} · <bdi dir="ltr">••• {c.phone.slice(-4)}</bdi>
+                        {c.relationship === 'other' && c.label
+                          ? c.label
+                          : fields[c.relationship ?? c.field]}
+                        {c.field === 'primary' ? ` · ${t('Primary', 'الأساسي')}` : ''} ·{' '}
+                        <bdi dir="ltr">••• {c.phone.slice(-4)}</bdi>
                         <small>
                           {c.shared ? t('Shared family number', 'رقم مشترك للعائلة') : ''}
                         </small>

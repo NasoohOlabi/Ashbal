@@ -2425,7 +2425,7 @@ parity(
           id: uuid(),
           studentId,
           clientTime: note.clientTime,
-          expectedWhatsapp: null,
+          expectedWhatsapp: '01001',
           whatsapp: ' +12025550199 ',
         }),
       )
@@ -2660,7 +2660,9 @@ parity(
       const portalBody = await studentPortal.text()
       expect(portalBody).not.toContain('"fatherName"')
       expect(portalBody).not.toContain('Sample Parent')
-      expect(portalBody).not.toMatch(/personalPhone|fatherPhone|motherPhone|otherPhone|Sister/)
+      expect(portalBody).not.toMatch(
+        /personalPhone|fatherPhone|motherPhone|otherPhone|unspecifiedPhone|Sister/,
+      )
       const options = await fetch(`${rustOrigin}/api/points/options`, { headers: admin })
       expect(options.status).toBe(200)
       expect(await options.json()).toMatchObject({

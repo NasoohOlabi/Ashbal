@@ -16,12 +16,13 @@ const FIELDS: [&str; 6] = [
     "birthYear",
 ];
 
-const CONTACT_FIELDS: [(&str, &str, usize); 5] = [
+const CONTACT_FIELDS: [(&str, &str, usize); 6] = [
     ("personalPhone", "personal_phone", 40),
     ("fatherPhone", "father_phone", 40),
     ("motherPhone", "mother_phone", 40),
     ("otherPhone", "other_phone", 40),
     ("otherPhoneLabel", "other_phone_label", 60),
+    ("unspecifiedPhone", "unspecified_phone", 40),
 ];
 
 pub(crate) fn contact_keys() -> impl Iterator<Item = &'static str> {
@@ -66,7 +67,7 @@ async fn active_profile_row(
         .query_opt(
             "SELECT COALESCE(first_name, name) AS first_name, COALESCE(last_name, '') AS last_name,
                 group_name, whatsapp, location, birth_year,
-                personal_phone, father_phone, mother_phone, other_phone, other_phone_label
+                personal_phone, father_phone, mother_phone, other_phone, other_phone_label, unspecified_phone
          FROM students WHERE id = $1::text::uuid AND active
            AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE",
             &[&id, &grant.all_students(), &grant.id()],
@@ -79,7 +80,8 @@ const CONTACT_UPDATES: &str = "
     father_phone = CASE WHEN patch.contacts ? 'fatherPhone' THEN patch.contacts ->> 'fatherPhone' ELSE students.father_phone END,
     mother_phone = CASE WHEN patch.contacts ? 'motherPhone' THEN patch.contacts ->> 'motherPhone' ELSE students.mother_phone END,
     other_phone = CASE WHEN patch.contacts ? 'otherPhone' THEN patch.contacts ->> 'otherPhone' ELSE students.other_phone END,
-    other_phone_label = CASE WHEN patch.contacts ? 'otherPhoneLabel' THEN patch.contacts ->> 'otherPhoneLabel' ELSE students.other_phone_label END";
+    other_phone_label = CASE WHEN patch.contacts ? 'otherPhoneLabel' THEN patch.contacts ->> 'otherPhoneLabel' ELSE students.other_phone_label END,
+    unspecified_phone = CASE WHEN patch.contacts ? 'unspecifiedPhone' THEN patch.contacts ->> 'unspecifiedPhone' ELSE students.unspecified_phone END";
 
 fn profile(value: &Value, update: bool, year: i32) -> Result<Value, Error> {
     let object = value.as_object().ok_or(Error::Invalid)?;
@@ -390,7 +392,16 @@ pub(crate) async fn sync_contact(
     )
     .await?;
     tx.execute("INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id) VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5::text::timestamptz, $6::jsonb, NULL)", &[&id, &grant.id(), &student_id, &grant.name(), &time, &payload]).await?;
-    Ok(Some(json!({"id":id,"kind":"saved","currentWhatsapp":next})))
+    let saved: Option<String> = tx
+        .query_one(
+            "SELECT whatsapp FROM students WHERE id=$1::text::uuid",
+            &[&student_id],
+        )
+        .await?
+        .get(0);
+    Ok(Some(
+        json!({"id":id,"kind":"saved","currentWhatsapp":saved}),
+    ))
 }
 
 #[cfg(test)]
@@ -654,6 +665,11 @@ pub(crate) async fn sync_profile(
         )
         .await?;
     }
+    let saved_row = active_profile_row(tx, grant, student_id)
+        .await?
+        .ok_or(Error::Forbidden)?;
+    next["whatsapp"] = json!(saved_row.get::<_, Option<String>>("whatsapp"));
+    include_contact_fields(&mut next, &saved_row, grant);
     tx.execute("INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id) VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5::text::timestamptz, $6::jsonb, NULL)", &[&id, &grant.id(), &student_id, &grant.name(), &time, &payload]).await?;
     Ok(Some(
         json!({"id":id,"kind":"saved","currentWhatsapp":next["whatsapp"],"profile":next}),

@@ -87,6 +87,7 @@ const studentContactPhoneColumns = {
   motherPhone: 'mother_phone',
   otherPhone: 'other_phone',
   otherPhoneLabel: 'other_phone_label',
+  unspecifiedPhone: 'unspecified_phone',
 }
 const phoneColumns = studentContactPhoneFields.map((field) => studentContactPhoneColumns[field])
 const selectStudentContactPhones = (prefix = '') =>
@@ -1454,6 +1455,7 @@ export function createHandler(
             })
           }
           let savedProfile = currentProfile
+          let savedWhatsapp = currentWhatsapp
           if (operation.kind === 'profile-v1' && currentProfile) {
             const fields = profileConflicts(currentProfile, operation)
             const nextProfile = { ...currentProfile }
@@ -1499,21 +1501,24 @@ export function createHandler(
                 values.push(name)
                 updates.push(`name = $${values.length + 1}`)
               }
-              await db.query(`UPDATE students SET ${updates.join(', ')} WHERE id = $1`, [
-                studentId,
-                ...values,
-              ])
+              const result = await db.query(
+                `UPDATE students SET ${updates.join(', ')} WHERE id = $1 RETURNING whatsapp, ${selectStudentContactPhones()}`,
+                [studentId, ...values],
+              )
+              savedProfile = editableProfileSchema.parse({ ...nextProfile, ...result.rows[0] })
             }
           }
           if (operation.kind === 'contact' && currentWhatsapp !== operation.expectedWhatsapp) {
             await db.query('COMMIT')
             return reply({ id, kind: 'conflict', currentWhatsapp })
           }
-          if (operation.kind === 'contact')
-            await db.query('UPDATE students SET whatsapp = $2 WHERE id = $1', [
-              studentId,
-              operation.whatsapp,
-            ])
+          if (operation.kind === 'contact') {
+            const result = await db.query(
+              'UPDATE students SET whatsapp = $2 WHERE id = $1 RETURNING whatsapp',
+              [studentId, operation.whatsapp],
+            )
+            savedWhatsapp = z.string().nullable().parse(result.rows[0].whatsapp)
+          }
           await db.query(
             'INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)',
             [id, teacher.id, studentId, teacher.name, clientTime, JSON.stringify(payload), null],
@@ -1522,12 +1527,7 @@ export function createHandler(
           return reply({
             id,
             kind: 'saved',
-            currentWhatsapp:
-              operation.kind === 'contact'
-                ? operation.whatsapp
-                : savedProfile
-                  ? savedProfile.whatsapp
-                  : currentWhatsapp,
+            currentWhatsapp: savedProfile ? savedProfile.whatsapp : savedWhatsapp,
             ...(savedProfile ? { profile: savedProfile } : {}),
           })
         }

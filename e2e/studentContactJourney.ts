@@ -10,8 +10,9 @@ export async function verifyStudentContacts(page: Page, testInfo: TestInfo, lang
   )
   await mockSyntheticNotebook(page)
   let saved: Record<string, unknown> | undefined
-  const board = () => ({ accounts: [], teachers: [], students: saved ? [saved] : [] })
-  await page.route('**/api/admin', (route) => route.fulfill({ json: board() }))
+  await page.route('**/api/admin', (route) =>
+    route.fulfill({ json: { accounts: [], teachers: [], students: saved ? [saved] : [] } }),
+  )
   await page.route('**/api/admin/students', (route) => {
     const { updateOnly, ...input } = route.request().postDataJSON()
     expect(updateOnly).toBe(saved ? true : undefined)
@@ -22,39 +23,31 @@ export async function verifyStudentContacts(page: Page, testInfo: TestInfo, lang
       json: { workspaceSaved: true, studentId: body.studentId, name: saved.name },
     })
   })
-
   await page.goto('/?page=app&view=settings&settingsSection=students')
   await page.getByRole('button', { name: t('Add student', 'إضافة طالب'), exact: true }).click()
   const form = page.locator('form.role-editor')
-  const field = (en: string, ar: string) => form.getByLabel(t(en, ar), { exact: true })
-  const toggle = form.getByRole('button', {
-    name: t('Additional phone numbers', 'أرقام هاتف إضافية'),
+  const phoneSection = form.locator('fieldset.student-contact-phones')
+  const row = (index: number) => phoneSection.locator('.student-contact-phone-row').nth(index)
+  await testInfo.attach(`student-editor-top-${language}`, {
+    body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+    contentType: 'image/png',
   })
-  const save = form.getByRole('button', { name: t('Save student', 'حفظ الطالب') })
-  const edit = page
-    .getByRole('row')
-    .filter({ hasText: 'Learner' })
-    .getByRole('button', { name: t('Edit', 'تعديل') })
-  const personal = field('Personal phone', 'رقم الهاتف الشخصي')
-  const father = field('Father’s phone', 'رقم هاتف الأب')
-  const mother = field('Mother’s phone', 'رقم هاتف الأم')
-  const other = field('Other phone', 'رقم هاتف آخر')
-  const label = field('Phone label', 'تسمية الرقم')
-  const primary = field('WhatsApp number', 'رقم واتساب')
-  const custom = t('Older sister', 'الأخت الكبرى')
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(personal).toBeHidden()
-  await field('First name', 'الاسم الأول').fill('Synthetic')
-  await field('Last name', 'اسم العائلة').fill('Learner')
-  await primary.fill('0900000000')
-  await toggle.click()
-  expect((await toggle.boundingBox())?.height).toBeGreaterThanOrEqual(44)
-  for (const [index, input] of [personal, father, mother, other].entries()) {
-    await expect(input).toHaveAttribute('dir', 'ltr')
-    await input.fill(`090000000${index + 1}`)
-  }
-  await label.fill(custom)
-  await toggle.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+  await form.getByLabel(t('First name', 'الاسم الأول'), { exact: true }).fill('Synthetic')
+  await form.getByLabel(t('Last name', 'اسم العائلة'), { exact: true }).fill('Learner')
+  await row(0).getByRole('textbox').fill('0900000000')
+  await expect(row(0).getByRole('radio')).toBeChecked()
+  await phoneSection.getByRole('button', { name: t('Add number', 'إضافة رقم') }).click()
+  await row(1).getByRole('combobox').selectOption('fatherPhone')
+  await row(1).getByRole('textbox').fill('0900000002')
+  await expect(row(0).getByRole('radio')).toBeChecked()
+  await row(1).getByRole('radio').check()
+  await phoneSection.getByRole('button', { name: t('Add number', 'إضافة رقم') }).click()
+  await row(2).getByRole('combobox').selectOption('otherPhone')
+  await row(2).getByRole('textbox').first().fill('0900000004')
+  await row(2)
+    .getByLabel(t('Custom label', 'تسمية الرقم المخصصة'))
+    .fill(t('Older sister', 'الأخت الكبرى'))
+  await phoneSection.scrollIntoViewIfNeeded()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   )
@@ -62,31 +55,48 @@ export async function verifyStudentContacts(page: Page, testInfo: TestInfo, lang
     body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
     contentType: 'image/png',
   })
-  await toggle.click()
-  await save.click()
-  await expect(edit).toBeVisible()
-  expect(saved).toMatchObject({
-    personalPhone: '0900000001',
-    fatherPhone: '0900000002',
-    motherPhone: '0900000003',
-    otherPhone: '0900000004',
-    otherPhoneLabel: custom,
-    whatsapp: '0900000000',
+  await row(2).getByLabel(t('Custom label', 'تسمية الرقم المخصصة')).scrollIntoViewIfNeeded()
+  await testInfo.attach(`student-editor-bottom-${language}`, {
+    body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+    contentType: 'image/png',
   })
-  await page.reload()
+  await form.getByRole('button', { name: t('Save student', 'حفظ الطالب') }).click()
+  await expect.poll(() => saved).not.toBeUndefined()
+  expect(saved).toMatchObject({
+    whatsapp: '0900000002',
+    fatherPhone: '0900000002',
+    unspecifiedPhone: '0900000000',
+    otherPhone: '0900000004',
+    otherPhoneLabel: t('Older sister', 'الأخت الكبرى'),
+  })
+  const edit = page
+    .getByRole('row')
+    .filter({ hasText: 'Learner' })
+    .getByRole('button', { name: t('Edit', 'تعديل') })
   await edit.click()
-  await toggle.click()
-  await expect(label).toHaveValue(custom)
-  await expect(father).toHaveValue('0900000002')
-  await expect(other).toHaveValue('0900000004')
-  await other.clear()
-  await father.fill('0900000005')
-  await save.click()
+  await expect(
+    phoneSection.getByRole('radio', {
+      name: t('Primary: Father’s phone', 'الرقم الأساسي: رقم هاتف الأب'),
+    }),
+  ).toBeChecked()
+  await phoneSection
+    .getByRole('radio', { name: t('Primary: Unspecified', 'الرقم الأساسي: غير محدد') })
+    .check()
+  await form.getByRole('button', { name: t('Save student', 'حفظ الطالب') }).click()
+  await expect.poll(() => saved?.whatsapp).toBe('0900000000')
+  expect(saved).toMatchObject({
+    whatsapp: '0900000000',
+    fatherPhone: '0900000002',
+    unspecifiedPhone: null,
+  })
   await edit.click()
-  await toggle.click()
-  await expect(other).toHaveValue('')
-  await expect(label).toHaveValue('')
-  await expect(father).toHaveValue('0900000005')
-  await expect(mother).toHaveValue('0900000003')
-  await expect(primary).toHaveValue('0900000000')
+  const fatherRow = phoneSection.locator('.student-contact-phone-row').filter({
+    has: page.getByRole('textbox', {
+      name: t('Phone number: Father’s phone', 'رقم الهاتف: رقم هاتف الأب'),
+    }),
+  })
+  await fatherRow.getByRole('button', { name: t('Remove number', 'حذف الرقم') }).click()
+  await form.getByRole('button', { name: t('Save student', 'حفظ الطالب') }).click()
+  await expect.poll(() => saved?.fatherPhone).toBeNull()
+  expect(saved?.whatsapp).toBe('0900000000')
 }
