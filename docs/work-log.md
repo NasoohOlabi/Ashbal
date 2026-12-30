@@ -649,3 +649,7 @@ Limit the four-second toast to the generic request failure. Preserve actionable 
 ## 2026-12-29 19:37 Asia/Damascus - Admin Fast mode
 
 Administrators requested Fast mode for assistant replies. Added an English and Arabic switch with a cost notice, a default-off setting in migration 065 and priority processing for site and Telegram turns. All 14 focused browser cases passed with synthetic accounts. Rehearsed the migration on disposable PostgreSQL. No paid inference or real Telegram messages were used.
+
+## 2026-12-30 06:12 Asia/Damascus - Strict TypeScript compiler flags (node & override)
+
+The owner requested moving agent guardrails from markdown prose into compile-time strictness without altering application behavior. Enabled `noImplicitOverride` across `tsconfig.app.json` and `tsconfig.node.json`, plus `noFallthroughCasesInSwitch`, `noImplicitReturns`, and `exactOptionalPropertyTypes` on `tsconfig.node.json`, resolving surfaced non-UI optional-property and missing-return sites across `shared/`, `src/`, `functions/`, `telegram/`, `tests/`, and `e2e/`. Verified with `bun run verify`. Live provider and database-backed suites remain for CI.

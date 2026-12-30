@@ -820,6 +820,7 @@ for (const language of ['en', 'ar']) {
         if (element instanceof HTMLVideoElement && element.srcObject instanceof MediaStream) {
           return element.srcObject.id
         }
+        return undefined
       })
     const stream = await streamId()
     expect(stream).toBeTruthy()
@@ -1035,8 +1036,9 @@ for (const language of ['en', 'ar']) {
       const legacyLink = await decodeDisplayedQr(page, legacyQr)
       expect(legacyLink).toBe(`${stationUrl.href}#code=${second.pairingCode}`)
 
+      const viewport = page.viewportSize()
       const deviceOptions = {
-        viewport: page.viewportSize() ?? undefined,
+        ...(viewport ? { viewport } : {}),
         isMobile: mobile,
         hasTouch: mobile,
         timezoneId: 'UTC',
@@ -1590,6 +1592,7 @@ for (const { language, theme } of [
         if (element instanceof HTMLVideoElement && element.srcObject instanceof MediaStream) {
           return element.srcObject.getVideoTracks()[0]?.label
         }
+        return undefined
       })
     const stop = page.getByRole('button', { name: ar ? 'إيقاف' : 'Stop', exact: true })
     const end = page.getByRole('button', { name: ar ? 'إنهاء الجلسة' : 'End session' })

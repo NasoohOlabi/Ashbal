@@ -148,7 +148,7 @@ export async function mockSyntheticNotebook(
         return route.fulfill({ json: { accounts: [] } })
       case '/api/me':
         return route.fulfill({
-          headers: supportsPeers ? { 'x-ashbal-peers': '1' } : undefined,
+          ...(supportsPeers ? { headers: { 'x-ashbal-peers': '1' } } : {}),
           json: { account: teacher },
         })
       case '/api/student-search':

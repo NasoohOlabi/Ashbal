@@ -33,7 +33,7 @@ test('invitation requires direct phone confirmation and returns private link', a
     tools: new Set(['get_admin_board', 'invite_accounts']),
     website: 'https://example.test',
     call: async (name, args) => {
-      calls.push({ name, args })
+      calls.push(args !== undefined ? { name, args } : { name })
       if (name === 'get_admin_board') return board
       const input = args?.input
       if (typeof input !== 'object' || input === null || !('requestId' in input))

@@ -165,7 +165,7 @@ test(
 
     const fresh = await browser.newContext({
       ...devices[mobile ? 'iPhone 13' : 'Desktop Chrome'],
-      baseURL,
+      ...(baseURL ? { baseURL } : {}),
       storageState: { cookies: [], origins: [] },
     })
     try {

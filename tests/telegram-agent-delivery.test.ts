@@ -40,10 +40,11 @@ test('worker approves an exact write once and binds it to the originating messag
           .object({ inline_keyboard: z.array(z.array(z.object({ callback_data: z.string() }))) })
           .optional()
           .parse(body.reply_markup)
+        const data = markup?.inline_keyboard[0]?.[0]?.callback_data
         sent.push({
           text: z.string().parse(body.text),
           message_id: sent.length + 1,
-          data: markup?.inline_keyboard[0]?.[0]?.callback_data,
+          ...(data !== undefined ? { data } : {}),
         })
         return Response.json({ ok: true, result: { message_id: sent.length } })
       }

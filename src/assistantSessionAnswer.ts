@@ -80,6 +80,13 @@ export function parseSessionAnswer(text: string): SessionAnswer | undefined {
 
     if (rows.length !== rowLines.length) continue
     if (filter && (hasNotice ? filter.total <= rows.length : filter.total !== rows.length)) continue
-    return { course, date, rows, filter, notice: hasNotice ? notice : undefined }
+    return {
+      course,
+      date,
+      rows,
+      ...(filter ? { filter } : {}),
+      ...(hasNotice ? { notice } : {}),
+    }
   }
+  return undefined
 }
