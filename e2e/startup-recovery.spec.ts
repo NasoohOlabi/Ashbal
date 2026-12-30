@@ -930,3 +930,42 @@ async function focusedNotebook(page: Page, seedDefaultCourse = true) {
   })
   return notebook
 }
+
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `legacy teacher roster links show a cached course during a stalled read in ${language}`,
+    { tag: ['@landscape', '@offline'] },
+    async ({ page }, info) => {
+      const notebook = await mockSyntheticNotebook(page, {
+        role: 'teacher',
+        seedDefaultCourse: false,
+      })
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      await page.route('**/api/notebook*', (route) => route.fulfill({ json: notebook }))
+      await page.goto(attendanceUrl)
+      await expect(page.getByRole('button', { name: 'Omar' })).toBeVisible()
+      await expect
+        .poll(() => page.evaluate(() => !!localStorage.getItem('halaqa-offline-access')))
+        .toBe(true)
+      await page.route('**/api/notebook*', () => {})
+      await page.goto('/?page=app&tab=roster&course=all')
+      const search = page.getByRole('searchbox', {
+        name: language === 'ar' ? 'ابحث عن طالب' : 'Find a student',
+      })
+      await expect(search).toBeVisible()
+      await expect(page.locator('.workspace-course-name')).toHaveText('Synthetic course')
+      await info.attach('cached-roster-' + language, {
+        body: await page.screenshot({
+          scale: 'css',
+          path: info.outputPath('cached-roster-' + language + '.png'),
+        }),
+        contentType: 'image/png',
+      })
+      await search.fill('Omar')
+      await expect(page.getByText('Omar', { exact: true }).first()).toBeVisible()
+    },
+  )
+}

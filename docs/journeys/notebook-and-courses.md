@@ -70,6 +70,8 @@ J12. An [unmarked row](../../e2e/absence-hints.spec.ts) prompts staff to check t
 
 ### Offline saves and recovery
 
+For J17, [open an older teacher roster link](../../e2e/startup-recovery.spec.ts) with `course=all` while the notebook read is stalled. Verify that search works in the saved course before the server replies. Administrators retain the general register. The [offline roster audit](../../scripts/performance/offline-scenarios.mjs) opens the selected course directly, checks the course name and searches a 480-student fixture offline, during a stall and on reconnect.
+
 For J19, [open two attendance rows offline](../../e2e/startup-recovery.spec.ts). Installing the worker can reload the page. Confirm both rows are editable and only the first student is present. Tap the two attendance controls in quick succession and abort the second save. A warning must appear, the first edit must stay queued and the failed edit must revert. Reload offline and verify the first edit and queue count again.
 
 For J19, [keep a version 2 tab open](../../e2e/role-replica.spec.ts) while opening the new workspace. Confirm the English or Arabic recovery prompt and visible **Reload** button on desktop, phone and Android landscape. Close the other tab and reload. The original mark must arrive exactly once with its saved ID. A student signing in between two staff sessions can see only the student's own attendance, even during a blocked upgrade. A different writer using the original login receives no old edits. Return as the original writer and verify delivery. Keep site data intact during [rollback](../railway-setup.md#rolling-back-the-browser-storage-upgrade).

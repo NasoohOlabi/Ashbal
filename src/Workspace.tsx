@@ -511,16 +511,16 @@ function Notebook({
       confirmed: !cached && !ledger.offline && ledger.serverLoaded && access.role === 'teacher',
     },
   )
-  // Show the saved global choice immediately, leaving an implicit URL free
-  // to follow a newer default when the server responds.
+  // Preview the cached choice without rewriting the URL until the server responds.
+  // Legacy all/none links also need a course for teachers, even on a stalled connection.
   const previewDefault =
     ledger.loaded &&
     !ledger.serverLoaded &&
     !ledger.offline &&
     !invitedCourse &&
     route.view === 'notebook' &&
-    route.courseParam === null &&
-    !preference.personalDefault
+    ((route.courseParam === null && !preference.personalDefault) ||
+      (access.role === 'teacher' && !route.course && !!preference.entryCourse))
   const query = previewDefault
     ? { ...route, course: preference.entryCourse, courseScope: preference.entryCourse }
     : route
@@ -1266,6 +1266,7 @@ function Notebook({
           </p>
         )}
         <div
+          data-teacher-roster={tab === 'roster' && !administrator && query.view === 'notebook'}
           className={`workspace-course-filters flex flex-wrap items-end gap-3 ${tab === 'roster' ? 'mb-3' : 'mb-6'}`}
           hidden={
             tab === 'dashboard' ||
