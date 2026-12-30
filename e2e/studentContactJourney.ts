@@ -60,6 +60,11 @@ export async function verifyStudentContacts(page: Page, testInfo: TestInfo, lang
     body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
     contentType: 'image/png',
   })
+  await form.getByRole('button', { name: t('Save student', 'حفظ الطالب') }).scrollIntoViewIfNeeded()
+  await testInfo.attach(`student-editor-actions-${language}`, {
+    body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+    contentType: 'image/png',
+  })
   await form.getByRole('button', { name: t('Save student', 'حفظ الطالب') }).click()
   await expect.poll(() => saved).not.toBeUndefined()
   expect(saved).toMatchObject({

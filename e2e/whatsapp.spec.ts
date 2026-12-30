@@ -57,9 +57,7 @@ for (const lang of ['en', 'ar'] as const) {
       'aria-pressed',
       'true',
     )
-    await expect(
-      ui.getByText(ar ? 'التحقق من موافقة جهة الاتصال' : 'Verify contact permission'),
-    ).toBeVisible()
+    await expect(ui.getByText(ar ? 'يحتاج إلى مراجعة' : 'Needs review')).toBeVisible()
     await expect(ui.getByText(ar ? 'نسخ الرسالة للإرسال' : 'Copy message to send')).toHaveCount(0)
     await ui.getByRole('button', { name: /Father|الأب/ }).click()
     await expect(ui.getByText(ar ? 'نسخ الرسالة للإرسال' : 'Copy message to send')).toBeVisible()
