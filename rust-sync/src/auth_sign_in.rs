@@ -59,7 +59,7 @@ pub(crate) async fn sign_in(
 ) -> Result<SignInOutcome, SignInError> {
     let tx = db.transaction().await?;
     lock_auth_mutations(&tx).await?;
-    let row = eligible_account(&tx, phone, false).await?;
+    let row = browser_account(&tx, phone, false).await?;
     // Perform the same expensive derivation when no eligible credential exists.
     const DUMMY: &str = "195481588d82f3a3f1c05d7546f5fddf:2b0f4f9a0f46e3a7ec5cf693db034684e395b98a0eac74c88d0c6aaa6e9f4b168677cd6c09aff9e2cc6863c3ac68d3f08c9a3b80e9da2ee4219deabdd21cc0a6";
     let stored = row.as_ref().and_then(|r| r.get::<_, Option<String>>(1));
@@ -111,7 +111,7 @@ pub(crate) async fn redeem_invitation(
         return Ok(SignInOutcome::InvalidCredentials);
     };
     let user_id: &str = receipt.get(0);
-    let Some(account) = eligible_account(&tx, user_id, true).await?.filter(|row| {
+    let Some(account) = browser_account(&tx, user_id, true).await?.filter(|row| {
         row.get::<_, bool>(7) && !row.get::<_, bool>(5) && row.get::<_, Option<&str>>(1).is_none()
     }) else {
         return Ok(SignInOutcome::InvalidCredentials);
@@ -126,6 +126,25 @@ pub(crate) async fn redeem_invitation(
     }
     tx.commit().await?;
     Ok(outcome)
+}
+
+async fn browser_account(
+    tx: &Transaction<'_>,
+    lookup: &str,
+    by_user: bool,
+) -> Result<Option<Row>, SignInError> {
+    if let Some(row) = eligible_account(tx, lookup, by_user).await? {
+        return Ok(Some(row));
+    }
+    Ok(tx.query_opt(r#"SELECT u.id::text,c.password,jsonb_build_object(
+        'id',u.id::text,'name',u.name,'email',u.email,'emailVerified',u."emailVerified",'image',u.image,
+        'createdAt',to_char(u."createdAt" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'updatedAt',to_char(u."updatedAt" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),u.name,
+        g.phone,false,true,true
+        FROM guardian_access g JOIN neon_auth."user" u ON u.id=g.user_id
+        JOIN neon_auth.account c ON c."userId"=u.id AND c."providerId"='credential' AND c."accountId"=u.id::text
+        WHERE (($2 AND g.user_id::text=$1) OR (NOT $2 AND g.phone=$1))
+        AND EXISTS(SELECT 1 FROM guardian_students WHERE user_id=g.user_id) FOR UPDATE OF g"#,&[&lookup,&by_user]).await?)
 }
 
 async fn eligible_account(

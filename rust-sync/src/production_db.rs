@@ -61,7 +61,7 @@ pub(crate) async fn health(pool: &Pool) -> Response {
                  public.homework_read_receipts r, public.homework_program_proposals p LIMIT 0", &[]).await?;
         }
         db.query(
-            "SELECT roster_provisioned FROM public.app_accounts LIMIT 0",
+            "SELECT a.roster_provisioned, g.revision, s.id FROM public.app_accounts a, public.guardian_access g, public.guardian_students s LIMIT 0",
             &[],
         )
         .await?;

@@ -1,3 +1,4 @@
+import { GuardianAccess } from './GuardianAccess'
 import { newEditVersion } from './accountRequest'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { QrCards } from './QrCards'
@@ -918,6 +919,14 @@ function AccountAccess(props: AccountAccessProps) {
         <>
           {roster && direct && <strong dir="auto">{accountProfileLabel(account)}</strong>}
           <AccountForm {...props} />
+          {roster && account.studentId && (
+            <GuardianAccess
+              studentId={account.studentId}
+              students={props.students}
+              userId={userId}
+              disabled={props.busy || props.offline}
+            />
+          )}
         </>
       )}
     </section>

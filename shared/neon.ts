@@ -222,6 +222,7 @@ const authUserId = z.string().min(1).max(256)
 const accountRole = z.enum(['administrator', 'teacher', 'student'])
 const expiry = z.iso.datetime().nullable()
 export const neonStudentAccountSchema = z.object({
+  guardian: z.literal(true).optional(),
   role: z.literal('student'),
   invitationProfile: invitationProfileSchema.optional(),
   id: z.uuid(),
