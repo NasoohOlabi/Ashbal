@@ -351,6 +351,10 @@ for (const language of ['en', 'ar'] as const) {
       await expect(picker).toHaveValue(date)
       const week = homework.locator('.homework-calendar button')
       await expect(week).toHaveCount(7)
+      const weekday = new Intl.DateTimeFormat(language, { weekday: 'long', timeZone: 'UTC' })
+      await expect(week.locator('small:first-child')).toHaveText(
+        Array.from({ length: 7 }, (_, i) => weekday.format(new Date(shiftDay(date, i - 6)))),
+      )
       await testInfo.attach(`student-week-${language}`, {
         body: await page.screenshot({ scale: 'css' }),
         contentType: 'image/png',
@@ -362,7 +366,10 @@ for (const language of ['en', 'ar'] as const) {
           await week.evaluateAll(
             (days) => new Set(days.map((day) => day.getBoundingClientRect().top)).size,
           ),
-        ).toBe(1)
+        ).toBe(!ar && testInfo.project.name === 'mobile' ? 2 : 1)
+        expect(
+          await week.evaluateAll((days) => days.every((day) => day.scrollWidth <= day.clientWidth)),
+        ).toBe(true)
         expect(await homework.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
       }
       await week.first().click()

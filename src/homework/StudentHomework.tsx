@@ -44,7 +44,7 @@ function HomeworkWeek({
   const { language } = useLanguage()
   const ar = language === 'ar'
   const weekday = new Intl.DateTimeFormat(language, {
-    weekday: ar ? 'narrow' : 'short',
+    weekday: 'long',
     timeZone: 'UTC',
   })
   return (
@@ -68,7 +68,9 @@ function HomeworkWeek({
                 ? 'بلا واجب'
                 : 'Not scheduled'
         const grade = summary && item.saved ? formatGrade(item.grade, language) : ''
-        const label = [formatDay(item.date, language), status, grade].filter(Boolean).join(' · ')
+        const label = [formatDay(item.date, language, 'long'), status, grade]
+          .filter(Boolean)
+          .join(' · ')
         return (
           <button
             type="button"
