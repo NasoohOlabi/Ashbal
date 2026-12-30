@@ -393,9 +393,11 @@ for (const language of ['en', 'ar'] as const) {
         .getByRole('button', { name: ar ? 'حضوري' : 'My attendance' })
       await attendanceTab.click()
       await expect(attendanceTab).toHaveAttribute('aria-current', 'page')
-      await expect(page.locator('.student-score')).toBeVisible()
       await expect(switcher).toHaveText('Attendance only')
       await expect(page).toHaveURL(new RegExp('course=' + attendanceOnly))
+      await expect(page.locator('.student-homework-empty')).toBeVisible()
+      await expect(page.locator('.student-suggestion, .student-score')).toHaveCount(0)
+      await expect(page.locator('.student-history')).toBeVisible()
       await expect(
         page.locator('nav').getByRole('button', { name: ar ? 'نقاطي' : 'My points' }),
       ).toBeDisabled()
