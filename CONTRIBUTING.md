@@ -35,19 +35,19 @@ The release audit is `bun run security:audit`. See [Security](SECURITY.md) for t
 
 ## Visual review
 
-For UI changes, follow the [screen review procedure](.agents/skills/verify-halaqa/SKILL.md#compare-ui-changes). In the dated work-log entry, add these three lines together after the final UI edit. Replace the descriptions with actual findings. Keep synthetic screenshots in verification artifacts and identify the run or report attachments.
+For UI changes, follow the [screen review procedure](.agents/skills/verify-halaqa/SKILL.md#compare-ui-changes). After independent review, run `bash scripts/check-ui-review.sh origin/main HEAD --revision` and fill in these three consecutive lines in the PR description. Keep synthetic screenshots in verification artifacts and identify the run or report attachments.
 
 - UI placement — identify the existing controls and why each new action belongs there.
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots, evidence location and regression test.
-- UI approved — name the independent reviewer and summarize their visual findings.
+- UI approved — paste the full revision, then name the independent reviewer and summarize their findings.
 
-Core checks require fresh lines in that order for changes to JSX, TSX, styles, HTML and public visuals. Run `bash scripts/check-ui-review.sh origin/main HEAD` after committing. Reviewers must check the images and reject unresolved defects. CI verifies the record exists, while reviewers judge the design. Apply the same review to visible changes through other file types.
+Core checks read the PR description for JSX, TSX, styles, HTML and public visuals. Test locally with `bash scripts/check-ui-review.sh origin/main HEAD < pr-body.md`. A later UI edit requires a fresh review and revision. Editing the PR description reruns validation. Reviewers must inspect the images and reject unresolved defects. Apply the same review to visible changes through other file types.
 
 ## Atomic Git work
 
 1. Inspect `git status --short` and the existing diff. Preserve unrelated work. Prefer harness-managed worktrees for parallel threads. Ask before running `git worktree add` inside an active user checkout.
 2. Create a descriptive `feat/`, `fix/`, `docs/` or `chore/` branch from the intended base. Give each worker disjoint file ownership. The orchestrator is the sole committer in a shared checkout.
-3. Make one coherent user outcome or setup change. Keep behavior documentation and meaningful tests with the implementation. Add dated Asia/Damascus notes to `docs/work-log.md` with request, changes, verification and limitations; label recovered work and unknown provenance.
+3. Make one coherent user outcome or setup change. Keep behavior documentation and meaningful tests with the implementation. Summarize the change, verification and limitations in the PR.
 4. Run `bun run verify`; use the verification skill for affected UI paths, and run local Rust/Postgres suites when touching `rust-*`, `neon/`, `railway/`, or `server/`. Reserve `bun run verify:release` for release promotion rather than repeating it on every routine PR. Stage named paths or hunks, inspect `git diff --cached`, then `git diff --cached --check`. Never stage everything indiscriminately.
 5. Commit with a short imperative subject and a body explaining what changed, why and actual checks. Split unrelated units. Interrupted work gets a clearly labeled WIP commit naming remaining work and failed checks.
 6. Complete the development delivery sequence authorized in `AGENTS.md`: push completed work, merge its PR into `main` after required checks pass, then run `bun run verify:live -- --sha <main-sha>` to verify the exact-main Railway deployment and health alongside affected behavior. Verify the resulting commits and final status; report hashes, deployment proof, uncommitted paths and their ownership. Preserve history; amend/rebase/force-push only when authorized. If blocked, name the exact failed command and affected paths.

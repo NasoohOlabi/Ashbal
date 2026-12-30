@@ -1,12 +1,6 @@
-# Work log
+# Work log (archived)
 
-## 2026-12-30 Asia/Damascus - Compact staff activity (J46)
-
-Staff requested a single list of updates with a dot on unread reports, quieter read rows and no inline decisions. Each row opens the matching report and acknowledges its observed revision. Outside clicks and taps dismiss the popup. Escape and Close restore focus to the bell.
-
-- UI placement — The header bell keeps its count. The popup contains the close control and one button per update. Filters, approval and undo stay on homework pages.
-- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/bell (original and compact, English light and Arabic dark, 320px portrait). All six e2e/homework.spec.ts activity cases passed including keyboard focus, touch dismissal, opening via padding, read acknowledgement, Back, approval and undo. Synthetic Chromium only.
-- UI approved — Independent visual_review agent inspected all twelve full screens and confirmed readable muted rows, mirrored controls, visible navigation and no clipped reports at any size.
+This file is historical. Record new verification results and [visual reviews](../CONTRIBUTING.md#visual-review) in the pull request.
 
 ## 2026-12-30 Asia/Damascus - Guardian access for siblings (J10)
 

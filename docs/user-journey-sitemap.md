@@ -8,6 +8,8 @@ J10, J23, J28 and J30 cover [course selection and credit](journeys/notebook-and-
 
 Verify [homepage, sign-in, launcher and notebook identity](journeys/public-and-access.md#site-identity) separately for each [deployed masjid](masjid-customization.md).
 
+For English and Arabic layout changes, pair the [CSS direction check](journeys/public-and-access.md#css-direction-check) with the affected journey’s rendered checks.
+
 For a Sanad Core upgrade, check [account changes during reads](journeys/public-and-access.md#account-changes-during-reads), [queued edits from an earlier build and recovery after a failed save](journeys/notebook-and-courses.md#offline-saves-and-recovery) and [private inbox delivery](journeys/messages-and-assistant.md#direct-message-notifications). The [upgrade and rollback notes](sync-design.md#upgrade-and-rollback) list the storage formats these checks protect.
 
 Check [offline attendance and profile edits across courses](../.agents/skills/verify-halaqa/features/access.md). Run [saved-account and offline upload checks](journeys/public-and-access.md#browser-origin-checks) on Chromium, WebKit and Firefox. Confirm the application origin reaches the server and the page URL stays private. Exercise the [two-tab access check](journeys/public-and-access.md#account-changes-during-reads) with a late first-grant notice during sign-in and during a [direct message retry](journeys/messages-and-assistant.md#messages-and-assistant-checks).
@@ -26,7 +28,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
 - [Messages and assistant (J41–J44, including duplicate enrollment consolidation, bilingual confirmations, student profile recovery, independent decision and report ratings, collector throttling)](journeys/messages-and-assistant.md)
 - [Read activity updates, dismiss the popup and manage homework reviews (J46)](journeys/homework.md#j46--review-reports)
-- [Verification notes, PostgreSQL test selection and coverage limits](journeys/verification-limits.md) · [147 required outage checks across four CI shards, including six isolated workflows](../scripts/performance/README.md#offline-user-journeys) · [Offline permissions and updates](pwa.md#offline-and-updates)
+- [Verification notes, visual review, PostgreSQL test selection and coverage limits](journeys/verification-limits.md) · [147 required outage checks across four CI shards, including six isolated workflows](../scripts/performance/README.md#offline-user-journeys) · [Offline permissions and updates](pwa.md#offline-and-updates)
 - [Docker staff navigation checks](../scripts/performance/README.md#staff-tab-switching) · [J17–J18 desktop search, separate name columns and saved student fields](../scripts/performance/README.md#browser-audit-and-fixture-maintenance)
 - [Halaqa verification feature map](../.agents/skills/verify-halaqa/features/README.md)
 
