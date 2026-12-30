@@ -62,7 +62,7 @@ integration(
       const response = await fetch(`${origin}${path}`, {
         method: body === undefined ? 'GET' : 'POST',
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
       for (const cookie of response.headers.getSetCookie()) {
         const pair = cookie.split(';')[0]

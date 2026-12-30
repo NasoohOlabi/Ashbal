@@ -1,8 +1,8 @@
 type StudentName = {
   name: string
-  firstName?: string | null
-  lastName?: string | null
-  nameQualifier?: string | null
+  firstName?: string | null | undefined
+  lastName?: string | null | undefined
+  nameQualifier?: string | null | undefined
 }
 
 const legacyFatherSuffix = /\s+\(([^()]+)\)$/

@@ -116,7 +116,8 @@ function preserveQueueSource() {
   try {
     const source = queueSources.get(indexedDB)
     if (source) return source === 'prepared'
-    queueSources.set(indexedDB, { writer: legacyQueueOwner() })
+    const writer = legacyQueueOwner()
+    queueSources.set(indexedDB, writer !== undefined ? { writer } : {})
   } catch {
     /* A browser denying IndexedDB cannot prepare a queue. */
   }

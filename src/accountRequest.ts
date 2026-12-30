@@ -38,10 +38,10 @@ export function accountFetch(
     path,
     userId,
     {
-      body,
-      edit,
-      validator,
-      signal,
+      ...(body !== undefined ? { body } : {}),
+      ...(edit !== undefined ? { edit } : {}),
+      ...(validator !== undefined ? { validator } : {}),
+      ...(signal !== undefined ? { signal } : {}),
       ...(notebookBase ? { snapshotBase: { header: 'X-Notebook-Base', token: notebookBase } } : {}),
     },
   )
@@ -55,12 +55,15 @@ export function accountFetch(
 
 // A bulk move can mix existing and newly added memberships. Keep every
 // observed revision in ID order while waiting for the creates to receive theirs.
-export function catalogEdit(body: unknown, rows: { id: string; revision?: string }[]) {
+export function catalogEdit(body: unknown, rows: { id: string; revision?: string | undefined }[]) {
   const values = z
     .object({ id: z.uuid().optional(), ids: z.array(z.uuid()).optional() })
     .parse(body)
   const ids = values.ids ?? (values.id ? [values.id] : [])
-  return revisionEdit(ids, rows)
+  return revisionEdit(
+    ids,
+    rows.map(({ id, revision }) => (revision !== undefined ? { id, revision } : { id })),
+  )
 }
 
 // A second edit can leave before the readback from our first edit arrives.

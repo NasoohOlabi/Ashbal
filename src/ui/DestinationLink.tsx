@@ -42,7 +42,7 @@ function DestinationHeading({
   heading,
 }: {
   id: string
-  level?: DestinationHeadingLevel
+  level?: DestinationHeadingLevel | undefined
   heading: LocalizedText
 }) {
   switch (level) {

@@ -1,5 +1,15 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Edit published homework wording (J47)
+
+Administrators can correct bilingual text without changing grading or creating another assignment. The existing schedule operation preserves submitted reports and follows the latest text in the saved form only when it has no independent changes. The card shows the upcoming title when a rename is scheduled.
+
+- UI placement — The published assignment still opens one preview, with the pencil beside Close. Pause remains separate. Templates and archived records stay read-only.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/wording-before and wording-final, published-homework preview, edit and hint attachments in e2e/homework.spec.ts. All six administrator cases passed.
+- UI approved — Independent visual_review agent inspected 24 full screenshots and confirmed clear pencil focus, mirrored bilingual fields, accessible final hints and visible save and cancel controls.
+
+The migrated PostgreSQL web suite passed 159 tests including stale revision and grading rejection and retention of submitted marks. Browser checks used synthetic accounts and emulated phones.
+
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 
 The advisory Oxlint pass flags common Lucide actions with visible labels or missing naming and tooltip attributes. Its regression test checks warning severity and a successful exit. The existing strict lint pass still rejects warnings.
@@ -639,6 +649,10 @@ Limit the four-second toast to the generic request failure. Preserve actionable 
 ## 2026-12-29 19:37 Asia/Damascus - Admin Fast mode
 
 Administrators requested Fast mode for assistant replies. Added an English and Arabic switch with a cost notice, a default-off setting in migration 065 and priority processing for site and Telegram turns. All 14 focused browser cases passed with synthetic accounts. Rehearsed the migration on disposable PostgreSQL. No paid inference or real Telegram messages were used.
+
+## 2026-12-30 06:12 Asia/Damascus - Strict TypeScript compiler flags (node & override)
+
+The owner requested moving agent guardrails from markdown prose into compile-time strictness without altering application behavior. Enabled `noImplicitOverride` across `tsconfig.app.json` and `tsconfig.node.json`, plus `noFallthroughCasesInSwitch`, `noImplicitReturns`, and `exactOptionalPropertyTypes` on `tsconfig.node.json`, resolving surfaced non-UI optional-property and missing-return sites across `shared/`, `src/`, `functions/`, `telegram/`, `tests/`, and `e2e/`. Verified with `bun run verify`. Live provider and database-backed suites remain for CI.
 
 ## 2026-12-30 06:20 Asia/Damascus - Typed UI primitives and pilot migrations (PR 6)
 

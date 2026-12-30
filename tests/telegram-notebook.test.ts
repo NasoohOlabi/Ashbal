@@ -38,7 +38,7 @@ test('roster, attendance, note and correction use scoped tools and preserve expe
     args: {},
     tools: new Set(['get_notebook', 'sync_attendance', 'append_events']),
     call: async (name, args) => {
-      calls.push({ name, args })
+      calls.push(args !== undefined ? { name, args } : { name })
       if (name === 'get_notebook') return data
       if (name === 'sync_attendance') {
         const records = zRecords.parse(args).records
@@ -167,7 +167,7 @@ test('course-context student creation is atomic and returns to membership', asyn
     args: { courseId },
     tools: new Set(['get_notebook', 'create_student_in_course']),
     call: async (name, args) => {
-      calls.push({ name, args })
+      calls.push(args !== undefined ? { name, args } : { name })
       return name === 'get_notebook' ? snapshot() : { saved: 1 }
     },
   }
@@ -196,7 +196,7 @@ test('profile edits preserve displayed expected version and validate fields', as
     args: { studentId },
     tools: new Set(['get_notebook', 'update_student']),
     call: async (name, args) => {
-      calls.push({ name, args })
+      calls.push(args !== undefined ? { name, args } : { name })
       return name === 'get_notebook' ? snapshot() : { saved: 1 }
     },
   }

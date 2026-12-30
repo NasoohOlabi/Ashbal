@@ -101,7 +101,8 @@ impl Candidate {
     fn available_in_workspace(&self) -> bool {
         matches!(
             self,
-            Self::Pause { .. }
+            Self::Schedule { .. }
+                | Self::Pause { .. }
                 | Self::UpdateGuidance { .. }
                 | Self::Publish {
                     program: Some(_),
@@ -359,6 +360,33 @@ pub(super) async fn assistant_catalog(
     }
 }
 
+// Compare validated, typed rubrics. Unknown fields are rejected by serde and
+// every new scoring field is protected unless explicitly listed here.
+fn grading_shape(rubric: &Rubric) -> Value {
+    fn strip(value: &mut Value) {
+        match value {
+            Value::Object(fields) => {
+                for key in [
+                    "label",
+                    "lowLabel",
+                    "highLabel",
+                    "unit",
+                    "guidance",
+                    "noteGuidance",
+                ] {
+                    fields.remove(key);
+                }
+                fields.values_mut().for_each(strip);
+            }
+            Value::Array(items) => items.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    let mut value = json!(rubric);
+    strip(&mut value);
+    value
+}
+
 pub(super) async fn propose(
     tx: &Transaction<'_>,
     actor: &str,
@@ -376,6 +404,15 @@ pub(super) async fn propose(
         }
     }
     let fingerprint = context(tx, &candidate, false).await?;
+    if !assistant && let Candidate::Schedule { rubric, .. } = &candidate {
+        let previous: Rubric = stored(fingerprint["previous"].clone())?;
+        if grading_shape(&previous) != grading_shape(rubric) {
+            return Err(Error::Forbidden);
+        }
+        if previous == *rubric {
+            return Err(Error::Invalid);
+        }
+    }
     if !assistant && let Candidate::Publish { rubric, .. } = &candidate {
         let saved: Rubric = stored(fingerprint["previous"].clone())?;
         if *rubric != saved {
@@ -790,6 +827,14 @@ async fn apply(tx: &Transaction<'_>, actor: &str, candidate: Candidate) -> Resul
                 .await?
                 .get(0);
             let version = version(tx, actor, &program, &rubric).await?;
+            // Follow the latest publication only if the saved form still matches
+            // it. Never overwrite independent draft edits or a later schedule.
+            tx.execute("UPDATE homework_programs p SET draft=$3,draft_revision=draft_revision+1
+                FROM (SELECT av.effective_on,v.rubric FROM homework_assignment_versions av
+                    JOIN homework_versions v USING(program_id,version)
+                    WHERE av.assignment_id=$1::text::uuid ORDER BY av.effective_on DESC,av.version DESC LIMIT 1) prior
+                WHERE p.id=$2::text::uuid AND p.draft=prior.rubric AND prior.effective_on<=$4::text::date",
+                &[&assignment,&program,&json!(rubric),&effective_on]).await?;
             schedule_version(tx, &assignment, &program, version, &effective_on).await?;
             Ok(json!({"assignment":assignment,"version":version,"effectiveOn":effective_on}))
         }

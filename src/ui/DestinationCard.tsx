@@ -43,10 +43,10 @@ export function DestinationCard({
       as="article"
       heading={heading}
       headingLevel={headingLevel}
-      icon={icon}
-      directionalIcon={directionalIcon}
-      iconSize={iconSize}
-      actions={actions}
+      {...(icon !== undefined ? { icon } : {})}
+      {...(directionalIcon !== undefined ? { directionalIcon } : {})}
+      {...(iconSize !== undefined ? { iconSize } : {})}
+      {...(actions !== undefined ? { actions } : {})}
       className={className ? `panel p-0 ${className}` : 'panel p-0'}
       surfaceClassName={surfaceClassName ? `p-5 sm:p-7 ${surfaceClassName}` : 'p-5 sm:p-7'}
       actionsClassName={actionsClassName ? `pe-4 ${actionsClassName}` : 'pe-4'}

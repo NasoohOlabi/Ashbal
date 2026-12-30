@@ -2,7 +2,7 @@ export type NumericFieldMode = 'integer' | 'decimal'
 
 export function isNumericValueInRange(
   rawValue: string,
-  options: { mode: NumericFieldMode; min?: number; max?: number },
+  options: { mode: NumericFieldMode; min?: number | undefined; max?: number | undefined },
 ): boolean {
   const trimmed = rawValue.trim()
   if (!trimmed) return true

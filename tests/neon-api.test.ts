@@ -161,7 +161,7 @@ function setup(
       new Request(`https://api.example${path}`, {
         method: body ? 'POST' : 'GET',
         headers: { Authorization: `Bearer ${token}`, Origin: 'https://app.example' },
-        body: body ? JSON.stringify(body) : undefined,
+        ...(body ? { body: JSON.stringify(body) } : {}),
       }),
     )
   return { call, rows, handler, studentCourses, peerDates }
