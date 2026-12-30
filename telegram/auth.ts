@@ -27,7 +27,7 @@ export class StudentRequestError extends Error {
 export class Auth {
   private resource: string
   private redirect: string
-  private registration?: Promise<string>
+  private registration?: Promise<string> | undefined
   constructor(
     private store: Storage,
     private origin: string,

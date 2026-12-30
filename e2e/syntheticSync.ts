@@ -27,4 +27,5 @@ export function acceptSyntheticSync(path: string, body: unknown, events: LedgerE
     append(operation.event)
     return { id: operation.event.id, kind: 'saved', currentWhatsapp: null }
   }
+  return undefined
 }

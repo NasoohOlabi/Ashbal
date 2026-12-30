@@ -96,11 +96,13 @@ export type Identity = {
   claims: Claims
   issuer: string
   certificate: Certificate
-  directory?: {
-    issuedAt: number
-    members: ReadonlySet<string>
-    signed?: z.infer<typeof signedDirectorySchema>
-  }
+  directory?:
+    | {
+        issuedAt: number
+        members: ReadonlySet<string>
+        signed?: z.infer<typeof signedDirectorySchema> | undefined
+      }
+    | undefined
   sign: (text: string) => Promise<string>
 }
 type Directory = NonNullable<Identity['directory']>

@@ -172,7 +172,11 @@ export async function request(
 ): Promise<unknown> {
   if (body === undefined) {
     try {
-      return await queries.request(path, userId, { cache: true, reportDenial, signal })
+      return await queries.request(path, userId, {
+        cache: true,
+        reportDenial,
+        ...(signal !== undefined ? { signal } : {}),
+      })
     } catch (cause) {
       translateRequestError(cause)
     }

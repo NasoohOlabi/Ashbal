@@ -90,10 +90,11 @@ integration(
               })
               .optional()
               .parse(body.reply_markup)
+            const confirm = markup?.inline_keyboard[0]?.[0]?.callback_data
             messages.push({
               text: z.string().parse(body.text),
               id: messages.length + 1,
-              confirm: markup?.inline_keyboard[0]?.[0]?.callback_data,
+              ...(confirm !== undefined ? { confirm } : {}),
             })
             return Response.json({ ok: true, result: { message_id: messages.length } })
           }

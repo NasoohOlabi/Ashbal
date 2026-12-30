@@ -171,7 +171,11 @@ test(
                 profileConflicts: conflicts,
               },
             })
-          serverProfile = { ...serverProfile, ...changes }
+          const nextProfile = { ...serverProfile }
+          for (const [key, value] of Object.entries(changes)) {
+            if (value !== undefined) Object.assign(nextProfile, { [key]: value })
+          }
+          serverProfile = nextProfile
           contactReceipts.add(id)
         }
         return route.fulfill({
