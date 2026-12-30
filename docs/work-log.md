@@ -2,6 +2,16 @@
 
 This file is historical. Record new verification results and [visual reviews](../CONTRIBUTING.md#visual-review) in the pull request.
 
+## 2026-12-30 Asia/Damascus - Guardian access for siblings (J10)
+
+Families sharing a primary WhatsApp number can receive one private invitation after administrator confirmation. The new browser identity can only read the attendance projection for approved children and manage its profile. Existing student accounts stay separate. A prerequisite commit applies the two Zod checks from b2c9b4da for the newly merged lint rules.
+
+- UI placement — Review students appears under Account access for shared numbers. Each child card opens history. The name selector changes children in place and the existing profile menu still switches logins.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/family-before and family-after. The family-ui3 run passed 23 checks across roles, mobile-landscape and table-pages, including the shared rosterAccountJourney.
+- UI approved — Independent visual_review agent inspected 40 complete screens and rechecked seven changed captures. All six single-student pairs were identical. The reviewer confirmed readable labels, mirrored chevrons, administrator confirmation controls and reachable landscape history.
+
+Migrated PostgreSQL passed 161 web tests and seven shared tests. Browser evidence uses synthetic records and emulated phones. No real invitations were sent. The guardian projection requires a connection. Selective transfers omit these links.
+
 ## 2026-12-30 Asia/Damascus - Edit published homework wording (J47)
 
 Administrators can correct bilingual text without changing grading or creating another assignment. The existing schedule operation preserves submitted reports and follows the latest text in the saved form only when it has no independent changes. The card shows the upcoming title when a rename is scheduled.
@@ -655,3 +665,11 @@ Administrators requested Fast mode for assistant replies. Added an English and A
 ## 2026-12-30 06:12 Asia/Damascus - Strict TypeScript compiler flags (node & override)
 
 The owner requested moving agent guardrails from markdown prose into compile-time strictness without altering application behavior. Enabled `noImplicitOverride` across `tsconfig.app.json` and `tsconfig.node.json`, plus `noFallthroughCasesInSwitch`, `noImplicitReturns`, and `exactOptionalPropertyTypes` on `tsconfig.node.json`, resolving surfaced non-UI optional-property and missing-return sites across `shared/`, `src/`, `functions/`, `telegram/`, `tests/`, and `e2e/`. Verified with `bun run verify`. Live provider and database-backed suites remain for CI.
+
+## 2026-12-30 06:20 Asia/Damascus - Typed UI primitives and pilot migrations (PR 6)
+
+Added branded `LocalizedText` helpers (`bilingual`, `localizedDynamic`, `useBilingual`) and strictly-typed `src/ui/` design system primitives (`IconButton`, `Button`, `DestinationCard`, `DestinationLink`, `NumericField`, `Dialog`) built on existing Ashbal classes and `@base-ui/react`. Migrated `WorkspaceBackButton` to wrap `IconButton` and replaced the sole remaining `<input type="number">` (birth year in `WorkspaceStudentDetails`) with `NumericField` (`type="text"`, `inputMode="numeric"`, `pattern="[0-9]*"`) plus localized `min`/`max` custom validity feedback (`isNumericValueInRange`). Scoped 800×360 landscape trailing clearance strictly to `.workspace .teacher-student-form` inside `WorkspaceStudentDetails` (reverting global `.workspace-main` and `.copy-view-link` overrides) so the floating Copy link clears all student-form controls without affecting Dashboard, Teacher Home, Notebook, or WhatsApp. Verified `bun run verify` (537 unit tests passed including 10 tests and 6 `@ts-expect-error` checks in `tests/ui-primitives.test.tsx`, `oxlint` 0 warnings/0 errors, `tsc -b`, `vite build`, `check:artifact`), Playwright `e2e/offline-attendance.spec.ts` (1/1), `e2e/mobile-landscape.spec.ts` (8/8 EN/AR), and `e2e/whatsapp.spec.ts` (2/2 EN/AR). Physical devices and live provider traffic were not exercised locally.
+
+- UI placement — Reused the existing workspace header back button and teacher student edit form birth-year input without adding destinations; scoped 800×360 landscape trailing clearance strictly to `.workspace .teacher-student-form` so the floating Copy link clears all student-form controls without affecting other workspace screens.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots under `.artifacts/verification/typed-ui-primitives-v2/` (16 PNGs including scrolled landscape form views), plus `tests/ui-primitives.test.tsx`, `e2e/offline-attendance.spec.ts`, `e2e/mobile-landscape.spec.ts` (8/8), and `e2e/whatsapp.spec.ts` (2/2).
+- UI approved — All eight English and Arabic screenshot pairs show no unintended regressions, with identical desktop and portrait views and landscape clearance correctly scoped to `.workspace .teacher-student-form`.

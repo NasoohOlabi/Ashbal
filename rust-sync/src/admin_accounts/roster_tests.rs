@@ -342,3 +342,176 @@ async fn roster_accounts_keep_their_login_and_profiles_across_role_changes() {
     .unwrap();
     db.execute("DELETE FROM neon_auth.verification WHERE right(identifier, length($1)) = $1 OR right(identifier, length($2)) = $2", &[&format!(":{user}"), &format!(":roster:{student}")]).await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
+async fn guardian_invites_are_explicit_scoped_and_revocable() {
+    let database_url = crate::test_support::database_url();
+    let api =
+        crate::api::create(&database_url, ORIGIN, SECRET.into(), Some(SECRET.into())).unwrap();
+    let app = api.router();
+    let mut db = api.pool().get().await.unwrap();
+    let ids = db
+        .query_one(
+            "SELECT gen_random_uuid()::text, gen_random_uuid()::text, gen_random_uuid()::text",
+            &[],
+        )
+        .await
+        .unwrap();
+    let admin: &str = ids.get(0);
+    let student: &str = ids.get(1);
+    let sibling: &str = ids.get(2);
+    db.execute(r#"INSERT INTO neon_auth."user" (id, name, email) VALUES ($1::text::uuid, 'Roster test admin', $1 || '@example.test')"#, &[&admin]).await.unwrap();
+    db.execute(r#"INSERT INTO neon_auth.session ("userId", token, "expiresAt") VALUES ($1::text::uuid, $1, now() + interval '1 hour')"#, &[&admin]).await.unwrap();
+    db.execute("INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1::text::uuid, $1, 'Roster test admin', 'read_write')", &[&admin]).await.unwrap();
+    db.execute("INSERT INTO app_accounts (auth_user_id, role, teacher_id) VALUES ($1, 'administrator', $1::text::uuid)", &[&admin]).await.unwrap();
+
+    let write = |path, body| post(&app, path, Some((admin, admin)), body);
+
+    let digits = u32::from_str_radix(&student[..8], 16).unwrap();
+    let phone = format!("+199{digits:010}");
+    let formatted = format!("001 (99) {digits:010}");
+    let phone = phone.as_str();
+    for (id, number) in [(student, phone), (sibling, formatted.as_str())] {
+        db.execute(
+            "INSERT INTO students (id,name,whatsapp) VALUES ($1::text::uuid,$1,$2)",
+            &[&id, &number],
+        )
+        .await
+        .unwrap();
+        db.query_one(
+            "SELECT ashbal_provision_roster_student($1::text::uuid)",
+            &[&id],
+        )
+        .await
+        .unwrap();
+    }
+    let family = super::FAMILY;
+    let invite =
+        json!({"action":"invite","confirmed":true,"phone":phone,"studentIds":[student,sibling]});
+    let review = ok(write(family, json!({"action":"review","phone":phone})).await).await;
+    assert_eq!(review["candidates"].as_array().unwrap().len(), 2);
+    assert_eq!(review["linked"], json!([]));
+    let mut invalid = invite.clone();
+    invalid["studentIds"] = json!([student, admin]);
+    assert_eq!(write(family, invalid).await.status(), StatusCode::CONFLICT);
+    let issued = ok(write(family, invite.clone()).await).await;
+    assert_eq!(
+        write(family, invite.clone()).await.status(),
+        StatusCode::CONFLICT
+    );
+    // A later matching contact never expands an existing approval.
+    let other: String = db
+        .query_one(
+            "INSERT INTO students(id,name,whatsapp) VALUES (gen_random_uuid(),'Another learner',$1) RETURNING id::text",
+            &[&phone],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let other_user: String = db
+        .query_one(
+            "SELECT ashbal_provision_roster_student($1::text::uuid)",
+            &[&other],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    db.execute(r#"INSERT INTO neon_auth.session ("userId",token,"expiresAt") VALUES($1::text::uuid,$1,now()+interval '1 hour')"#,&[&other_user]).await.unwrap();
+    let get = crate::test_support::signed_requests(app.clone(), ORIGIN, SECRET);
+    let own = ok(get("/api/student/attendance", &other_user, None)
+        .await
+        .unwrap())
+    .await;
+    assert_eq!(own["student"]["studentId"], other);
+    assert!(own.get("children").is_none());
+    let code = issued["code"].as_str().unwrap();
+    let SignInOutcome::SignedIn(session) =
+        redeem_invitation(&mut db, code, "", "", &[]).await.unwrap()
+    else {
+        panic!()
+    };
+    let user = &session.user_id;
+    let token = &session.token;
+    let fetch = |path: &'static str| {
+        let cookie =
+            crate::auth_get_session::signed_cookie("session_token", token, SECRET, false, false);
+        app.clone().oneshot(
+            Request::get(path)
+                .header("x-user-id", user)
+                .header("cookie", cookie.split(';').next().unwrap())
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    assert_eq!(
+        ok(fetch("/api/me").await.unwrap()).await["account"]["guardian"],
+        true
+    );
+    let read = ok(fetch("/api/student/attendance").await.unwrap()).await;
+    assert_eq!(read["children"].as_array().unwrap().len(), 2);
+    assert!(read["children"][0].get("events").is_none());
+    assert_eq!(
+        fetch("/api/notebook").await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(&app, family, Some((user, token)), invite.clone())
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let password = crate::auth_sign_in::session_token().unwrap();
+    ok(post(
+        &app,
+        "/api/me/invitation-profile",
+        Some((user, token)),
+        json!({"newPassword":password}),
+    )
+    .await)
+    .await;
+    assert!(matches!(
+        sign_in(&mut db, phone, &password, true, "", "", &[])
+            .await
+            .unwrap(),
+        SignInOutcome::SignedIn(_)
+    ));
+    db.execute(
+        "UPDATE app_accounts SET active=false WHERE student_id=$1::text::uuid",
+        &[&sibling],
+    )
+    .await
+    .unwrap();
+    let read = ok(fetch("/api/student/attendance").await.unwrap()).await;
+    assert_eq!(read["children"].as_array().unwrap().len(), 1);
+    assert_eq!(read["children"][0]["student"]["studentId"], student);
+    ok(write(
+        family,
+        json!({"action":"revoke","phone":phone,"revision":issued["revision"]}),
+    )
+    .await)
+    .await;
+    assert_eq!(
+        fetch("/api/me").await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    db.execute(
+        "UPDATE app_accounts SET active=true WHERE student_id=$1::text::uuid",
+        &[&sibling],
+    )
+    .await
+    .unwrap();
+    let issued = ok(write(family, invite).await).await;
+    db.execute(
+        "UPDATE students SET whatsapp=NULL WHERE id=$1::text::uuid",
+        &[&sibling],
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        redeem_invitation(&mut db, issued["code"].as_str().unwrap(), "", "", &[])
+            .await
+            .unwrap(),
+        SignInOutcome::InvalidCredentials
+    ));
+}

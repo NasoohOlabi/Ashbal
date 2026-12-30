@@ -1746,6 +1746,9 @@ button.student-calendar-day {
   .workspace-rail nav[data-student='true'] {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+  .workspace-rail nav[data-guardian='true'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .workspace-rail nav[data-student='true'][data-homework='true'] {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
@@ -2019,6 +2022,9 @@ button.student-calendar-day {
   .workspace :is(.role-editor, .role-section) {
     margin-block: 0.75rem;
   }
+  .workspace .teacher-student-form {
+    padding-inline-end: calc(3.25rem + var(--landscape-trailing-inset));
+  }
   .workspace-loading aside {
     display: block;
     flex-basis: calc(var(--landscape-rail-width) + var(--landscape-leading-inset));
@@ -2099,6 +2105,45 @@ button.student-calendar-day {
   font-weight: 600;
 }
 
+.workspace .family-child {
+  padding: 0.875rem 1rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.875rem;
+  align-items: center;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.family-child .family-mark {
+  color: var(--workspace-accent);
+  background: var(--site-page);
+  padding: 0.55rem;
+  border-radius: 50%;
+}
+.workspace .family-child:is(:hover, :focus-visible) {
+  border-color: var(--workspace-accent);
+  outline: 2px solid var(--workspace-accent);
+  outline-offset: 2px;
+}
+.guardian-access {
+  margin-block-start: 1rem;
+  border-block-start: 1px solid var(--workspace-line);
+  padding-block-start: 1rem;
+  overflow-wrap: anywhere;
+}
+.workspace .guardian-access .family-choice {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 44px;
+}
+.workspace .guardian-access input[type='checkbox'] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+}
 .student-identity,
 .student-overview {
   margin-block-end: 1rem;

@@ -743,7 +743,7 @@ pub(crate) async fn admin_board(
                 'expiresAt',to_char(a.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
                 'teacherId',a.teacher_id::text,'studentId',a.student_id::text)
            FROM neon_auth."user" u LEFT JOIN app_accounts a ON a.auth_user_id=u.id::text
-           LEFT JOIN teachers t ON t.id=a.teacher_id LEFT JOIN students s ON s.id=a.student_id ORDER BY u.id"#,
+           LEFT JOIN teachers t ON t.id=a.teacher_id LEFT JOIN students s ON s.id=a.student_id WHERE NOT EXISTS (SELECT 1 FROM guardian_access g WHERE g.user_id=u.id) ORDER BY u.id"#,
         &[],
     ).await?.iter().map(object).collect::<Vec<_>>();
     let mut teachers = tx.query(

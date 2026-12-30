@@ -1,5 +1,6 @@
 import { StudentQrCard } from './StudentQrCard'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
+import { bilingual, isNumericValueInRange, NumericField } from './ui'
 import { Toggle } from '@base-ui/react/toggle'
 import { PhoneNumber } from './PhoneNumber'
 import { StudentContactPhoneList, StudentContactPhones } from './StudentContactPhones'
@@ -17,7 +18,7 @@ import {
   StickyNote,
 } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { studentMemorizationReplica } from './memorizationModel'
 import { useRoleReplica } from './useRoleReplica'
 import {
@@ -651,6 +652,11 @@ function TeacherStudentForm({
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
+  const birthYearInput = useRef<HTMLInputElement>(null)
+  const birthYearRangeError = bilingual(language, {
+    en: `Enter a birth year between 1900 and ${maximumBirthYear}.`,
+    ar: `أدخل سنة ميلاد بين 1900 و${maximumBirthYear}.`,
+  })
   const [expected] = useState(() => ({
     firstName: student.firstName ?? student.name,
     lastName: student.lastName ?? '',
@@ -671,10 +677,22 @@ function TeacherStudentForm({
   const [error, setError] = useState('')
   return (
     <form
-      className="role-editor"
+      className="role-editor teacher-student-form"
       onSubmit={(event) => {
         event.preventDefault()
         if (disabled || busy) return
+        const trimmedBirthYear = birthYear.trim()
+        if (
+          !isNumericValueInRange(trimmedBirthYear, {
+            mode: 'integer',
+            min: 1900,
+            max: maximumBirthYear,
+          })
+        ) {
+          setError(birthYearRangeError)
+          birthYearInput.current?.focus()
+          return
+        }
         const input = teacherStudentUpdateSchema.safeParse({
           studentId: student.studentId,
           firstName,
@@ -683,7 +701,7 @@ function TeacherStudentForm({
           whatsapp: whatsapp.trim() || null,
           ...studentContactPhoneValues(contactPhones),
           location: location.trim() || null,
-          birthYear: birthYear ? Number(birthYear) : null,
+          birthYear: trimmedBirthYear ? Number(trimmedBirthYear) : null,
           expected,
         })
         if (!input.success) {
@@ -758,17 +776,16 @@ function TeacherStudentForm({
             onChange={(e) => setLocation(e.target.value)}
           />
         </label>
-        <label>
-          {ar ? '\u0633\u0646\u0629 \u0627\u0644\u0645\u064a\u0644\u0627\u062f' : 'Birth year'}
-          <input
-            placeholder="2012"
-            type="number"
-            min={1900}
-            max={maximumBirthYear}
-            value={birthYear}
-            onChange={(e) => setBirthYear(e.target.value)}
-          />
-        </label>
+        <NumericField
+          ref={birthYearInput}
+          label={bilingual(language, { en: 'Birth year', ar: 'سنة الميلاد' })}
+          placeholder="2012"
+          min={1900}
+          max={maximumBirthYear}
+          rangeError={birthYearRangeError}
+          value={birthYear}
+          onChange={(e) => setBirthYear(e.target.value)}
+        />
       </div>
       <StudentContactPhones
         phones={contactPhones}
