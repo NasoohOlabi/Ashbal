@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Branded domain ID and date primitives in shared/ids.ts
+
+Added zero-runtime-overhead Zod 4 branded primitives (`StudentId`, `CourseId`, `EnrollmentId`, `GroupId`, `EventId`, `TeacherId`, `UserId`, `IsoDate`, `IsoDateTime`, `Revision`, `AttendanceScopeKey`), parse/guard helpers, `formatAttendanceScopeKey`, and typed map indexing utilities in `shared/ids.ts`. Adopted the branded schemas and helpers across pure-TS `shared/` modules (`studentTrash.ts`, `telegram-grants.ts`, `offlineAttendance.ts`, `offlineStudent.ts`, `gradeSync.ts`, `workspaceEdits.ts`, `neon.ts`, `invitations.ts`, `telegram-conversations.ts`, `effectiveAttendance.ts`, `courseReadiness.ts`) and their server-side Zod boundary parsers without modifying any `.tsx`/UI files or changing wire shapes or validation rules. Kept `.tsx`-facing schemas compatible while exporting branded counterparts (`brandedStudentTrashActionSchema`, `brandedOfflineAttendanceOutcomeSchema`, `brandedMemorizationRecordSchema`, `brandedGroupMembershipSchema`) for the follow-up `.tsx` migration PR.
+
+Verified with `bun run setup:security`, `bun run verify`, and `tests/domain-ids.test.ts` covering runtime validation and `@ts-expect-error` compile-time brand enforcement. No UI files were modified and no live/provider endpoints were exercised.
+
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 
 The advisory Oxlint pass flags common Lucide actions with visible labels or missing naming and tooltip attributes. Its regression test checks warning severity and a successful exit. The existing strict lint pass still rejects warnings.

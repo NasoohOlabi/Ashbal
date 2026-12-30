@@ -7,6 +7,7 @@ import {
   telegramGrantBinding,
   telegramTeacherGrantBinding,
 } from '../shared/telegram-grants'
+import { parseUserId, studentIdSchema, teacherIdSchema } from '../shared/ids'
 import { z } from 'zod'
 import { hashPassword, verifyPassword } from 'better-auth/crypto'
 import {
@@ -257,8 +258,8 @@ async function readBody(request: Request) {
 
 const accountRow = z.object({
   role: z.enum(['teacher', 'administrator', 'student']),
-  teacher_id: z.uuid().nullable(),
-  student_id: z.uuid().nullable(),
+  teacher_id: teacherIdSchema.nullable(),
+  student_id: studentIdSchema.nullable(),
   active: z.boolean(),
   expires_at: z.date().nullable(),
 })
@@ -1062,11 +1063,12 @@ export function createHandler(
             (!isStudent && (!account.teacher_id || path === '/api/me/invitation-profile'))
           )
             throw new HttpError(403)
+          const userId = parseUserId(subject)
           const binding =
             isStudent && account.student_id
-              ? telegramGrantBinding(subject, phone.data, account.student_id)
+              ? telegramGrantBinding(userId, phone.data, account.student_id)
               : account.teacher_id &&
-                telegramTeacherGrantBinding(subject, phone.data, account.teacher_id)
+                telegramTeacherGrantBinding(userId, phone.data, account.teacher_id)
           const credential = await db.query(
             `SELECT 1 FROM neon_auth.verification
                WHERE identifier = $1 AND value = $2 AND "expiresAt" > now()
