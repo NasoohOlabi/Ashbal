@@ -1,3 +1,4 @@
+import { dirname, join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { attendanceToday } from '../src/queryState'
 import { createSyntheticNotebook, mockSyntheticNotebook, courseId } from './syntheticNotebook'
@@ -1060,6 +1061,239 @@ for (const language of ['en', 'ar'] as const) {
     await page.getByRole('button', { name: sort }).click()
     await page.getByLabel(ar ? 'إضافة عمود' : 'Add column').selectOption('name')
     await expect(page.locator('.homework-course-student').first()).toContainText('Amal')
+  })
+
+  test(`@landscape staff reviews individual homework answers in ${language}`, async ({
+    page,
+  }, testInfo) => {
+    const ar = language === 'ar'
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 780 })
+    await page.addInitScript((value) => {
+      localStorage.setItem('halaqa-language-preference', value)
+      localStorage.setItem('halaqa-theme', value === 'ar' ? 'dark' : 'light')
+    }, language)
+    await mockSyntheticNotebook(page, { role: 'teacher' })
+    const answers = {
+      fajr: 'mosque',
+      dhuhr: 'alone',
+      asr: 'group',
+      maghrib: 'mosque',
+      isha: 'group',
+      kindness: 1,
+      reading: 20,
+    }
+    const report = {
+      id: assignment,
+      date,
+      sequence: '1',
+      studentId: student.studentId,
+      rubric: form,
+      answers,
+      officialAnswers: {},
+      pending: Object.keys(answers),
+      reportRevision: assignment,
+      revision: assignment,
+      unread: false,
+      reportedAt: new Date().toISOString(),
+      corrected: false,
+      grade: 75.5,
+      officialGrade: null,
+      points: 8,
+      officialPoints: 0,
+      outstanding: true,
+      courseId,
+      courseName: 'Synthetic course',
+      assignment,
+      label,
+      student: student.name,
+      familyNote: ar ? 'شاغب' : 'Needs focus',
+    }
+    const correction = {
+      ...report,
+      id: student.studentId,
+      student: ar ? 'أمل' : 'Amal',
+      sequence: '2',
+      corrected: true,
+      officialGrade: 65.5,
+      officialPoints: 7,
+      officialAnswers: { ...answers, fajr: 'alone' },
+      pending: ['fajr'],
+    }
+    const decisions: { operation: string; items: string[] }[] = []
+    await page.route('**/api/homework/**', (route) => {
+      const url = new URL(route.request().url())
+      if (url.pathname.endsWith('/read')) return route.fulfill({ json: { ok: true } })
+      if (url.pathname.endsWith('/decisions')) {
+        const [decision] = route.request().postDataJSON()
+        expect(decision.occurrence).toBe(assignment)
+        decisions.push(decision)
+        return route.fulfill({
+          json: {
+            results: [
+              {
+                occurrence: assignment,
+                requestId: decision.requestId,
+                outcome: { status: 'ok', revision: assignment },
+              },
+            ],
+          },
+        })
+      }
+      const occurrence = url.searchParams.get('occurrence')
+      const last = decisions.at(-1)
+      const approved = last && last.operation !== 'undo'
+      const remaining = Object.fromEntries(
+        Object.entries(answers).filter(([id]) => !last?.items.includes(id)),
+      )
+      const reviewed = {
+        ...report,
+        outstanding: false,
+        pending: [],
+        answers: remaining,
+        officialAnswers: remaining,
+        officialPoints: last?.items.length ? 6 : 8,
+        officialGrade: last?.items.length ? 60.5 : report.grade,
+      }
+      const rows = [approved ? reviewed : report, correction].filter((row) =>
+        occurrence
+          ? row.id === occurrence
+          : row.outstanding === (url.searchParams.get('filter') !== 'reviewed'),
+      )
+      return route.fulfill({ json: { rows, unread: 0, outstanding: approved ? 1 : 2, next: null } })
+    })
+    await page.goto(`/?page=app&view=points&pointsView=homework&course=${courseId}`)
+    await page.locator('.homework-report-row').getByText(student.name).click()
+    const detail = page.getByRole('region', { name: ar ? 'تفاصيل الواجب' : 'Report details' })
+    const next = detail.getByRole('button', {
+      name: ar ? 'السجل التالي للمراجعة' : 'Next unreviewed',
+    })
+    const capture = async (state: string, position: 'top' | 'bottom' | 'items') => {
+      await page.evaluate(() => document.fonts.ready)
+      if (position === 'items') {
+        await detail.locator('.homework-detail-sections').evaluate((el) => el.scrollIntoView())
+      } else {
+        await page.evaluate(
+          (end) => window.scrollTo(0, end ? document.documentElement.scrollHeight : 0),
+          position === 'bottom',
+        )
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      const name = `${testInfo.project.name}-${language}-${state}`
+      await testInfo.attach(name, {
+        body: await page.screenshot({
+          path: process.env.PLAYWRIGHT_JSON_OUTPUT_FILE
+            ? join(dirname(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE), `${name}.png`)
+            : testInfo.outputPath(`${name}.png`),
+          scale: 'css',
+        }),
+        contentType: 'image/png',
+      })
+    }
+    await expect(detail.getByRole('heading', { name: student.name })).toBeVisible()
+    await expect(detail.locator('.homework-detail-note')).toContainText(report.familyNote)
+    await capture('first-top', 'top')
+    await capture('first-items', 'items')
+    if (testInfo.project.name === 'mobile') {
+      const lastDestination = page.locator('.workspace-rail nav :is(button, a)').last()
+      await lastDestination.click({ trial: true })
+    }
+    await capture('first-bottom', 'bottom')
+    for (const section of form.sections) {
+      await expect(detail.getByRole('heading', { name: section.label[language] })).toBeVisible()
+    }
+    await expect(detail.getByText(/Changed answer|إجابة متغيرة/)).toHaveCount(0)
+    const badges = detail.locator('.homework-item-question .homework-status')
+    await expect(badges).toHaveCount(0)
+    const backLabel = ar ? 'العودة إلى السجلات' : 'Back to reports'
+    const back = detail.getByRole('button', { name: backLabel })
+    await expect(back).toHaveAttribute('title', backLabel)
+    await expect(back).toHaveAttribute('aria-label', backLabel)
+    expect(await back.boundingBox()).toMatchObject({ width: 44, height: 44 })
+    const rows = detail.locator('.homework-item-row')
+    await expect(rows).toHaveCount(7)
+    for (const row of await rows.all()) {
+      const box = await row.getByRole('checkbox').boundingBox()
+      const text = await row.locator('.homework-item-question > span').boundingBox()
+      if (!box || !text) throw new Error('Missing checkbox or label')
+      expect(box.y).toBeLessThan(text.y + text.height)
+      expect(text.y).toBeLessThan(box.y + box.height)
+      expect(ar ? box.x >= text.x + text.width : text.x >= box.x + box.width).toBe(true)
+    }
+    const labelBox = await next.locator('span').boundingBox()
+    const icon = await next.locator('svg').boundingBox()
+    const copyButton = page.locator('.copy-view-link > button')
+    await expect(copyButton).toBeInViewport({ ratio: 1 })
+    const copy = await copyButton.boundingBox()
+    const footer = await next.boundingBox()
+    if (!labelBox || !icon || !copy || !footer) throw new Error('Missing footer controls')
+    expect(Math.abs(labelBox.y + labelBox.height / 2 - icon.y - icon.height / 2)).toBeLessThan(1)
+    expect(footer.y + footer.height).toBeLessThanOrEqual(copy.y)
+    const fajr = rows.first().getByRole('checkbox')
+    const guidance = rows.last().getByRole('button')
+    expect(await guidance.boundingBox()).toMatchObject({ width: 44, height: 44 })
+    await guidance.click()
+    await expect(page.locator('.homework-guidance')).toContainText(
+      ar ? 'أدخل العدد الفعلي.' : 'Enter the actual count.',
+    )
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.homework-guidance')).toBeHidden()
+    const selection = detail.locator('.homework-detail-selection')
+    const projected = detail.locator('.homework-detail-score strong bdi')
+    const confirm = detail.getByRole('button', { name: ar ? 'تأكيد اليوم' : 'Confirm day' })
+    await expect(projected).toHaveText('8')
+    await fajr.check()
+    await expect(projected).toHaveText('6')
+    await expect(selection.getByRole('status')).toContainText(ar ? 'محدد 1' : '1 selected')
+    await expect(selection.getByRole('status')).toContainText('6')
+    await expect(confirm).toHaveCount(0)
+    await capture('first-selected', 'items')
+    await capture('first-selection', 'bottom')
+    await selection.getByRole('button', { name: ar ? 'إلغاء التحديد' : 'Clear' }).click()
+    await expect(fajr).not.toBeChecked()
+    await expect(selection).toHaveCount(0)
+    await expect(projected).toHaveText('8')
+    await fajr.check()
+    await selection
+      .getByRole('button', {
+        name: ar ? 'إزالة المحدد وتأكيد الباقي' : 'Remove selected and confirm the rest',
+      })
+      .click()
+    const status = detail.locator('.homework-detail-status')
+    await expect(status).toHaveText(ar ? 'تمت المراجعة' : 'Reviewed')
+    await expect(fajr).toHaveCount(0)
+    await expect(rows.first().locator('.homework-item-answer')).toHaveText('—')
+    await detail.getByRole('button', { name: ar ? 'تراجع' : 'Undo' }).click()
+    await expect(status).toHaveText(ar ? 'بانتظار المراجعة' : 'Awaiting review')
+    await expect(fajr).not.toBeChecked()
+    await confirm.click()
+    await expect(status).toHaveText(ar ? 'تمت المراجعة' : 'Reviewed')
+    await expect(projected).toHaveCount(0)
+    expect(decisions).toMatchObject([
+      { operation: 'removeSelectedAndApproveRest', items: ['fajr'] },
+      { operation: 'undo', items: [] },
+      { operation: 'approve', items: [] },
+    ])
+    await next.click()
+    await expect(detail.getByRole('heading', { name: correction.student })).toBeVisible()
+    await expect(status).toHaveText(ar ? 'معدّل للمراجعة' : 'Updated')
+    await expect(badges).toHaveCount(1)
+    await expect(rows.first()).toContainText(ar ? 'معدّلة' : 'Changed')
+    await capture('corrected-top', 'top')
+    await capture('corrected-items', 'items')
+    await capture('corrected-bottom', 'bottom')
+    await fajr.check()
+    await capture('corrected-selected', 'items')
+    await capture('corrected-selection', 'bottom')
+    await page.evaluate(() => {
+      document.documentElement.dataset.palette = 'tile-blue'
+    })
+    await capture('tile-blue-top', 'top')
+    await capture('tile-blue-selection', 'bottom')
+    await back.click()
+    await expect(page.locator('.homework-report-row')).toHaveCount(2)
+    await expect(page).not.toHaveURL(/homeworkOccurrence=/)
   })
 
   test(`@landscape staff opens the activity bell and approves in ${language}`, async ({

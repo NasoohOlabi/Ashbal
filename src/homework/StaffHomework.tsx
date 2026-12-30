@@ -1,5 +1,14 @@
 import { type RefObject, useMemo, useRef, useState } from 'react'
-import { BarChart3, Bell, Check, ChevronRight, ClipboardList, Trophy } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  BarChart3,
+  Bell,
+  Check,
+  ChevronRight,
+  ClipboardList,
+  Trophy,
+} from 'lucide-react'
 import { z } from 'zod'
 import {
   attendanceToday,
@@ -30,6 +39,7 @@ import {
   shiftDay,
   useHomework,
   type Answers,
+  type HomeworkTask,
   type Notification,
   type Review,
 } from './api'
@@ -600,17 +610,11 @@ export function HomeworkReports({
         </TableToolbar>
       )}
       {query.homeworkOccurrence && (
-        <section className="homework-detail" aria-label={ar ? 'تفاصيل الواجب' : 'Report details'}>
-          <button
-            className="secondary"
-            onClick={() =>
-              returnToParent({
-                homeworkOccurrence: '',
-              })
-            }
-          >
-            {ar ? 'رجوع' : 'Back to reports'}
-          </button>
+        <section
+          className="panel homework-detail"
+          aria-label={ar ? 'تفاصيل الواجب' : 'Report details'}
+        >
+          <ReviewHeader row={selectedRow} />
           {selectedRow ? (
             <ReviewDetail
               key={selectedRow.id}
@@ -631,7 +635,7 @@ export function HomeworkReports({
           ) : detail.error || detail.data ? (
             <p role="alert">
               {ar ? 'السجل غير متاح.' : 'This report is unavailable.'}{' '}
-              <button className="secondary" onClick={detail.retry}>
+              <button type="button" className="secondary" onClick={detail.retry}>
                 {ar ? 'تحديث' : 'Refresh report'}
               </button>
             </p>
@@ -1054,6 +1058,113 @@ function CourseSummary({
   )
 }
 
+function ReviewHeader({ row }: { row?: Review }) {
+  const { language } = useLanguage()
+  const ar = language === 'ar'
+  const back = ar ? 'العودة إلى السجلات' : 'Back to reports'
+  const status = !row?.outstanding ? 'reviewed' : row.corrected ? 'updated' : 'awaiting'
+  const labels = {
+    reviewed: ar ? 'تمت المراجعة' : 'Reviewed',
+    updated: ar ? 'معدّل للمراجعة' : 'Updated',
+    awaiting: ar ? 'بانتظار المراجعة' : 'Awaiting review',
+  }
+  return (
+    <header className="homework-detail-header">
+      <button
+        type="button"
+        className="icon-button homework-detail-back"
+        aria-label={back}
+        title={back}
+        onClick={() => returnToParent({ homeworkOccurrence: '' })}
+      >
+        <ArrowLeft className="icon-directional" size={20} aria-hidden="true" />
+      </button>
+      {row && (
+        <>
+          <div>
+            <h2>
+              <bdi>{row.student}</bdi>
+            </h2>
+            <p>
+              {row.label[language]} · {formatDay(row.date, language)}
+            </p>
+          </div>
+          <span className="homework-status homework-detail-status" data-status={status}>
+            {labels[status]}
+          </span>
+        </>
+      )}
+    </header>
+  )
+}
+
+function ReviewItem({
+  task,
+  row,
+  hasPriorOfficial,
+  selected,
+  pending,
+  onToggle,
+}: {
+  task: HomeworkTask
+  row: Review
+  hasPriorOfficial: boolean
+  selected: boolean
+  pending: boolean
+  onToggle?: () => void
+}) {
+  const { language } = useLanguage()
+  const ar = language === 'ar'
+  const value = row.answers[task.id]
+  const prior = row.officialAnswers[task.id]
+  const changed = prior !== undefined && value !== prior
+  const added = hasPriorOfficial && prior === undefined && value !== undefined
+  const option = task.type === 'choice' ? task.options.find((item) => item.id === value) : undefined
+  const marks =
+    task.type === 'count' && typeof value === 'number'
+      ? Number((((task.maxMarks ?? 0) * Math.min(value, task.target)) / task.target).toFixed(2))
+      : task.type === 'rating' && typeof value === 'number'
+        ? Number(((task.maxMarks ?? 0) * (value / task.max)).toFixed(2))
+        : option?.marks
+  const content = (
+    <span className="homework-item-content">
+      <span className="homework-item-question">
+        <span>{task.label[language]}</span>
+        {(changed || added) && (
+          <small className="homework-status">
+            {changed ? (ar ? 'معدّلة' : 'Changed') : ar ? 'جديدة' : 'New'}
+          </small>
+        )}
+      </span>
+      <span className="homework-item-outcome">
+        <bdi className="homework-item-answer">
+          {task.type === 'rating' && typeof value === 'number'
+            ? `${value} / ${task.max}`
+            : (option?.label[language] ?? value ?? '—')}
+        </bdi>
+        {marks != null && (
+          <small className="homework-item-marks">
+            <bdi>{marks}</bdi> {ar ? 'علامة' : marks === 1 ? 'mark' : 'marks'}
+          </small>
+        )}
+      </span>
+    </span>
+  )
+  return (
+    <li className="homework-item-row" data-selected={selected}>
+      {onToggle && value !== undefined ? (
+        <label className="homework-item-main">
+          <input type="checkbox" disabled={pending} checked={selected} onChange={onToggle} />
+          {content}
+        </label>
+      ) : (
+        <div className="homework-item-main">{content}</div>
+      )}
+      <TaskGuidance task={task} />
+    </li>
+  )
+}
+
 function ReviewDetail({
   row,
   userId,
@@ -1076,6 +1187,15 @@ function ReviewDetail({
   const proposed: Answers = Object.fromEntries(
     Object.entries(row.answers).filter(([key]) => !items.includes(key)),
   )
+  const projected = estimate({ form: row.rubric }, proposed)
+  const sections = row.rubric.sections.filter((section) => section.items.length > 0)
+  const hasPriorOfficial = Object.keys(row.officialAnswers).length > 0
+  const dayActions = items.length === 0 && (row.outstanding || Object.keys(row.answers).length > 0)
+  function toggle(id: string) {
+    setItems((current) =>
+      current.includes(id) ? current.filter((key) => key !== id) : [...current, id],
+    )
+  }
   async function send(input: Decision) {
     if (pending) return
     setPending(true)
@@ -1097,132 +1217,133 @@ function ReviewDetail({
   }
   return (
     <>
-      <h2>
-        <bdi>{row.student}</bdi>
-      </h2>
-      <p>
-        {row.label[language]} · {formatDay(row.date, language)} ·{' '}
-        {row.corrected ? (ar ? 'تعديل' : 'Correction') : ar ? 'أول سجل' : 'First report'}
-      </p>
-      <div className="homework-score">
-        <span>
-          {ar ? 'الدرجة المسجلة' : 'Reported grade'} {formatGrade(row.grade, language)}
-        </span>
-        <span>
-          {ar ? 'الدرجة الرسمية' : 'Official grade'} {formatGrade(row.officialGrade, language)}
-        </span>
+      <dl className="homework-detail-score">
+        <div>
+          <dt>{ar ? 'المسجلة' : 'Reported'}</dt>
+          <dd>
+            <bdi>{formatGrade(row.grade, language)}</bdi>
+          </dd>
+        </div>
+        <div>
+          <dt>{ar ? 'الرسمية' : 'Official'}</dt>
+          <dd>
+            <bdi>{formatGrade(row.officialGrade, language)}</bdi>
+          </dd>
+        </div>
         {row.points !== null && (
-          <span>
-            {ar ? 'النقاط الرسمية ← المتوقعة' : 'Official → projected points'}{' '}
-            <bdi>
-              {row.officialPoints} → {estimate({ form: row.rubric }, proposed)}
-            </bdi>
-          </span>
+          <div>
+            <dt>{ar ? 'النقاط' : 'Points'}</dt>
+            <dd>
+              <bdi>{row.officialPoints ?? '—'}</bdi>
+              {row.officialPoints !== projected && (
+                <>
+                  <ArrowRight className="icon-directional" size={14} aria-hidden="true" />
+                  <strong data-projected={items.length > 0 ? 'true' : undefined}>
+                    <span className="sr-only">{ar ? 'المتوقعة' : 'Projected'}</span>
+                    <bdi>{projected}</bdi>
+                  </strong>
+                </>
+              )}
+            </dd>
+          </div>
         )}
+      </dl>
+      <div className="homework-detail-sections">
+        {sections.map((section) => (
+          <section key={section.id}>
+            {(sections.length > 1 || section.label[language] !== row.rubric.label[language]) && (
+              <h3>{section.label[language]}</h3>
+            )}
+            <ul className="homework-items">
+              {section.items.map((task) => (
+                <ReviewItem
+                  key={task.id}
+                  task={task}
+                  row={row}
+                  hasPriorOfficial={hasPriorOfficial}
+                  selected={items.includes(task.id)}
+                  pending={pending}
+                  onToggle={canWrite ? () => toggle(task.id) : undefined}
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
-      <ul className="homework-items">
-        {row.rubric.sections
-          .flatMap((section) => section.items)
-          .map((task) => {
-            const value = row.answers[task.id]
-            const prior = row.officialAnswers[task.id]
-            const option =
-              task.type === 'choice' ? task.options.find((item) => item.id === value) : undefined
-            const marks =
-              task.type === 'count' && typeof value === 'number'
-                ? Number(
-                    (((task.maxMarks ?? 0) * Math.min(value, task.target)) / task.target).toFixed(
-                      2,
-                    ),
-                  )
-                : task.type === 'rating' && typeof value === 'number'
-                  ? (task.maxMarks ?? 0) * (value / task.max)
-                  : option?.marks
-            return (
-              <li key={task.id}>
-                <label>
-                  {canWrite && value !== undefined && (
-                    <input
-                      type="checkbox"
-                      disabled={pending}
-                      checked={items.includes(task.id)}
-                      onChange={(event) =>
-                        setItems(
-                          event.currentTarget.checked
-                            ? [...items, task.id]
-                            : items.filter((id) => id !== task.id),
-                        )
-                      }
-                    />
-                  )}
-                  <span>{task.label[language]}</span>
-                  <bdi>
-                    {task.type === 'rating' && typeof value === 'number'
-                      ? `${value} / ${task.max}`
-                      : (option?.label[language] ?? value ?? '—')}
-                  </bdi>
-                </label>
-                <TaskGuidance task={task} />
-                {value !== prior && <small>{ar ? 'إجابة متغيرة' : 'Changed answer'}</small>}
-                {marks != null && (
-                  <small>
-                    <bdi>{marks}</bdi> {ar ? 'علامة' : 'marks'}
-                  </small>
-                )}
-              </li>
-            )
-          })}
-      </ul>
       {row.familyNote && (
-        <p className="homework-note">
-          <strong>{ar ? 'ملاحظة اليوم' : 'Daily note'}</strong>
-          <br />
-          {row.familyNote}
-        </p>
+        <div className="homework-detail-note">
+          <h3>{ar ? 'ملاحظة اليوم' : 'Daily note'}</h3>
+          <p>{row.familyNote}</p>
+        </div>
       )}
-      {canWrite && (
-        <div className="homework-controls">
-          {row.outstanding && (
+      {canWrite && items.length > 0 && (
+        <div className="homework-detail-selection">
+          <div className="homework-controls">
+            <span role="status">
+              {ar ? `محدد ${items.length}` : `${items.length} selected`}
+              {row.points !== null && (
+                <>
+                  {' '}
+                  · {ar ? 'النقاط المتوقعة' : 'Projected points'} <bdi>{projected}</bdi>
+                </>
+              )}
+            </span>
             <button
-              className="primary icon-button"
+              type="button"
+              className="secondary"
               disabled={pending}
-              aria-label={ar ? `تأكيد ${row.student}` : `Confirm ${row.student}`}
-              title={ar ? 'تأكيد' : 'Confirm'}
-              onClick={() => void send(command(row, 'approve'))}
+              onClick={() => setItems([])}
             >
-              <Check size={19} aria-hidden="true" />
+              {ar ? 'إلغاء التحديد' : 'Clear'}
             </button>
-          )}
-          {items.length > 0 && (
-            <>
+          </div>
+          <div className="homework-controls">
+            <button
+              type="button"
+              className="primary"
+              disabled={pending}
+              onClick={() => void send(command(row, 'removeSelectedAndApproveRest', items))}
+            >
+              {ar ? 'إزالة المحدد وتأكيد الباقي' : 'Remove selected and confirm the rest'}
+            </button>
+            <button
+              type="button"
+              className="secondary homework-detail-danger"
+              disabled={pending}
+              onClick={() => void send(command(row, 'removeSelected', items))}
+            >
+              {ar ? 'إزالة المحدد' : 'Remove selected'}
+            </button>
+            {items.every((key) => row.pending.includes(key)) && (
               <button
-                className="primary"
-                disabled={pending}
-                onClick={() => void send(command(row, 'removeSelectedAndApproveRest', items))}
-              >
-                {ar ? 'إزالة المحدد وتأكيد الباقي' : 'Remove selected and confirm the rest'}
-              </button>
-              <button
+                type="button"
                 className="secondary"
                 disabled={pending}
-                onClick={() => void send(command(row, 'removeSelected', items))}
+                onClick={() => void send(command(row, 'approveSelected', items))}
               >
-                {ar ? 'إزالة المحدد' : 'Remove selected'}
+                {ar ? 'تأكيد المحدد' : 'Confirm selected'}
               </button>
-              {items.every((key) => row.pending.includes(key)) && (
-                <button
-                  className="secondary"
-                  disabled={pending}
-                  onClick={() => void send(command(row, 'approveSelected', items))}
-                >
-                  {ar ? 'تأكيد المحدد' : 'Confirm selected'}
-                </button>
-              )}
-            </>
-          )}
-          {Object.keys(row.answers).length > 0 && (
+            )}
+          </div>
+        </div>
+      )}
+      {canWrite && (dayActions || undo) && (
+        <div className="homework-controls">
+          {dayActions && row.outstanding && (
             <button
-              className="secondary"
+              type="button"
+              className="primary homework-detail-confirm"
+              disabled={pending}
+              onClick={() => void send(command(row, 'approve'))}
+            >
+              <Check size={18} aria-hidden="true" />
+              <span>{ar ? 'تأكيد اليوم' : 'Confirm day'}</span>
+            </button>
+          )}
+          {dayActions && Object.keys(row.answers).length > 0 && (
+            <button
+              type="button"
+              className="secondary homework-detail-danger"
               disabled={pending}
               onClick={() => void send(command(row, 'removeReport'))}
             >
@@ -1230,7 +1351,12 @@ function ReviewDetail({
             </button>
           )}
           {undo && (
-            <button className="secondary" disabled={pending} onClick={() => void send(undo)}>
+            <button
+              type="button"
+              className="secondary"
+              disabled={pending}
+              onClick={() => void send(undo)}
+            >
               {ar ? 'تراجع' : 'Undo'}
             </button>
           )}
@@ -1238,8 +1364,9 @@ function ReviewDetail({
       )}
       {failed && (
         <p role="alert">
-          {ar ? 'تعذر حفظ القرار.' : 'Could not save this decision.'}{' '}
+          {ar ? 'تعذر حفظ القرار.' : 'Could not save this decision.'}
           <button
+            type="button"
             className="secondary"
             onClick={() => {
               refresh()
@@ -1250,10 +1377,12 @@ function ReviewDetail({
           </button>
         </p>
       )}
-      <button className="secondary" onClick={next}>
-        {ar ? 'السجل التالي للمراجعة' : 'Next unreviewed'}{' '}
-        <ChevronRight className="icon-directional" size={18} aria-hidden="true" />
-      </button>
+      <footer className="homework-detail-footer">
+        <button type="button" className="secondary homework-detail-next" onClick={next}>
+          <span>{ar ? 'السجل التالي للمراجعة' : 'Next unreviewed'}</span>
+          <ChevronRight className="icon-directional" size={18} aria-hidden="true" />
+        </button>
+      </footer>
     </>
   )
 }

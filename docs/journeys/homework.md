@@ -22,6 +22,8 @@ Open **Points → Homework** for the selected course. **Review homework** in the
 
 Reading only acknowledges the observed report revision. Confirm an individual row using its checkmark, or choose **Confirm selected** to confirm visible selected rows together. A failed or stale row can be refreshed independently. Open Homework from the book with a checkmark in Student information or from Course sections (Tasks on phones). Open the student or course Homework page to inspect the date window and compare reported and official scores. In the report select one or more answers to remove, or remove those answers and confirm the rest. The family sees the resulting score and editable fields. The activity bell and standings omit notes and answers.
 
+The individual answer review in [homework.spec.ts](../../e2e/homework.spec.ts) covers English and Arabic on desktop, 320px portrait and 800×360 landscape. Check that the first report groups answers under their rubric headings without change badges. Compare a correction with the official answers. Only changed or newly answered items should have a badge. Select an answer to preview the points remaining after removal. **Clear** restores the original projection. Use **Remove selected and confirm the rest**, **Undo**, then **Confirm day**. **Next unreviewed** opens the next outstanding report and **Back to reports** returns to the list.
+
 ## J47 · Draft, publish and revise an assignment
 
 The assistant sits beside workspace navigation on desktop and in Android landscape, and above it in phone portrait. The [homework browser tests](../../e2e/homework.spec.ts) verify that navigation clears the dialog and that the composer is reachable after either launch in English and Arabic.

@@ -1,5 +1,15 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Redesign homework report review detail (J46)
+
+Redesigned the staff homework report detail view in `src/homework/StaffHomework.tsx` and `src/homework/homework.css` to follow the Ashbal workspace design system across light/dark modes and Olive/Tile-Blue palettes. Fixed the vertical checkbox/label stacking regression, grouped tasks by rubric section, replaced blanket changed-answer labels with true prior-official diff badges, added a compact reported/official/points score strip and soft daily-note callout, and grouped selection and day-level actions with clear visual hierarchy.
+
+- UI placement — The detail card replaces the flat borderless detail section inside Points → Homework and Homework → Course summary, pairing the leading icon-only Back control with the student heading and status pill, grouping answers by rubric section, surfacing a contextual selection bar when items are checked, and separating Next unreviewed in the footer clear of Copy link.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in `.artifacts/verification/review-detail-before/` and `.artifacts/verification/review-detail-after/` (indexed in `.artifacts/verification/review-detail-screenshots.md`), with regression coverage in `e2e/homework.spec.ts` (30 passed, zero skipped).
+- UI approved — Independent visual_review agent inspected 83 before/after screenshots across desktop (1280×720), phone portrait (320×780), and Android landscape (800×360) in English light and Arabic dark modes (Olive and Tile-Blue palettes) and confirmed horizontal rubric rows, clear header/score/selection hierarchy, accurate RTL mirroring, and zero overlap or clipping defects.
+
+Local verification passed: `bun run verify` (527 passed, 20 skipped), `bun run verify:offline:coverage` (454 cases audited), `bun run lint:actions` (zero warnings in touched files), and `drive.ps1 -Label review-detail-after -Spec e2e/homework.spec.ts` (30 passed). Browser checks used synthetic teacher accounts and emulated phones.
+
 ## 2026-12-30 Asia/Damascus - Edit published homework wording (J47)
 
 Administrators can correct bilingual text without changing grading or creating another assignment. The existing schedule operation preserves submitted reports and follows the latest text in the saved form only when it has no independent changes. The card shows the upcoming title when a rename is scheduled.
