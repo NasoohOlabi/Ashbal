@@ -703,7 +703,7 @@ mod profile_sync_tests {
             serialized,
             r#"{"subject":"subject","operation":{"kind":"profile-v1","id":"123e4567-e89b-42d3-a456-426614174000","studentId":"123e4567-e89b-42d3-a456-426614174001","clientTime":"2026-01-01T00:00:00Z","expected":{"birthYear":null,"personalPhone":null,"fatherPhone":"01001","motherPhone":null,"otherPhone":null,"otherPhoneLabel":"Neighbor"},"changes":{"birthYear":2010,"personalPhone":"01002","fatherPhone":null,"motherPhone":"01004","otherPhone":"01003","otherPhoneLabel":"Aunt"}}}"#
         );
-        let mut missing_expected = op.clone();
+        let mut missing_expected = op;
         missing_expected["expected"]
             .as_object_mut()
             .unwrap()

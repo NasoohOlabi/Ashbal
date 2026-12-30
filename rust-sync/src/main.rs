@@ -17,6 +17,7 @@ mod credentials;
 mod desktop_checkins;
 mod device_sessions;
 mod direct_messages;
+mod domain_string;
 mod fingerprints;
 mod google_contacts;
 mod grade_sync;
@@ -407,7 +408,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     let task = tokio::spawn(listen(notifications, io.clone()));
-    println!("Listening on http://127.0.0.1:{}", address.port());
+    #[expect(clippy::print_stdout, reason = "Report the bound address at startup")]
+    {
+        println!("Listening on http://127.0.0.1:{}", address.port());
+    }
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),

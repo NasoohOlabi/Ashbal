@@ -1,5 +1,9 @@
 use std::{env, fs};
 
+#[expect(
+    clippy::print_stdout,
+    reason = "Cargo reads build directives from stdout"
+)]
 fn main() {
     println!("cargo:rerun-if-env-changed=ASHBAL_SITE");
     let slug = env::var("ASHBAL_SITE").unwrap_or_else(|_| "al-bouti".into());

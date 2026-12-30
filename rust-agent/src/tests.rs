@@ -1528,7 +1528,7 @@ fn live_schemas_validate_versions_and_fail_closed_on_unlisted_fields() -> Result
         .unwrap()
         .remove("expectedEventId");
     assert!(attendance.validate(&unversioned).is_err());
-    let mut inject = args.clone();
+    let mut inject = args;
     inject["records"][0]["role"] = json!("administrator");
     assert!(attendance.validate(&inject).is_err());
     assert!(!has_private_input("Show records for ٢٠٢٦-١١-٢٣"));
