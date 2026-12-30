@@ -1,5 +1,11 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Check account API contracts against Rust
+
+Handwritten account requests could drift from the shipping routes. Added an opt-in GET/POST client with Zod input and response validation, typed failures and a Vitest check of the mounted Rust paths and method guards. The registry covers 21 reads and 58 writes, including all 39 main write paths. Existing screens and account transport are unchanged.
+
+The frozen install, security setup and `bun run verify` passed. Vitest passed 542 tests, including all 15 client and parity cases, and skipped 20. TypeScript checked the rejected method and payload examples. Strict lint passed without warnings. The separate action advisory reported five warnings in unchanged TSX files. Vite reported the existing appearance script, chunk size and dynamic import warnings. Verification used synthetic responses and source inspection. No live accounts, browser journeys or Rust database tests were run for this non-UI TypeScript change.
+
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 
 The advisory Oxlint pass flags common Lucide actions with visible labels or missing naming and tooltip attributes. Its regression test checks warning severity and a successful exit. The existing strict lint pass still rejects warnings.
