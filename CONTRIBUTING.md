@@ -41,7 +41,7 @@ For UI changes, follow the [screen review procedure](.agents/skills/verify-halaq
 - UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots, evidence location and regression test.
 - UI approved — paste the full revision, then name the independent reviewer and summarize their findings.
 
-Core checks read the PR description for JSX, TSX, styles, HTML and public visuals. Test locally with `bash scripts/check-ui-review.sh origin/main HEAD < pr-body.md`. A later UI edit requires a fresh review and revision. Editing the PR description reruns validation. Reviewers must inspect the images and reject unresolved defects. Apply the same review to visible changes through other file types.
+The separate `Visual review` check reads the PR description for JSX, TSX, styles, HTML and public visuals. Test locally with `bash scripts/check-ui-review.sh origin/main HEAD < pr-body.md`. A later UI edit requires a fresh review and revision. Editing the PR description reruns only `Visual review`. Code pushes run both workflows. Reviewers must inspect the images and reject unresolved defects. Apply the same review to visible changes through other file types.
 
 ## Atomic Git work
 
@@ -54,8 +54,8 @@ Core checks read the PR description for JSX, TSX, styles, HTML and public visual
 
 ## Pull requests
 
-Use the PR template: concrete outcome, linked acceptance/task ID, proof, remaining risks and rollback. All feature and documentation PRs target `main` during the v0.1.0 development release. Nightly builds and deployments remain disabled until the owner explicitly requests them. Keep the diff focused and credentials absent. The `Verify` status must pass. Review confirmed risks against surrounding code, resolve conversations, then squash merge; a separate human approval is encouraged but not required for this single-maintainer repository. Draft/WIP PRs are not release candidates.
+Use the PR template: concrete outcome, linked acceptance/task ID, proof, remaining risks and rollback. All feature and documentation PRs target `main` during the v0.1.0 development release. Nightly builds and deployments remain disabled until the owner explicitly requests them. Keep the diff focused and credentials absent. Both `Verify` and `Visual review` must pass. Review confirmed risks against surrounding code, resolve conversations, then squash merge; a separate human approval is encouraged but not required for this single-maintainer repository. Draft/WIP PRs are not release candidates.
 
-Release policy lives in [docs/releases.md](docs/releases.md). Agents read the root instruction file instead of duplicating policy in model-specific files. Future UI work updates the local verification feature map; `maintain-verification-skill` audits it when requested.
+Release policy lives in [docs/releases.md](docs/releases.md). Agents read the root instruction file instead of duplicating policy in model-specific files. Future UI work records checks in an individual [journey note](docs/journeys/); `maintain-verification-skill` audits it when requested.
 
 CI and `verify:release` use `bun run security:audit`. It prints every finding and applies only the dated development-only exception documented in [SECURITY.md](SECURITY.md); production findings and all other advisories fail. A direct `bun audit` reports registry findings for the published package version.
