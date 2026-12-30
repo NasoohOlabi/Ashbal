@@ -3,7 +3,7 @@ import { clickAccountAction } from './profileActions'
 
 test.use({ trace: 'off' })
 
-test('staff phone links remain usable in both languages', async ({ page }) => {
+test('staff phone links remain usable in both languages', async ({ page }, info) => {
   const id = '10000000-0000-4000-8000-000000000001'
   const studentId = '20000000-0000-4000-8000-000000000001'
   const teacher = {
@@ -21,6 +21,10 @@ test('staff phone links remain usable in both languages', async ({ page }) => {
     firstName: 'Synthetic',
     lastName: 'Student',
     whatsapp: '963912345678',
+    motherPhone: '963912345678',
+    fatherPhone: '0998888888',
+    otherPhone: '0997777777',
+    otherPhoneLabel: 'Aunt',
     group: 'A',
     active: true,
     teacherId: id,
@@ -113,6 +117,32 @@ test('staff phone links remain usable in both languages', async ({ page }) => {
     .getByRole('button', { name: 'Open student' })
     .click()
   await check()
+  await expect(page.locator('.student-detail-profile')).toContainText('Mother’s phone')
+  await expect(page.locator('.student-detail-profile')).toContainText('Father’s phone')
+  await expect(page.locator('.student-detail-profile')).toContainText('Aunt')
+  await expect(page.locator('.student-detail-profile a[href="tel:+963912345678"]')).toHaveCount(1)
+  for (const [size, width, height] of [
+    ['desktop', 1280, 800],
+    ['portrait', 390, 844],
+    ['landscape', 800, 360],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    for (const ar of [false, true]) {
+      if (ar) await clickAccountAction(page, 'العربية')
+      await page.locator('.student-detail-profile').scrollIntoViewIfNeeded()
+      await info.attach(`contacts-${size}-${ar ? 'ar' : 'en'}`, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      await page.locator('.student-detail-contact-phones').scrollIntoViewIfNeeded()
+      await info.attach(`contacts-scrolled-${size}-${ar ? 'ar' : 'en'}`, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      if (ar) await clickAccountAction(page, 'English')
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 844 })
   await clickAccountAction(page, 'العربية')
   await check()
   await clickAccountAction(page, 'English')

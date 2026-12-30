@@ -357,7 +357,7 @@ test(
     await offlinePage.keyboard.press('Escape')
     const noteField = offlinePage.getByRole('textbox', { name: 'Note', exact: true })
     const savedNotes = offlinePage.getByRole('list', { name: 'Student notes' })
-    const phone = offlinePage.getByRole('textbox', { name: 'WhatsApp number' })
+    const phone = offlinePage.getByRole('textbox', { name: 'Phone number: Unspecified' })
     for (const note of ['First offline note', 'Second offline note']) {
       await offlinePage.getByRole('button', { name: 'Add note', exact: true }).click()
       await noteField.fill(note)
@@ -374,10 +374,11 @@ test(
       .fill('Synthetic location')
     await offlinePage.getByRole('textbox', { name: 'Birth year' }).fill('2010')
     await phone.fill(updatedPhone)
-    const additionalPhones = offlinePage.getByRole('button', { name: 'Additional phone numbers' })
-    await additionalPhones.click()
-    await offlinePage.getByLabel('Other phone', { exact: true }).fill('0900000004')
-    await offlinePage.getByLabel('Phone label', { exact: true }).fill('Sister')
+    await offlinePage.getByRole('button', { name: 'Add number' }).click()
+    const otherRow = offlinePage.locator('.student-contact-phone-row').last()
+    await otherRow.getByRole('combobox').selectOption('otherPhone')
+    await otherRow.getByRole('textbox', { name: 'Phone number: Other phone' }).fill('0900000004')
+    await offlinePage.getByLabel('Custom label', { exact: true }).fill('Sister')
     await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(offlinePage.getByText(/5 pending changes/)).toBeVisible()
     expect(
@@ -390,8 +391,7 @@ test(
     await expect(offlinePage.locator('a[href="tel:0900000004"]')).toBeVisible()
     await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
     await expect(phone).toHaveValue(updatedPhone)
-    await additionalPhones.click()
-    await expect(offlinePage.getByLabel('Phone label', { exact: true })).toHaveValue('Sister')
+    await expect(offlinePage.getByLabel('Custom label', { exact: true })).toHaveValue('Sister')
     await expect(offlinePage.getByRole('textbox', { name: 'Last name', exact: true })).toHaveValue(
       'Student',
     )

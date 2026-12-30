@@ -5,7 +5,9 @@ import { internationalPhone } from '../phoneFormat'
 export const endpoint = '/api/messages/whatsapp'
 export const purposes = ['general', 'absence', 'announcement', 'invite'] as const
 const contact = z.object({
-  field: z.enum(['father', 'mother', 'primary', 'personal', 'other']),
+  field: z.enum(['father', 'mother', 'primary', 'personal', 'other', 'unspecified']),
+  relationship: z.enum(['father', 'mother', 'personal', 'other', 'unspecified']).optional(),
+  label: z.string().nullable().optional(),
   phone: z.string().regex(/^\+[1-9]\d{6,14}$/),
   revision: z.string(),
   language: z.enum(['en', 'ar', '']),

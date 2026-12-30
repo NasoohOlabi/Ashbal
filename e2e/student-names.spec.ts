@@ -94,7 +94,7 @@ async function checkStudentNames(page: Page, testInfo: TestInfo, language: 'en' 
   const last = form.getByLabel(label('Last name', 'اسم العائلة'))
   const father = form.getByLabel(label('Father’s name', 'اسم الأب'))
   const year = form.getByLabel(label('Birth year', 'سنة الميلاد'))
-  const phone = form.getByLabel(label('WhatsApp number', 'رقم واتساب'))
+  const phone = form.getByLabel(label('Phone number: Unspecified', 'رقم الهاتف: غير محدد'))
   const save = form.getByRole('button', { name: label('Save student', 'حفظ الطالب') })
   const alert = form.getByRole('alert')
   await expect(father).toHaveCount(0)

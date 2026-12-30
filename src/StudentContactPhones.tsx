@@ -1,72 +1,114 @@
-import { Accordion } from '@base-ui/react/accordion'
-import { ChevronDown } from 'lucide-react'
+import { useState } from 'react'
 import { PhoneNumber } from './PhoneNumber'
 import {
-  fixedPhoneFields,
-  phoneFields,
-  studentContactPhoneValues,
+  phoneLabels,
+  studentPhoneLabel,
+  studentPhoneRows,
+  studentPrimaryField,
   type ContactPhoneDraft,
   type StudentContactPhoneValues,
+  type PhoneField,
 } from './studentContactPhoneValues'
-
-const phoneLabels = {
-  personalPhone: { en: 'Personal phone', ar: 'رقم الهاتف الشخصي' },
-  fatherPhone: { en: 'Father’s phone', ar: 'رقم هاتف الأب' },
-  motherPhone: { en: 'Mother’s phone', ar: 'رقم هاتف الأم' },
-  otherPhone: { en: 'Other phone', ar: 'رقم هاتف آخر' },
-} as const
-
-type PhoneField = (typeof phoneFields)[number]
 
 const sectionLabel = { en: 'Additional phone numbers', ar: 'أرقام هاتف إضافية' }
 
 export function StudentContactPhones({
   phones,
+  preferred,
   onChange,
+  onPrimaryChange,
   ar,
   readOnly,
 }: {
   phones: ContactPhoneDraft
+  preferred: PhoneField | null
   onChange: (phones: ContactPhoneDraft) => void
+  onPrimaryChange: (field: PhoneField) => void
   ar: boolean
   readOnly: boolean
 }) {
   const language = ar ? 'ar' : 'en'
-
-  function phoneInput(field: PhoneField) {
-    return (
-      <label key={field}>
-        {phoneLabels[field][language]}
-        <input
-          placeholder="09xx xxx xxx"
-          type="tel"
-          dir="ltr"
-          maxLength={40}
-          readOnly={readOnly}
-          autoComplete="off"
-          value={phones[field] ?? ''}
-          onChange={(event) => onChange({ ...phones, [field]: event.target.value })}
-        />
-      </label>
-    )
-  }
-
+  const fields: PhoneField[] = [
+    'unspecifiedPhone',
+    'personalPhone',
+    'motherPhone',
+    'fatherPhone',
+    'otherPhone',
+  ]
+  const [rows, setRows] = useState<PhoneField[]>(() => {
+    const populated = fields.filter((field) => phones[field]?.trim())
+    return populated.length ? populated : ['unspecifiedPhone']
+  })
+  const visibleRows = [
+    ...rows,
+    ...fields.filter((field) => phones[field]?.trim() && !rows.includes(field)),
+  ]
+  const selected = studentPrimaryField(phones, preferred)
   return (
-    <Accordion.Root className="student-contact-phones">
-      <Accordion.Item>
-        <Accordion.Header render={<h2 />}>
-          <Accordion.Trigger className="student-contact-phones-trigger" type="button">
-            {sectionLabel[language]}
-            <ChevronDown size={18} aria-hidden="true" />
-          </Accordion.Trigger>
-        </Accordion.Header>
-        <Accordion.Panel>
-          <div className="student-contact-phones-body">
-            <div className="student-contact-phone-fields">{fixedPhoneFields.map(phoneInput)}</div>
-            <div className="student-contact-phone-fields">
-              {phoneInput('otherPhone')}
+    <fieldset className="student-contact-phones">
+      <legend>{ar ? 'أرقام الهاتف' : 'Phone numbers'}</legend>
+      <p>
+        {ar
+          ? 'يُستخدم الرقم الأساسي لتسجيل الدخول والمراسلة.'
+          : 'The primary number is used for sign-in and messaging.'}
+      </p>
+      <div className="student-contact-phones-body">
+        {visibleRows.map((field) => (
+          <div className="student-contact-phone-row" key={field}>
+            <label>
+              {ar ? 'صاحب الرقم' : 'Phone label'}
+              <select
+                value={field}
+                disabled={readOnly}
+                onChange={(event) => {
+                  const next = fields.find((candidate) => candidate === event.target.value)
+                  if (!next || next === field) return
+                  onChange({
+                    ...phones,
+                    [next]: phones[field],
+                    [field]: null,
+                    ...(field === 'otherPhone' ? { otherPhoneLabel: null } : {}),
+                  })
+                  setRows(visibleRows.map((row) => (row === field ? next : row)))
+                  if (selected === field) onPrimaryChange(next)
+                }}
+              >
+                {fields.map((option) => (
+                  <option
+                    key={option}
+                    value={option}
+                    disabled={option !== field && visibleRows.includes(option)}
+                  >
+                    {phoneLabels[option][language]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {ar ? 'رقم الهاتف' : 'Phone number'}
+              <input
+                placeholder="09xx xxx xxx"
+                type="tel"
+                aria-label={(ar ? 'رقم الهاتف: ' : 'Phone number: ') + phoneLabels[field][language]}
+                dir="ltr"
+                maxLength={40}
+                readOnly={readOnly}
+                autoComplete="off"
+                value={phones[field] ?? ''}
+                onChange={(event) => {
+                  const next = { ...phones, [field]: event.target.value }
+                  if (!selected && event.target.value.trim()) onPrimaryChange(field)
+                  else if (selected === field && !event.target.value.trim()) {
+                    const fallback = studentPrimaryField(next, null)
+                    if (fallback) onPrimaryChange(fallback)
+                  }
+                  onChange(next)
+                }}
+              />
+            </label>
+            {field === 'otherPhone' && (
               <label>
-                {ar ? 'تسمية الرقم' : 'Phone label'}
+                {ar ? 'تسمية الرقم المخصصة' : 'Custom label'}
                 <input
                   dir="auto"
                   maxLength={60}
@@ -76,11 +118,55 @@ export function StudentContactPhones({
                   onChange={(event) => onChange({ ...phones, otherPhoneLabel: event.target.value })}
                 />
               </label>
-            </div>
+            )}
+            {phones[field]?.trim() && (
+              <label className="student-contact-primary">
+                <input
+                  type="radio"
+                  name="student-primary-phone"
+                  checked={selected === field}
+                  aria-label={(ar ? 'الرقم الأساسي: ' : 'Primary: ') + phoneLabels[field][language]}
+                  disabled={readOnly}
+                  onChange={() => onPrimaryChange(field)}
+                />
+                {ar ? 'الرقم الأساسي' : 'Primary'}
+              </label>
+            )}
+            <button
+              className="secondary"
+              type="button"
+              disabled={readOnly}
+              onClick={() => {
+                const next = {
+                  ...phones,
+                  [field]: null,
+                  ...(field === 'otherPhone' ? { otherPhoneLabel: null } : {}),
+                }
+                const fallback = studentPrimaryField(next, null)
+                if (selected === field && fallback) onPrimaryChange(fallback)
+                onChange(next)
+                setRows(visibleRows.filter((row) => row !== field))
+              }}
+            >
+              {ar ? 'حذف الرقم' : 'Remove number'}
+            </button>
           </div>
-        </Accordion.Panel>
-      </Accordion.Item>
-    </Accordion.Root>
+        ))}
+        {visibleRows.length < fields.length && (
+          <button
+            className="secondary"
+            type="button"
+            disabled={readOnly}
+            onClick={() => {
+              const next = fields.find((field) => !visibleRows.includes(field))
+              if (next) setRows([...visibleRows, next])
+            }}
+          >
+            {ar ? 'إضافة رقم' : 'Add number'}
+          </button>
+        )}
+      </div>
+    </fieldset>
   )
 }
 
@@ -88,28 +174,19 @@ export function StudentContactPhoneList({
   student,
   ar,
 }: {
-  student: StudentContactPhoneValues
+  student: StudentContactPhoneValues & { whatsapp?: string | null }
   ar: boolean
 }) {
-  const phones = studentContactPhoneValues(student)
   const language = ar ? 'ar' : 'en'
-  const contacts = phoneFields.flatMap((field) => {
-    const value = phones[field]
-    if (!value) return []
-    const label =
-      field === 'otherPhone'
-        ? (phones.otherPhoneLabel ?? (ar ? 'آخر' : 'Other'))
-        : phoneLabels[field][language]
-    return [{ field, label, value }]
-  })
+  const contacts = studentPhoneRows(student).filter((row) => !student.whatsapp || !row.primary)
   if (!contacts.length) return null
 
   return (
     <dl className="student-detail-contact-phones" aria-label={sectionLabel[language]}>
-      {contacts.map(({ field, label, value }) => (
+      {contacts.map(({ field, value }) => (
         <div key={field}>
           <dt>
-            <bdi>{label}</bdi>
+            <bdi>{studentPhoneLabel(student, field, ar)}</bdi>
           </dt>
           <dd>
             <PhoneNumber value={value} part="dial" />

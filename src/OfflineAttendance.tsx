@@ -33,6 +33,7 @@ const profileFieldLabels: Record<ProfileField, [string, string]> = {
   motherPhone: ["mother's phone", 'هاتف الأم'],
   otherPhone: ['other phone', 'هاتف آخر'],
   otherPhoneLabel: ['other phone label', 'تسمية الهاتف الآخر'],
+  unspecifiedPhone: ['unspecified phone', 'هاتف غير محدد'],
 }
 
 export function OfflineAttendance({

@@ -126,10 +126,19 @@ impl Scope<'_> {
  WITH destinations AS MATERIALIZED (SELECT * FROM wa_destinations),
  shared AS (SELECT phone FROM destinations GROUP BY phone HAVING count(DISTINCT student)>1),
  contacts AS (SELECT d.student,jsonb_agg(jsonb_build_object(
- 'field',d.field,'phone',d.phone,'shared',h.phone IS NOT NULL,'blocked',b.phone IS NOT NULL,
+ 'field',d.field,'phone',d.phone,
+ 'relationship',CASE WHEN d.field <> 'primary' THEN d.field
+   WHEN ashbal_phone_equal(d.phone,s.personal_phone) THEN 'personal'
+   WHEN ashbal_phone_equal(d.phone,s.mother_phone) THEN 'mother'
+   WHEN ashbal_phone_equal(d.phone,s.father_phone) THEN 'father'
+   WHEN ashbal_phone_equal(d.phone,s.other_phone) THEN 'other' ELSE 'unspecified' END,
+ 'label',CASE WHEN (d.field='other' OR (d.field='primary' AND ashbal_phone_equal(d.phone,s.other_phone)
+   AND NOT (ashbal_phone_equal(d.phone,s.personal_phone) OR ashbal_phone_equal(d.phone,s.mother_phone) OR ashbal_phone_equal(d.phone,s.father_phone))))
+   THEN s.other_phone_label ELSE NULL END,
+ 'shared',h.phone IS NOT NULL,'blocked',b.phone IS NOT NULL,
  'revision',coalesce(p.revision::text,''),'purposes',coalesce(p.purposes,'{}'),
- 'language',coalesce(p.language,'')) ORDER BY d.field) AS items
- FROM destinations d LEFT JOIN wa_permission p USING(student,field,phone)
+ 'language',coalesce(p.language,'')) ORDER BY (d.field <> 'primary'), d.field) AS items
+ FROM destinations d JOIN students s ON s.id=d.student LEFT JOIN wa_permission p USING(student,field,phone)
  LEFT JOIN wa_suppression b USING(phone) LEFT JOIN shared h USING(phone) GROUP BY d.student)
  SELECT coalesce(jsonb_agg(jsonb_build_object('studentId',s.id,'name',s.name,
  'roster',coalesce(r.name,s.group_name,''),'groupId',e.group_id,'groupName',coalesce(g.name,''),
@@ -184,7 +193,7 @@ impl Scope<'_> {
         if (!self.admin && matches!(purpose, "invite" | "announcement"))
             || !matches!(
                 c.field.as_str(),
-                "" | "mother" | "father" | "primary" | "other" | "personal"
+                "" | "mother" | "father" | "primary" | "other" | "personal" | "unspecified"
             )
         {
             return Err(Problem::Forbidden);

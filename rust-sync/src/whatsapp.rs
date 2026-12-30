@@ -96,7 +96,7 @@ pub(crate) async fn apply(
         SELECT jsonb_build_object('students',coalesce(jsonb_agg(jsonb_build_object(
             'studentId',s.id,'name',s.name,'nameQualifier',public.ashbal_student_name_qualifier(s.id,s.name,s.first_name,s.last_name,s.father_name,s.birth_year),
             'groupName',coalesce(g.name,s.group_name,''),'whatsapp',s.whatsapp,'personalPhone',s.personal_phone,
-            'fatherPhone',s.father_phone,'motherPhone',s.mother_phone,'otherPhone',s.other_phone,
+            'fatherPhone',s.father_phone,'motherPhone',s.mother_phone,'otherPhone',s.other_phone,'unspecifiedPhone',s.unspecified_phone,
             'enrollmentId',e.id,'enrolled',coalesce(e.active,false),'groupId',e.group_id
         ) ORDER BY s.name,s.id),'[]'),'groups',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name,id),'[]') FROM groups WHERE course_id=$1::text::uuid),
         'account',$2::text)

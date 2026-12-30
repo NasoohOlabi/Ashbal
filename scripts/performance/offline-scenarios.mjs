@@ -452,12 +452,14 @@ export const scenarios = [
     }
     return {
       disconnected: waitForOffline,
-      async setup(page) {
+      async setup(page, verify) {
         await open(page, url)
         await button(page, /^Edit (student|phone)$/).click()
         await field(page, 'First name').fill('Updated fixture learner')
         await field(page, 'Location').fill(value)
-        await field(page, 'WhatsApp number').fill('+12025550183')
+        await page.getByRole('combobox', { name: 'Phone label' }).selectOption('motherPhone')
+        await field(page, 'Phone number: Mother’s phone').fill('+12025550183')
+        await verify(page.getByRole('radio', { name: 'Primary: Mother’s phone' })).toBeChecked()
         await field(page, 'Birth year').fill('2005')
       },
       submit: save,

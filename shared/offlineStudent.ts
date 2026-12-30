@@ -1,7 +1,11 @@
 import { z } from 'zod'
 import { isoDateSchema, isoDateTimeSchema, studentIdSchema, userIdSchema } from './ids'
 import { eventSchema } from './ledger'
-import { studentContactPhoneMask, studentProfileVersionSchema } from './neon'
+import {
+  studentContactPhoneFields,
+  studentContactPhoneMask,
+  studentProfileVersionSchema,
+} from './neon'
 
 const whatsapp = z
   .string()
@@ -16,6 +20,21 @@ export const profileFieldSchema = editableProfileSchema.keyof()
 export const profileFields = profileFieldSchema.options
 export type ProfileField = z.infer<typeof profileFieldSchema>
 export type EditableProfile = z.infer<typeof editableProfileSchema>
+
+// A switch to a saved number depends on that number still being current.
+// Include it in the existing compare-and-set even when only the primary changed.
+export function changedProfileFields(input: EditableProfile, expected: EditableProfile) {
+  const changed = profileFields.filter(
+    (field) => (input[field] ?? null) !== (expected[field] ?? null),
+  )
+  if (changed.includes('whatsapp') && input.whatsapp) {
+    const source = studentContactPhoneFields.find(
+      (field) => field !== 'otherPhoneLabel' && input[field] === input.whatsapp,
+    )
+    if (source && !changed.includes(source)) changed.push(source)
+  }
+  return changed
+}
 const profilePatchSchema = editableProfileSchema
   .extend({
     firstName: z.string().trim().min(1).max(200),

@@ -62,7 +62,7 @@ async fn outreach_permission_claim_and_suppression() {
         id: ids[5].clone(),
         topic: "permission".into(),
         student: student.clone(),
-        field: "mother".into(),
+        field: "primary".into(),
         phone: "+963999123456".into(),
         source: "phone".into(),
         language: "ar".into(),
@@ -75,6 +75,8 @@ async fn outreach_permission_claim_and_suppression() {
     ));
     admin.apply(&tx, &cmd, b"a").await.unwrap();
     let list = staff.list(&tx, "").await.unwrap();
+    assert_eq!(list["people"][0]["contacts"][0]["field"], "primary");
+    assert_eq!(list["people"][0]["contacts"][0]["relationship"], "mother");
     cmd.revision = list["people"][0]["contacts"][0]["revision"]
         .as_str()
         .unwrap()
@@ -129,4 +131,86 @@ async fn outreach_permission_claim_and_suppression() {
     cmd.topic = "general".into();
     cmd.action = "handoff".into();
     assert!(staff.apply(&tx, &cmd, b"e").await.is_err());
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
+async fn primary_phone_selection_preserves_contacts_and_routes_once() {
+    let url = crate::test_support::database_url();
+    let api = crate::api::create(
+        &url,
+        "http://127.0.0.1:3100",
+        "synthetic-primary-phone-test-secret".into(),
+        None,
+    )
+    .unwrap();
+    let mut db = api.pool().get().await.unwrap();
+    let tx = db.transaction().await.unwrap();
+    let student: String = tx
+        .query_one("SELECT gen_random_uuid()::text", &[])
+        .await
+        .unwrap()
+        .get(0);
+    tx.execute(
+        "INSERT INTO students(id,name,mother_phone) VALUES($1::text::uuid,'Test','+963999123456')",
+        &[&student],
+    )
+    .await
+    .unwrap();
+    let primary: Option<String> = tx
+        .query_one(
+            "SELECT whatsapp FROM students WHERE id=$1::text::uuid",
+            &[&student],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(primary.as_deref(), Some("+963999123456"));
+    let fields: Vec<String> = tx.query_one("SELECT array_agg(field ORDER BY field) FROM wa_destinations WHERE student=$1::text::uuid", &[&student]).await.unwrap().get(0);
+    assert_eq!(fields, vec!["primary"]);
+    tx.execute(
+        "UPDATE students SET mother_phone='+963999123457' WHERE id=$1::text::uuid",
+        &[&student],
+    )
+    .await
+    .unwrap();
+    let primary: Option<String> = tx
+        .query_one(
+            "SELECT whatsapp FROM students WHERE id=$1::text::uuid",
+            &[&student],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(primary.as_deref(), Some("+963999123457"));
+    tx.execute(
+        "UPDATE students SET father_phone=mother_phone,mother_phone=NULL WHERE id=$1::text::uuid",
+        &[&student],
+    )
+    .await
+    .unwrap();
+    let primary: Option<String> = tx
+        .query_one(
+            "SELECT whatsapp FROM students WHERE id=$1::text::uuid",
+            &[&student],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(primary.as_deref(), Some("+963999123457"));
+    tx.execute(
+        "UPDATE students SET whatsapp=NULL,father_phone=NULL WHERE id=$1::text::uuid",
+        &[&student],
+    )
+    .await
+    .unwrap();
+    let primary: Option<String> = tx
+        .query_one(
+            "SELECT whatsapp FROM students WHERE id=$1::text::uuid",
+            &[&student],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(primary, None);
 }

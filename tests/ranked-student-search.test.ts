@@ -62,6 +62,28 @@ test('normalizes Arabic, matches short terms literally, and supports partial and
   expect(ids(search('+ - ()'))).toEqual([])
 })
 
+test('roster phone search includes every saved relationship without fuzzy matches', () => {
+  const search = createStudentSearch(
+    [
+      {
+        studentId: 'one',
+        name: 'Student',
+        whatsapp: '0911111111',
+        fatherPhone: '٠٩٢٢ ٢٢٢ ٢٢٢',
+        motherPhone: '0933333333',
+        personalPhone: '0944444444',
+        otherPhone: '0955555555',
+        unspecifiedPhone: '0966666666',
+      },
+    ],
+    { roster: true },
+  )
+  for (const number of ['091111', '092222', '093333', '094444', '095555', '096666']) {
+    expect(ids(search(number))).toEqual(['one'])
+  }
+  expect(ids(search('092223'))).toEqual([])
+})
+
 test('name qualifiers distinguish duplicate names and keep structured numbers literal', () => {
   const search = createStudentSearch([
     { studentId: 'older', name: 'Salma Ibrahim', nameQualifier: 'Leila, 2005' },

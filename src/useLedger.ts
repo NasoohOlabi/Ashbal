@@ -65,7 +65,7 @@ import { offlineAttendanceRecordSchema } from '../shared/offlineAttendance'
 import {
   offlineProfileOperationSchema,
   offlineStudentOperationSchema,
-  profileFields,
+  changedProfileFields,
 } from '../shared/offlineStudent'
 import { subscribeWorkspaceChanges } from './syncStream'
 import { useWorkspaceEdits } from './useWorkspaceEdits'
@@ -1202,9 +1202,7 @@ export function useLedger(
       !roster.some((student) => student.studentId === input.studentId && student.active)
     )
       return false
-    const changed = profileFields.filter(
-      (field) => (input[field] ?? null) !== (input.expected[field] ?? null),
-    )
+    const changed = changedProfileFields(input, input.expected)
     if (!changed.length) return true
     window.clearTimeout(savedToastTimer.current)
     const operation = offlineProfileOperationSchema.parse({

@@ -1209,7 +1209,7 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await expect(page.locator('form.role-editor').getByLabel('First name')).toHaveValue('أحمد محمد')
   await expect(page.locator('form.role-editor').getByLabel('Last name')).toHaveValue('علي')
   await page.locator('form.role-editor').getByLabel('Last name').fill('خالد')
-  await page.getByLabel('WhatsApp number').fill('+963 123')
+  await page.getByLabel('Phone number: Unspecified').fill('+963 123')
   await page.locator('form.role-editor').getByLabel('Location').fill('Area')
   await page.locator('form.role-editor').getByLabel('Birth year').fill('2000')
   await page.getByRole('button', { name: 'Save student' }).click()
@@ -1233,7 +1233,7 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await rows.nth(1).getByRole('button', { name: 'Edit' }).click()
   await expect(page.locator('form.role-editor').getByLabel('First name')).toHaveValue('أحمد محمد')
   await expect(page.locator('form.role-editor').getByLabel('Last name')).toHaveValue('خالد')
-  await expect(page.getByLabel('WhatsApp number')).toHaveValue('+963 123')
+  await expect(page.getByLabel('Phone number: Unspecified')).toHaveValue('+963 123')
   await expect(page.locator('form.role-editor').getByLabel('Location')).toHaveValue('Area')
   await expect(page.locator('form.role-editor').getByLabel('Birth year')).toHaveValue('2000')
   if (testInfo.project.name === 'mobile') {

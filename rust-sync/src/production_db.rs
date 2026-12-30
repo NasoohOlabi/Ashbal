@@ -47,7 +47,7 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         db.query("SELECT students.qr_revision, students.deleted_at, qr_scan_sessions.last_student_id, qr_scan_sessions.link_nonce, qr_scan_sessions.link_hash, qr_scan_sessions.auto_approve, qr_scan_sessions.activated_by, qr_scan_sessions.activation_id, qr_pair_limits.attempts, qr_station_activity.review_of, qr_station_activity.auto_approved, qr_station_activity.scanned_by FROM students, qr_scan_sessions, qr_pair_limits, qr_station_activity LIMIT 0", &[]).await?;
         db.query("SELECT public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year) FROM public.students LIMIT 0", &[]).await?;
         db.query(
-            "SELECT personal_phone, father_phone, mother_phone, other_phone, other_phone_label FROM public.students LIMIT 0",
+            "SELECT personal_phone, father_phone, mother_phone, other_phone, other_phone_label, unspecified_phone FROM public.students LIMIT 0",
             &[],
         )
         .await?;

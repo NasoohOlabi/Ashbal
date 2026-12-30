@@ -129,6 +129,7 @@ function columnsFor(
       ...(version >= 21 ? ['deleted_at'] : []),
       ...(version >= 22 ? ['group_id'] : []),
       ...(version >= 24 ? contactPhoneColumns : []),
+      ...(version >= 29 ? ['unspecified_phone'] : []),
       ...photoColumns,
     ]
   if (table.name === 'public.courses' && version >= 5)
@@ -187,6 +188,7 @@ const backupSchema = z.strictObject({
     z.literal(26),
     z.literal(27),
     z.literal(28),
+    z.literal(29),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -337,6 +339,9 @@ function validateBackup(backup: Backup) {
 async function schemaVersion(db: PoolClient): Promise<Version> {
   const rosterSchema = await db.query(
     `SELECT
+    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name = 'students' AND column_name = 'unspecified_phone'
+      AND is_nullable = 'YES' AND data_type = 'text') AS unspecified,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public'
       AND table_name = 'students' AND column_name = ANY($1::text[])) AS contacts,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public'
@@ -357,6 +362,7 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       phones: z.boolean(),
       refresh: z.boolean(),
       contacts: z.number(),
+      unspecified: z.boolean(),
       contact_fields: z.number(),
     })
     .parse(rosterSchema.rows[0])
@@ -605,7 +611,7 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
         z.object({ data_type: z.literal('uuid'), is_nullable: z.literal('YES') }).parse(
           column.rows[0],
         )
-        if (photo_columns) return 28
+        if (photo_columns) return roster.unspecified ? 29 : 28
         return points_visibility ? 27 : 26
       }
       if (roster.contacts) return 24
@@ -735,6 +741,8 @@ async function main() {
           await db.query('ALTER TABLE public.students DISABLE TRIGGER sync_student_group')
         // Load all explicit reservations before assigning any roster phone. The
         // source snapshot must compare exactly, including intentional blanks.
+        if (targetVersion >= 29 && backup.version < 29)
+          await db.query('ALTER TABLE public.students DISABLE TRIGGER ashbal_choose_primary_phone')
         if (targetVersion >= 25)
           await db.query(
             'ALTER TABLE public.app_accounts DISABLE TRIGGER ashbal_roster_account_phone_changed',
@@ -905,6 +913,12 @@ async function main() {
         )
         if (photos.rowCount) throw new Error('Legacy backup cannot represent roster photos')
       }
+      if (backup.version < 29 && targetVersion >= 29) {
+        const extra = await db.query(
+          'SELECT 1 FROM students WHERE unspecified_phone IS NOT NULL LIMIT 1',
+        )
+        if (extra.rowCount) throw new Error('Legacy backup cannot represent unspecified phones')
+      }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {
         const other = actual.tables[index]
@@ -941,6 +955,12 @@ async function main() {
           await db.query(
             'ALTER TABLE public.app_accounts ENABLE TRIGGER ashbal_roster_account_phone_changed',
           )
+        if (targetVersion >= 29 && backup.version < 29) {
+          await db.query('ALTER TABLE public.students ENABLE TRIGGER ashbal_choose_primary_phone')
+          await db.query(
+            "UPDATE students SET whatsapp = whatsapp WHERE nullif(btrim(whatsapp), '') IS NULL AND coalesce(personal_phone,mother_phone,father_phone,other_phone) IS NOT NULL",
+          )
+        }
         if (targetVersion >= 23 && backup.version < 23)
           await db.query('SELECT public.ashbal_backfill_roster_accounts()')
         if (targetVersion >= 25 && backup.version < 25)

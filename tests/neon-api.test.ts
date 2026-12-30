@@ -38,7 +38,7 @@ function setup(
     async query(sql: string, values: unknown[] = []) {
       if (sql.startsWith('UPDATE students SET whatsapp')) {
         whatsapp = typeof values[1] === 'string' ? values[1] : null
-        return { rows: [], rowCount: 1 }
+        return { rows: [{ whatsapp }], rowCount: 1 }
       }
       if (sql.startsWith('SELECT whatsapp FROM students'))
         return { rows: options.assigned === false ? [] : [{ whatsapp }] }
