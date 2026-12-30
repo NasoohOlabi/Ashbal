@@ -2022,6 +2022,9 @@ button.student-calendar-day {
   .workspace :is(.role-editor, .role-section) {
     margin-block: 0.75rem;
   }
+  .workspace .teacher-student-form {
+    padding-inline-end: calc(3.25rem + var(--landscape-trailing-inset));
+  }
   .workspace-loading aside {
     display: block;
     flex-basis: calc(var(--landscape-rail-width) + var(--landscape-leading-inset));

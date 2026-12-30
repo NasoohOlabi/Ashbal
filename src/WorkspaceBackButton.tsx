@@ -1,15 +1,14 @@
 import { ArrowLeft } from 'lucide-react'
+import { IconButton, localizedDynamic } from './ui'
 
 export function WorkspaceBackButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button
-      type="button"
-      className="icon-button workspace-page-back"
-      aria-label={label}
-      title={label}
+    <IconButton
+      icon={ArrowLeft}
+      directional
+      className="workspace-page-back"
+      label={localizedDynamic(label)}
       onClick={onClick}
-    >
-      <ArrowLeft className="icon-directional" size={20} aria-hidden="true" focusable="false" />
-    </button>
+    />
   )
 }
