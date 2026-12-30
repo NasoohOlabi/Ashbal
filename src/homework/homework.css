@@ -653,19 +653,89 @@
   overflow: auto;
   overscroll-behavior: contain;
   z-index: 80;
-  border: 1px solid var(--border, #b5c8bf);
-  border-radius: 0.9rem;
-  background: var(--surface, #fff);
-  color: var(--text, #202821);
-  padding: 1rem;
+  border: 1px solid var(--workspace-line);
+  border-radius: 1rem;
+  background: var(--dark-card, #fff);
+  color: var(--dark-text, var(--site-ink));
+  box-shadow: 0 8px 32px #0003;
 }
-.homework-inbox h2 {
+.homework-inbox-heading,
+.homework-notice-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.homework-inbox-heading {
+  padding-block: 0.2rem;
+  padding-inline: 1rem 0.4rem;
+}
+.homework-inbox-heading h2 {
   margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.homework-inbox p {
+  padding: 0.75rem 1rem;
 }
 .homework-inbox button {
   min-height: 44px;
 }
-.homework-notification,
+.homework-inbox-heading button,
+.homework-notification {
+  background: transparent;
+  color: var(--workspace-muted);
+  border: 0;
+  border-radius: 0;
+}
+.homework-inbox-heading button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+}
+.homework-notification {
+  display: grid;
+  width: 100%;
+  text-align: start;
+  padding: 0.7rem 1rem;
+  border-block-start: 1px solid var(--workspace-line);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  gap: 0.1rem;
+}
+.homework-notice-title strong {
+  font-size: 1rem;
+  font-weight: 500;
+}
+.homework-notification time,
+.homework-notification small {
+  color: var(--workspace-muted);
+  font-size: 0.8rem;
+}
+.homework-notification time {
+  white-space: nowrap;
+}
+.homework-notification[data-unread='true'] {
+  color: var(--dark-text, var(--site-ink));
+}
+.homework-notification[data-unread='true'] strong {
+  font-weight: 700;
+}
+.homework-notification[data-unread='true'] strong::before {
+  content: '';
+  display: inline-block;
+  vertical-align: middle;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: 0.45rem;
+  border-radius: 50%;
+  background: var(--dark-accent, #138162);
+}
+.homework-inbox button:is(:hover, :focus-visible) {
+  background: var(--workspace-soft);
+  outline-offset: -3px;
+}
 .homework-report-row {
   display: flex;
   align-items: center;
@@ -674,11 +744,6 @@
   padding-block: 0.55rem;
   border-block-end: 1px solid color-mix(in srgb, currentColor 14%, transparent);
   min-width: 0;
-}
-.homework-notification[data-unread='true'] strong::before {
-  content: '•';
-  color: #199778;
-  margin-inline-end: 0.4rem;
 }
 .homework-text-button {
   flex: 1;
