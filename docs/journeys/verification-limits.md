@@ -4,6 +4,8 @@ See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature m
 
 ## Account API contracts
 
+The typed client checks guardian review, invitation and revocation requests. Synthetic sibling responses verify that each child receives only projected attendance fields. The server owns authorization and determines which children are linked.
+
 The [client tests](../../tests/api-client.test.ts) exercise the existing account transport with synthetic HTTP responses, including notebook headers, student projections, and a committed write racing with cancellation. The [route tests](../../tests/api-routes-parity.test.ts) compare registered GET and POST paths with the Rust router, method guards, admin account list, invitation profile and staff QR routes. They check every entry in the main API write list. They do not execute Rust handlers or prove payload compatibility against a running database. Browser journeys still use their existing callers.
 
 ## Journey checks

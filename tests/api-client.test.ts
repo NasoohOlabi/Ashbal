@@ -93,6 +93,47 @@ describe('typed account transport', () => {
     })
   })
 
+  it('projects each child in a guardian attendance response without staff data', async () => {
+    const children = [id, '22222222-2222-4222-8222-222222222222'].map((studentId) => ({
+      student: { studentId, name: 'Student', group: 'Group' },
+      attendance: [{ date: '2026-12-30', status: 'present' }],
+    }))
+    fetchMock.mockResolvedValue(
+      Response.json({
+        children: children.map((child) => ({
+          ...child,
+          flags: ['private'],
+          events: [{}],
+          attendance: child.attendance.map((mark) => ({ ...mark, notes: ['private'] })),
+        })),
+      }),
+    )
+    const result = await apiGet(get.studentAttendance, { userId })
+    if (!result.ok) throw result.error
+    expect(result.data).toEqual({ children })
+  })
+
+  it('requires confirmed distinct siblings and a revision for revocation', async () => {
+    const phone = '+12025550123'
+    const invite = {
+      action: 'invite',
+      phone,
+      revision: null,
+      confirmed: true,
+      studentIds: [id, id],
+    } as const
+    expect(post.family.body.safeParse(invite).success).toBe(false)
+    const siblings = { ...invite, studentIds: [id, '22222222-2222-4222-8222-222222222222'] }
+    expect(post.family.body.safeParse({ ...siblings, confirmed: false }).success).toBe(false)
+    expect(post.family.body.safeParse(siblings).success).toBe(true)
+    expect(post.family.body.safeParse({ action: 'revoke', phone }).success).toBe(false)
+    expect(post.family.body.safeParse({ action: 'revoke', phone, revision: id }).success).toBe(true)
+    const review = { revision: null, candidates: [id], linked: [] }
+    fetchMock.mockResolvedValue(Response.json(review))
+    const result = await apiPost(post.family, { action: 'review', phone }, { userId })
+    expect(result).toMatchObject({ ok: true, data: review })
+  })
+
   it('fails before fetch for invalid bodies, queries and dynamic path segments', async () => {
     for (const result of [
       await apiPost(post.saveCourse, { id, name: '   ' }, { userId }),

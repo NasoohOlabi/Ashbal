@@ -107,7 +107,13 @@ export const getEndpoints = {
   ),
   admin: defineGetEndpoint('/api/admin', neon.neonAdminBoardSchema),
   groups: defineGetEndpoint('/api/groups', rosterGroupCatalogSchema, course.optional()),
-  studentAttendance: defineGetEndpoint('/api/student/attendance', neon.neonStudentAttendanceSchema),
+  studentAttendance: defineGetEndpoint(
+    '/api/student/attendance',
+    z.union([
+      neon.neonStudentAttendanceSchema,
+      z.object({ children: z.array(neon.neonStudentAttendanceSchema).min(1) }),
+    ]),
+  ),
   studentFlags: defineGetEndpoint(
     '/api/admin/student-flags',
     z.object({ flags: z.array(z.string()) }),
@@ -348,6 +354,33 @@ export const postEndpoints = {
     ok,
   ),
   correctMemorization: definePostEndpoint('/api/memorization/correct', correctMemorization, ok),
+  family: definePostEndpoint(
+    '/api/admin/accounts/family',
+    z.discriminatedUnion('action', [
+      z.strictObject({ action: z.literal('review'), phone: invitations.phoneSchema }),
+      z.strictObject({
+        action: z.literal('invite'),
+        phone: invitations.phoneSchema,
+        studentIds: z.array(z.uuid()).refine((ids) => new Set(ids).size >= 2),
+        confirmed: z.literal(true),
+        revision: z.uuid().nullable(),
+      }),
+      z.strictObject({
+        action: z.literal('revoke'),
+        phone: invitations.phoneSchema,
+        revision: z.uuid(),
+      }),
+    ]),
+    z.union([
+      z.object({
+        revision: z.uuid().nullable(),
+        candidates: z.array(z.uuid()),
+        linked: z.array(z.uuid()),
+      }),
+      z.object({ revision: z.uuid(), code: invitations.invitationCodeSchema }),
+      z.object({ revoked: z.literal(true) }),
+    ]),
+  ),
   invite: definePostEndpoint(
     '/api/admin/accounts/invite',
     invitations.invitationRequestSchema,
