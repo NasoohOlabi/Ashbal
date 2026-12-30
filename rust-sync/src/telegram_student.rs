@@ -219,13 +219,11 @@ pub(crate) async fn handle(
     let Ok(input) = serde_json::from_slice::<Input>(&body) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let mut client = match pool.get().await {
-        Ok(client) => client,
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    let Ok(mut client) = pool.get().await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let tx = match client.transaction().await {
-        Ok(tx) => tx,
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    let Ok(tx) = client.transaction().await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let result = match input {
         Input::Login { phone } => login(&tx, &phone, false).await,

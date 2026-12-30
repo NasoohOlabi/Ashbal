@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { userIdSchema } from './ids'
 import { site } from './site'
 
 export const phoneSchema = z
@@ -20,7 +21,7 @@ export const phoneSchema = z
   .pipe(z.string().regex(/^\+[1-9][0-9]{6,14}$/))
 
 export const verifiedPhoneInputSchema = z.strictObject({
-  authUserId: z.string().min(1),
+  authUserId: userIdSchema,
   phone: phoneSchema,
   phoneConfirmed: z.literal(true),
 })

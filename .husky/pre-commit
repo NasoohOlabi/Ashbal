@@ -3,3 +3,4 @@ bun run security:staged
 bun run typecheck
 bun run test
 bun run lint
+bun run lint:actions

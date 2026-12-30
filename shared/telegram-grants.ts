@@ -1,15 +1,20 @@
 import { createHash } from 'node:crypto'
 import type { PoolClient } from 'pg'
+import type { StudentId, TeacherId, UserId } from './ids'
 
 export const telegramGrantPrefix = 'wartaq:telegram:'
 
-export function telegramGrantBinding(accountId: string, phone: string, studentId: string) {
+export function telegramGrantBinding(accountId: UserId, phone: string, studentId: StudentId) {
   return createHash('sha256')
     .update(JSON.stringify([accountId, phone, studentId]))
     .digest('hex')
 }
 
-export function telegramTeacherGrantBinding(accountId: string, phone: string, teacherId: string) {
+export function telegramTeacherGrantBinding(
+  accountId: UserId,
+  phone: string,
+  teacherId: TeacherId,
+) {
   return createHash('sha256')
     .update(JSON.stringify(['teacher', accountId, phone, teacherId]))
     .digest('hex')

@@ -1,6 +1,13 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
 use std::collections::HashMap;
 
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+
+pub mod ids;
 
 pub const SITE_NAME_EN: &str = env!("SITE_NAME_EN");
 pub const SITE_NAME_AR: &str = env!("SITE_NAME_AR");

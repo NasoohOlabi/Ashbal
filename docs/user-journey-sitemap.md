@@ -1,5 +1,7 @@
 # Ashbal user journey sitemap
 
+For J10, pair the [whole-row navigation check](journeys/public-and-access.md) with the [Oxlint tests](../tests/oxlint-ashbal.test.ts) for generic destination buttons in English and Arabic.
+
 J10, J23, J28 and J30 cover [course selection and credit](journeys/notebook-and-courses.md). Check old aggregate links, offline Points saves, unavailable courses and the administrator’s general roster. Check [pending attendance retries after student deactivation](../.agents/skills/verify-halaqa/features/assigned.md). J45 covers [homework in the selected course](journeys/homework.md).
 
 Verify [homepage, sign-in, launcher and notebook identity](journeys/public-and-access.md#site-identity) separately for each [deployed masjid](masjid-customization.md).
@@ -89,7 +91,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 - **J31** Student profile → QR card, Settings → Manage QR Codes → [print unprinted cards and replacements, then confirm the batch](qr-attendance.md#print-a-batch)
 - **J32** Attendance → QR → handheld scan or [return to the session after an interrupted download](journeys/qr-and-clients.md)
-- **J33** Attendance → QR → Attendance stations → `/attendance-station`
+- **J33** Attendance → QR → Attendance stations → `/attendance-station` · [session course and date checks](journeys/qr-and-clients.md)
 - **J34** Mounted station → [discover nearby staff and capture over slow, interrupted or offline Internet](journeys/qr-and-clients.md#station-discovery) · [diagnose setup delays and scan sharing](local-network.md#where-did-the-time-go)
 - **J35** Station → Auto-approve scans, Review attendance and Activity
 - **J36** MCP client → bilingual sign-in and browser consent → `/mcp`
