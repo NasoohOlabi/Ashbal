@@ -1,3 +1,4 @@
+import { indexById } from './ids'
 import type { Attendance } from './ledger'
 import type { Enrollment, NeonRosterStudent } from './neon'
 
@@ -21,7 +22,7 @@ export function effectiveAttendance(
   peerDates?: Record<string, string[]>,
 ) {
   const active = new Set(students.filter((s) => s.active && !s.deleted).map((s) => s.studentId))
-  const byId = new Map(enrollments.map((entry) => [entry.id, entry]))
+  const byId = indexById(enrollments, (entry) => entry.id)
   const sessions = new Map<string, Set<string>>()
   const marked = new Map<string, Set<string>>()
   const result: AttendanceRecord[] = []

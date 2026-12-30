@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isoDateTimeSchema } from './ids'
 
 export const telegramConversationIngestPath = '/api/telegram/conversations'
 export const telegramConversationsPath = '/api/diagnostics/telegram/conversations'
@@ -42,7 +43,7 @@ export const telegramConversationsSchema = z.strictObject({
   items: z.array(
     z.strictObject({
       conversationId: telegramConversationIdSchema,
-      lastSeenAt: z.iso.datetime(),
+      lastSeenAt: isoDateTimeSchema,
       turnCount: z.number().int().positive(),
     }),
   ),
@@ -52,7 +53,7 @@ export const telegramConversationsSchema = z.strictObject({
 export const telegramConversationTurnsSchema = z.strictObject({
   items: z.array(
     telegramConversationTurnSchema.omit({ conversationId: true }).extend({
-      receivedAt: z.iso.datetime(),
+      receivedAt: isoDateTimeSchema,
     }),
   ),
   nextCursor: telegramConversationCursorSchema.nullable(),

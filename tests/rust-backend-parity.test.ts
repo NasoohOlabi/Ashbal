@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { Pool } from 'pg'
 import { z } from 'zod'
 import { listenFetch } from '../server/http'
-import { gradePath, type GradeOperation } from '../shared/gradeSync'
+import { gradeOperationSchema, gradePath, type GradeOperation } from '../shared/gradeSync'
 import {
   neonAdminBoardSchema,
   neonSnapshotSchema,
@@ -77,15 +77,15 @@ parity(
       }
 
       const baseTime = Date.now() + 100
-      const operation = (fields: GradeOperation['fields'], offset: number) =>
-        ({
+      const operation = (fields: GradeOperation['fields'], offset: number): GradeOperation =>
+        gradeOperationSchema.parse({
           kind: 'grade-edit',
           requestId: crypto.randomUUID(),
           editTime: new Date(baseTime + offset).toISOString(),
           id: enrollment,
           grant: { id: administrator, expiresAt: null },
           fields,
-        }) satisfies GradeOperation
+        })
       const note = operation({ notes: { previous: 'Before edit', next: 'After edit' } }, 0)
       const score = operation({ practical: { previous: 95, next: 1e-7 } }, 1)
       const clear = operation({ practical: { previous: 1e-7, next: null } }, 2)
