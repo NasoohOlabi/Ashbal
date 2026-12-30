@@ -125,7 +125,13 @@ export function useRoleReplica<T>(
     snapshot.generation === generation
       ? snapshot.data
       : null
-  return { data, error, loading: enabled === true && !data && loading, refresh }
+  return {
+    data,
+    error,
+    loading: enabled === true && !data && loading,
+    initialReadPending: loading,
+    refresh,
+  }
 }
 
 type AdminBoardReplica = ReturnType<

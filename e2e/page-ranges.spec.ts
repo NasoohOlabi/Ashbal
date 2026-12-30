@@ -147,3 +147,47 @@ for (const ar of [false, true]) {
 for (const ar of [false, true])
   test(`individual surah recording ${ar ? 'Arabic' : 'English'}`, async ({ page }, info) =>
     verifyMemorization(page, info, ar))
+
+for (const role of ['administrator', 'teacher'] as const) {
+  test(`${role} records memorization with the correct course credit`, async ({ page }) => {
+    const { students, enrollments } = await mockSyntheticNotebook(page, { role })
+    const studentId = students[0].studentId
+    const id = enrollments[0].id
+    await page.route('**/api/memorization?*', (route) =>
+      route.fulfill({
+        json: {
+          pages: [],
+          enrollments: [{ id, courseId, name: 'Synthetic course', active: true, open: true }],
+        },
+      }),
+    )
+    const writes: unknown[] = []
+    await page.route('**/api/memorization/record', (route) => {
+      writes.push(route.request().postDataJSON())
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.goto(`/?page=app&view=record-pages&student=${studentId}&course=none`)
+    const credit = page.getByRole('combobox', { name: 'Course credit', exact: true })
+    if (role === 'teacher') {
+      await expect(credit).toBeDisabled()
+      await expect(credit).toHaveValue(id)
+      await expect(page).toHaveURL(new RegExp(`course=${courseId}`))
+    } else {
+      await expect(credit).toBeEnabled()
+      await credit.selectOption('')
+    }
+    await page.getByLabel('From page', { exact: true }).fill('582')
+    await page.getByLabel('To page', { exact: true }).fill('604')
+    await page.getByRole('button', { name: 'Save pages' }).click()
+    await expect
+      .poll(() => writes)
+      .toEqual([
+        expect.objectContaining({
+          studentId,
+          fromPage: 582,
+          toPage: 604,
+          enrollmentId: role === 'teacher' ? id : null,
+        }),
+      ])
+  })
+}

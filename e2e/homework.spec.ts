@@ -1095,7 +1095,7 @@ for (const language of ['en', 'ar'] as const) {
       (url) =>
         url.searchParams.get('view') === 'points' &&
         url.searchParams.get('pointsView') === 'homework' &&
-        url.searchParams.get('course') === 'all',
+        url.searchParams.get('course') === courseId,
     )
     const pending = page.getByRole('region', { name: ar ? 'بانتظار المراجعة' : 'Awaiting review' })
     const reviewed = page.getByRole('region', { name: ar ? 'تمت المراجعة' : 'Reviewed' })

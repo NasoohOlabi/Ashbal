@@ -285,7 +285,6 @@ export function Points({
   canWrite,
   offline,
   course,
-  pointsDisabledCourses,
   back,
   teacherId,
   administrator,
@@ -298,7 +297,6 @@ export function Points({
   canWrite: boolean
   offline: boolean
   course: string
-  pointsDisabledCourses: ReadonlySet<string>
   back?: WorkspaceBack
   teacherId?: string
   administrator?: Person
@@ -320,7 +318,6 @@ export function Points({
   const [student, setStudent] = useState('')
   const [manualTeacher, setManualTeacher] = useState('')
   const [pageTeacher, setPageTeacher] = useState<string | null>(null)
-  const [courseCredit, setCourseCredit] = useState<string | null>(null)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState<string | null>('')
   const [entryMode, setEntryMode] = useState<'pages' | 'surah'>('pages')
@@ -338,10 +335,21 @@ export function Points({
   const [mark, setMark] = useState('')
   const [date, setDate] = useState(today)
   const [busy, setBusy] = useState(false)
-  const students = options?.students
+  const credits = useMemo(
+    () =>
+      new Map(
+        options?.enrollments
+          .filter((entry) => entry.courseId === course)
+          .map((entry) => [entry.studentId, entry.id]),
+      ),
+    [course, options],
+  )
   const availableStudents = useMemo(
-    () => (mine ? students?.filter((item) => item.teacherId === teacherId) : students),
-    [mine, students, teacherId],
+    () =>
+      options?.students.filter(
+        (item) => credits.has(item.id) && (!mine || item.teacherId === teacherId),
+      ),
+    [mine, options, credits, teacherId],
   )
   const studentRank = useMemo(() => {
     const byId = new Map(roster.map((student) => [student.studentId, student]))
@@ -434,12 +442,7 @@ export function Points({
     ? tr('Choose a surah to see its pages.', 'اختر سورة لعرض صفحاتها.')
     : tr('For one page, leave the end blank.', 'لحفظ صفحة واحدة، اترك النهاية فارغة.')
   const rangeIsEmpty = isSurah ? surahNumber === null : !from.trim() && !to?.trim()
-  const eligibleEnrollments = options?.enrollments.filter(
-    (entry) => entry.studentId === student && !pointsDisabledCourses.has(entry.courseId),
-  )
-  const enrollmentId = eligibleEnrollments?.find((entry) =>
-    isPages || courseCredit === null ? entry.courseId === course : entry.id === courseCredit,
-  )?.id
+  const enrollmentId = credits.get(student)
   useEffect(() => {
     if (pointsAction !== 'add' || !canWrite || offline) return
     const abort = new AbortController()
@@ -529,7 +532,6 @@ export function Points({
     setStudent('')
     setPageTeacher(null)
     setManualTeacher('')
-    setCourseCredit(null)
     setFrom('')
     setTo('')
     setSurahNumber(null)
@@ -628,6 +630,7 @@ export function Points({
     const digits = pointDigits(points.trim())
     if (
       !selectedStudent ||
+      !enrollmentId ||
       !z.iso.date().safeParse(date).success ||
       (pointsView !== 'cst' && !teacher) ||
       (isPages && (!rangeFrom || !rangeTo || invalidVerse || invalidOrder)) ||
@@ -659,7 +662,7 @@ export function Points({
           fromPage: rangeFrom.firstPage,
           toPage: rangeTo.lastPage,
           memorizedOn: date,
-          enrollmentId: enrollmentId ?? null,
+          enrollmentId,
         },
       })
     else if (pointsView === 'manual')
@@ -672,7 +675,7 @@ export function Points({
           points: Number(digits),
           reason: reason.trim(),
           date,
-          ...(enrollmentId ? { enrollmentId } : {}),
+          enrollmentId,
         },
       })
     else if (pointsView === 'cst')
@@ -684,7 +687,7 @@ export function Points({
           sabr: sabr.trim(),
           mark: mark.trim(),
           date,
-          ...(enrollmentId ? { enrollmentId } : {}),
+          enrollmentId,
         },
       })
   }
@@ -706,7 +709,7 @@ export function Points({
           homeworkGroup: '',
           homeworkDate: '',
           homeworkFrom: '',
-          course: course || 'all',
+          course,
           pointsView: '',
           pointsAction: '',
           student: '',
@@ -733,19 +736,6 @@ export function Points({
         onChange={(event) => setDate(event.target.value)}
         onKeyDown={(event) => advance(event, () => submitRef.current?.focus())}
       />
-    </label>
-  )
-  const creditField = !!eligibleEnrollments?.length && (
-    <label>
-      {tr('Course credit', 'احتساب الدورة')}
-      <select value={enrollmentId ?? ''} onChange={(event) => setCourseCredit(event.target.value)}>
-        <option value="">{tr('Without a course', 'بلا دورة')}</option>
-        {eligibleEnrollments.map((entry) => (
-          <option key={entry.id} value={entry.id}>
-            {entry.courseName}
-          </option>
-        ))}
-      </select>
     </label>
   )
   const saveLabel = retryOnline ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')
@@ -943,7 +933,6 @@ export function Points({
                     value={selectedStudent?.id ?? ''}
                     onChoose={(id) => {
                       setStudent(id)
-                      setCourseCredit(null)
                       if (isPages) {
                         if ((student && student !== id) || !pageTeacher) setPageTeacher(null)
                         return
@@ -1080,12 +1069,7 @@ export function Points({
                       </label>
                     </>
                   )}
-                  {!isPages && (
-                    <>
-                      {dateField}
-                      {creditField}
-                    </>
-                  )}
+                  {!isPages && dateField}
                 </fieldset>
                 {isPages ? (
                   <div className="points-pages-footer">

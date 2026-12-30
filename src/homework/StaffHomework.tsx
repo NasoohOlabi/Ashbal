@@ -86,7 +86,7 @@ function acknowledge(userId: string, row: Notification) {
   })
 }
 
-export function HomeworkBell({ userId }: { userId: string }) {
+export function HomeworkBell({ userId, course }: { userId: string; course: string }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
   const [filter, setFilter] = useState('all')
@@ -95,7 +95,11 @@ export function HomeworkBell({ userId }: { userId: string }) {
   const [failed, setFailed] = useState<Decision>()
   const [undoApproval, setUndoApproval] = useState<Decision>()
   const bell = useRef<HTMLDetailsElement>(null)
-  const inbox = useHomework(homeworkPath('notifications', { filter }), userId, notificationsSchema)
+  const inbox = useHomework(
+    homeworkPath('notifications', { filter, course }),
+    userId,
+    notificationsSchema,
+  )
   const count = inbox.data?.unread ?? 0
   const label = ar ? `النشاط، ${count} غير مقروءة` : `Activity, ${count} unread`
   async function approve(input: Decision) {
@@ -256,7 +260,7 @@ export function HomeworkBell({ userId }: { userId: string }) {
               homeworkAssignment: '',
               homeworkView: '',
               homeworkOccurrence: '',
-              course: 'all',
+              course: course || 'all',
               homeworkGroup: '',
               student: '',
             })
@@ -431,7 +435,7 @@ export function HomeworkReports({
     !!course && summaryView,
   )
   const detail = useHomework(
-    homeworkPath('reviews', { occurrence: query.homeworkOccurrence, filter: 'all' }),
+    homeworkPath('reviews', { course, occurrence: query.homeworkOccurrence, filter: 'all' }),
     userId,
     reviewsSchema,
     !!query.homeworkOccurrence,

@@ -116,6 +116,7 @@ export default function MessagesPage({
           course?.id ??
           (returnCourse === 'all' || returnCourse === 'none' ? returnCourse : undefined)
         }
+        currentCourse={returnCourse}
         pointsEnabled={course?.pointsEnabled !== false}
         administrator={role === 'administrator'}
         student={role === 'student'}

@@ -48,6 +48,7 @@ test('Add pages uses attendance ranking for ambiguous student names', async ({
           .map(({ studentId, name }) => ({ id: studentId, name, teacherId: null }))
           .reverse(),
         teachers: [],
+        enrollments: enrollments.map((entry) => ({ ...entry, courseName: 'Synthetic course' })),
       },
     }),
   )

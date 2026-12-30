@@ -169,7 +169,8 @@ for (const blocked of [false, true]) {
         route.fulfill({
           json: {
             student: { studentId, name: student.name, group: '' },
-            attendance: [{ date, status: 'present' }],
+            courses: [{ id: courseId, name: 'Synthetic course', open: true }],
+            attendance: [{ date, status: 'present', courseId }],
           },
         }),
       )
@@ -469,7 +470,8 @@ test(
             group: 'Group 2',
             notes: ['synthetic-private-note'],
           },
-          attendance: [{ date, status: 'present' }],
+          courses: [{ id: courseId, name: 'Synthetic course', open: true }],
+          attendance: [{ date, status: 'present', courseId }],
           invitationMessage: 'synthetic-private-invitation',
         },
       })
@@ -484,7 +486,8 @@ test(
         JSON.stringify([
           {
             student: { studentId, name: 'Cached Student', group: 'Group 2' },
-            attendance: [{ date, status: 'present' }],
+            courses: [{ id: courseId, name: 'Synthetic course', open: true }],
+            attendance: [{ date, status: 'present', courseId }],
           },
         ]),
       )
@@ -522,7 +525,7 @@ test(
     assigned = otherStudentId
     active = true
     await page.reload()
-    await expect(page.getByRole('heading', { name: 'My attendance' })).toBeVisible()
+    await expect(page.getByText('Loading records…')).toBeVisible()
     await expect(page.getByText('Cached Student', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('cell', { name: date })).toHaveCount(0)
     finishAttendance()
@@ -607,6 +610,7 @@ for (const language of ['en', 'ar']) {
     async ({ context, page }) => {
       const ar = language === 'ar'
       const attendance = Array.from({ length: 240 }, (_, index) => ({
+        courseId,
         date: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
         status: index === 0 ? 'excused' : 'present',
       }))
@@ -637,6 +641,7 @@ for (const language of ['en', 'ar']) {
           ? route.fulfill({
               json: {
                 student: { studentId, name: 'Cached Student', group: 'Group 2' },
+                courses: [{ id: courseId, name: 'Synthetic course', open: true }],
                 attendance,
               },
             })

@@ -131,7 +131,7 @@ for (const language of ['en', 'ar']) {
           },
         }),
       )
-      await page.route('**/api/homework/mine', (route) =>
+      await page.route('**/api/homework/mine?*', (route) =>
         route.fulfill({
           json: {
             today: '2026-11-14',
@@ -152,6 +152,7 @@ for (const language of ['en', 'ar']) {
         }),
       )
       let pointsEnabled = false
+      let enrolled = true
       await page.route('**/api/student/attendance', (route) =>
         route.fulfill({
           json: {
@@ -162,6 +163,7 @@ for (const language of ['en', 'ar']) {
                 open: true,
                 globalDefault: true,
                 pointsEnabled,
+                enrolled,
               },
             ],
             student: {
@@ -220,6 +222,28 @@ for (const language of ['en', 'ar']) {
       })
       await row.click({ position: { x: 8, y: 8 } })
       await expect(page.getByRole('heading', { name: label })).toBeVisible()
+      await page.locator('.workspace-course-switcher summary').click()
+      await expect(
+        page.getByRole('button', { name: ar ? 'كل النقاط' : 'All points', exact: true }),
+      ).toHaveCount(0)
+      await testInfo.attach(`course-picker-${language}`, {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      enrolled = false
+      await page.goto('/?page=app&view=points&course=all')
+      await expect(
+        page.getByText(
+          language === 'ar'
+            ? 'لست مسجلاً في أي دورة حالياً.'
+            : 'You are not enrolled in any courses yet.',
+        ),
+      ).toBeVisible()
+      await expect(page.locator('.student-total, .workspace-course-switcher')).toHaveCount(0)
+      await testInfo.attach(`no-enrollment-${language}`, {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      })
     },
   )
 }
@@ -240,6 +264,7 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   const paths: string[] = []
   let pageReads = 0
   let denied = false
+  const previous = { id: crypto.randomUUID(), name: 'First course', open: true }
   let hasGlobalCourse = false
   await page.route(`${api}/**`, async (route) => {
     if (new URL(route.request().url()).pathname.startsWith('/api/auth/')) return route.fallback()
@@ -272,8 +297,8 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
           assignments: [
             {
               id: '40000000-0000-4000-8000-000000000002',
-              courseId,
-              courseName: 'Synthetic course',
+              courseId: hasGlobalCourse ? courseId : previous.id,
+              courseName: hasGlobalCourse ? 'Synthetic course' : previous.name,
               pointsEnabled: true,
               label: { en: 'Practice', ar: 'تدريب' },
               due: false,
@@ -340,8 +365,11 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
         headers,
         json: {
           courses: hasGlobalCourse
-            ? [{ id: courseId, name: 'Synthetic course', open: true, globalDefault: true }]
-            : [],
+            ? [
+                { id: courseId, name: 'Synthetic course', open: true, globalDefault: true },
+                previous,
+              ]
+            : [previous],
           student: {
             studentId,
             name: 'Synthetic Student',
@@ -352,9 +380,11 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
             {
               date: '2026-11-12',
               status: 'present',
-              ...(hasGlobalCourse ? { courseId, course: 'Synthetic course' } : {}),
+              ...(hasGlobalCourse
+                ? { courseId, course: 'Synthetic course' }
+                : { courseId: previous.id, course: previous.name }),
             },
-            { date: '2026-11-14', status: 'excused' },
+            { date: '2026-11-14', status: 'excused', courseId: previous.id, course: previous.name },
           ],
         },
       })
@@ -578,7 +608,8 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
     await expect(page.getByRole('tabpanel', { name })).toHaveText('No records yet.')
   }
   await page.getByLabel(/Change course/).click()
-  await page.getByRole('button', { name: 'All points', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'All points' })).toHaveCount(0)
+  await page.getByRole('button', { name: previous.name, exact: true }).click()
   await expect(page.locator('.student-total strong')).toHaveText('322')
   await expect(page.getByRole('tabpanel', { name: 'Pages' })).toContainText('42')
   await page.getByRole('tab', { name: 'Homework' }).click()
@@ -593,7 +624,8 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await page.goto(`${origin}/?page=app`)
   await expect(page.locator('.workspace-course-name')).toHaveText('Synthetic course')
   await page.getByLabel(/Change course/).click()
-  await page.getByRole('button', { name: 'All courses', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'All courses' })).toHaveCount(0)
+  await page.getByRole('button', { name: previous.name, exact: true }).click()
   await expect(page.getByText('2026-11-14')).toBeVisible()
   denied = true
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()

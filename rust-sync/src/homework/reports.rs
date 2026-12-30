@@ -532,9 +532,9 @@ pub(super) async fn reviews(
             &format!(
                 "SELECT count(*) FILTER (WHERE o.report_sequence>COALESCE(r.seen_sequence,0)
                  AND o.answers <> '{{}}'), count(*) FILTER (WHERE cardinality(o.pending)>0)
-          {REVIEW_SCOPE}"
+          {REVIEW_SCOPE} AND ($4::text IS NULL OR c.id=$4::text::uuid)"
             ),
-            &[&admin, &grant.id(), &actor],
+            &[&admin, &grant.id(), &actor, &course],
         )
         .await?;
     let rows = tx.query(&format!("

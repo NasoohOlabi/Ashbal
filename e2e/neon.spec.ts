@@ -1212,6 +1212,8 @@ test('pending retry rejects a student who became inactive', async ({ page }) => 
           },
         ],
         events: [],
+        courses,
+        enrollments: [enrollmentFor(users[0].studentId)],
       },
     }),
   )

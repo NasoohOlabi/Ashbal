@@ -193,15 +193,11 @@ function pointsMutation(view) {
         const picker = page.getByRole('combobox', { name: 'Student', exact: true })
         await picker.fill(learner)
         await picker.press('Enter')
-        if (view !== 'pages')
-          await page
-            .getByRole('combobox', { name: 'Course credit' })
-            .selectOption({ label: courseName })
+        await verify(page.getByLabel('Change course', { exact: true })).toHaveAttribute(
+          'title',
+          courseName,
+        )
         if (view === 'pages') {
-          await verify(page.getByLabel('Change course', { exact: true })).toHaveAttribute(
-            'title',
-            courseName,
-          )
           await field(page, 'From page or surah').fill(pageNumber)
           await field(page, 'To page or surah').fill(pageNumber)
         } else if (view === 'manual') {
@@ -492,11 +488,20 @@ export const scenarios = [
     },
     (page, verify) => verify(button(page, 'Export attendance chart')).toBeVisible(),
   ),
-  cached('roster-search', 'teacher', `${workspace}&tab=roster&course=all`, async (page, verify) => {
-    await findStudent(page).fill(learner)
-    await verify(button(page, /^[Oo]pen student/).first()).toBeVisible()
-    await verify(exact(page, '0001').or(exact(page, learner)).first()).toBeVisible()
-  }),
+  cached(
+    'roster-search',
+    'teacher',
+    `${workspace}&tab=roster&course=${courseId}`,
+    async (page, verify) => {
+      await findStudent(page).fill(learner)
+      await verify(page.getByLabel('Change course', { exact: true })).toHaveAttribute(
+        'title',
+        courseName,
+      )
+      await verify(button(page, /^[Oo]pen student/).first()).toBeVisible()
+      await verify(exact(page, '0001').or(exact(page, learner)).first()).toBeVisible()
+    },
+  ),
   cached('student-profile-history', 'teacher', student(), async (page, verify) => {
     await verify(heading(page, 'Student information')).toBeVisible()
     await verify(field(page, 'Session date')).toHaveValue(fixtureDate)

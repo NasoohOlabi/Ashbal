@@ -252,6 +252,12 @@ test(
       teacher.role = role
       await page.evaluate(() => localStorage.setItem('halaqa-language-preference', 'en'))
       await page.goto('/?page=app&tab=roster&course=none')
+      if (role === 'teacher') {
+        await expect(page).toHaveURL(/course=[a-f0-9-]{36}/)
+        await page.getByLabel(/Change course/).click()
+        await expect(page.getByRole('button', { name: 'All students', exact: true })).toHaveCount(0)
+        continue
+      }
       await expect(label).toHaveText('All students')
       // A warm reload may still show the previous role until the new grant arrives.
       const settings = page

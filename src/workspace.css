@@ -2367,3 +2367,19 @@ button.student-score:focus-visible {
     font-size: 1rem;
   }
 }
+
+@media (max-width: 480px) {
+  .workspace-course-filters[data-teacher-roster='true']:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .workspace-course-filters[data-teacher-roster='true'] > div {
+    display: contents;
+  }
+  .workspace-course-filters[data-teacher-roster='true'] > div > label:first-child {
+    grid-column: 1 / -1;
+  }
+  .workspace-course-filters[data-teacher-roster='true'] > div > label {
+    max-width: 100%;
+  }
+}

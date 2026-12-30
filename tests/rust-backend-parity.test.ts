@@ -1799,10 +1799,7 @@ parity(
         } else if (path === '/api/student/attendance' && status === 200) {
           const portal = neonStudentAttendanceSchema.parse(actual)
           expect(actual).toEqual(portal)
-          expect({
-            student: portal.student,
-            attendance: portal.attendance.map(({ courseId: _courseId, ...entry }) => entry),
-          }).toEqual(expected)
+          expect(portal).toEqual(expected)
         } else {
           expect(actual, `${path} response body`).toEqual(expected)
         }
@@ -1931,6 +1928,7 @@ parity(
       await same('/api/admin', 403, { headers: teacher })
       await same('/api/student/attendance', 403, { headers: admin })
       expect(await same('/api/student/attendance', 200, { headers: student })).toEqual({
+        courses: expect.any(Array),
         student: {
           studentId,
           name: 'Synthetic learner',
@@ -1938,7 +1936,13 @@ parity(
           groupName: 'Synthetic named group',
         },
         attendance: [
-          { date, status: 'excused', enrollmentId: enrollmentIds[1], course: 'Álgebra' },
+          {
+            date,
+            status: 'excused',
+            enrollmentId: enrollmentIds[1],
+            courseId: courseIds[1],
+            course: 'Álgebra',
+          },
         ],
       })
 
@@ -2000,14 +2004,14 @@ parity(
             { kind: 'memorization', studentId, page: 42, memorizedOn: '2026-11-14' },
           ],
         )
-        const myPoints = rust.origin + '/api/points/records?kind=manual'
+        const myPoints = rust.origin + '/api/points/records?kind=manual&course=' + courseIds[0]
         const progress: string[] = []
         try {
           const response = await fetch(myPoints + '&scope=self', { headers: student })
           expect(response.status).toBe(200)
           expect(await response.json()).toMatchObject({
-            records: [{ studentId, points: 7, reason: 'Practice' }],
-            summary: { manual: 7, suggestedPage: 43 },
+            records: [],
+            summary: { manual: 0, pages: 0, suggestedPage: 43 },
           })
           for (const [page, suggestedPage] of [
             [604, 603],
@@ -2026,7 +2030,7 @@ parity(
               ],
             )
             const overview = await fetch(
-              rust.origin + '/api/points/records?kind=pages&scope=self',
+              rust.origin + '/api/points/records?kind=pages&scope=self&course=' + courseIds[0],
               {
                 headers: student,
               },
@@ -2076,11 +2080,7 @@ parity(
           const { attendance } = neonStudentAttendanceSchema.parse(
             await same('/api/student/attendance', 200, { headers: student }),
           )
-          expect(attendance).toEqual(
-            (status === 'inferred' ? [...explicit, inferred] : explicit).map(
-              ({ courseId: _courseId, ...entry }) => entry,
-            ),
-          )
+          expect(attendance).toEqual(status === 'inferred' ? [...explicit, inferred] : explicit)
         }
         await checkAttendance('inferred')
         const clear = await peerMark(null, peerEnrollment)
@@ -3379,7 +3379,7 @@ parity(
         points: 5,
         reason: 'Practice',
       }
-      expect((await post('/api/points/manual', manualPoint)).status).toBe(200)
+      expect((await post('/api/points/manual', manualPoint)).status).toBe(400)
       const creditedPoint = { ...manualPoint, id: uuid(), enrollmentId: pointsId }
       expect((await post('/api/points/manual', creditedPoint)).status).toBe(200)
       const readPoints = async (query: string) => {
@@ -3398,10 +3398,13 @@ parity(
         records: [],
         nextBefore: null,
       })
-      expect(await readPoints('kind=manual')).toMatchObject({
-        records: expect.arrayContaining([expect.objectContaining({ id: manualPoint.id })]),
+      expect((await fetch(`${origin}/api/points/records?kind=manual`, { headers })).status).toBe(
+        400,
+      )
+      expect(await readPoints(`kind=manual&scope=mine&course=${automatic}`)).toEqual({
+        records: [],
+        nextBefore: null,
       })
-      expect(await readPoints('kind=manual&scope=mine')).toEqual({ records: [], nextBefore: null })
       const page = {
         id: uuid(),
         studentId: points,
@@ -3446,8 +3449,12 @@ parity(
             enrollmentId: null,
           })
         ).status,
-      ).toBe(200)
-      expect(await readPoints(pageQuery)).toEqual({ records: [], nextBefore: null })
+      ).toBe(403)
+      expect(await readPoints(pageQuery)).toMatchObject({ records: [{ pageNumber: 123 }] })
+      expect(
+        (await post('/api/memorization/record', { ...page, id: uuid(), enrollmentId: null }))
+          .status,
+      ).toBe(403)
 
       const ownMark = {
         ...event,

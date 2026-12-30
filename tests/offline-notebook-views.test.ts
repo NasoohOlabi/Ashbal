@@ -144,6 +144,15 @@ test('a summary retains decoded marks and note counts across an IndexedDB clone'
   expect(saved.slices[0]).not.toHaveProperty('focus')
   expect(selectView(saved, { kind: 'register' })).toBeUndefined()
   expect(reopen(saved, { kind: 'register' }, summary, course)?.focus).toEqual(summary.focus)
+  const noDefault = {
+    ...saved,
+    catalog: {
+      ...saved.catalog,
+      courses: saved.catalog.courses.map((entry) => ({ ...entry, globalDefault: false })),
+    },
+  }
+  expect(selectView(noDefault, { kind: 'register' }, '')?.scope).toEqual(scope)
+  expect(selectView(noDefault, { kind: 'register' })).toBeUndefined()
   const page = structuredClone({ scope, focus: summary.focus, events: summary.events })
   const projection = savedView(saved, saved.slices[0], page)?.focus
   expect(projection).toEqual(summary.focus)

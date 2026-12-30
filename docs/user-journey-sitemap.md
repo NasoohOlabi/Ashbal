@@ -1,10 +1,12 @@
 # Ashbal user journey sitemap
 
+J10, J23, J28 and J30 cover [course selection and credit](journeys/notebook-and-courses.md). Check old aggregate links, offline Points saves, unavailable courses and the administrator’s general roster. Check [pending attendance retries after student deactivation](../.agents/skills/verify-halaqa/features/assigned.md). J45 covers [homework in the selected course](journeys/homework.md).
+
 Verify [homepage, sign-in, launcher and notebook identity](journeys/public-and-access.md#site-identity) separately for each [deployed masjid](masjid-customization.md).
 
 For a Sanad Core upgrade, check [account changes during reads](journeys/public-and-access.md#account-changes-during-reads), [queued edits from an earlier build and recovery after a failed save](journeys/notebook-and-courses.md#offline-saves-and-recovery) and [private inbox delivery](journeys/messages-and-assistant.md#direct-message-notifications). The [upgrade and rollback notes](sync-design.md#upgrade-and-rollback) list the storage formats these checks protect.
 
-Run [saved-account and offline upload checks](journeys/public-and-access.md#browser-origin-checks) on Chromium, WebKit and Firefox. Confirm the application origin reaches the server and the page URL stays private. Exercise the [two-tab access check](journeys/public-and-access.md#account-changes-during-reads) with a late first-grant notice during sign-in and during a [direct message retry](journeys/messages-and-assistant.md#messages-and-assistant-checks).
+Check [offline attendance and profile edits across courses](../.agents/skills/verify-halaqa/features/access.md). Run [saved-account and offline upload checks](journeys/public-and-access.md#browser-origin-checks) on Chromium, WebKit and Firefox. Confirm the application origin reaches the server and the page URL stays private. Exercise the [two-tab access check](journeys/public-and-access.md#account-changes-during-reads) with a late first-grant notice during sign-in and during a [direct message retry](journeys/messages-and-assistant.md#messages-and-assistant-checks).
 
 Online administrators use Phone connection, Community groups, Compare membership and Group invitations under Settings → WhatsApp or open Courses → Students → WhatsApp to [link by phone code or QR, recover interrupted status checks, compare membership, find enrolled and unenrolled students with attendance search, assign unknown numbers, enroll students, choose course groups, create shared Google contacts and copy invitations](journeys/notebook-and-courses.md#whatsapp-community). Cached rosters hide this control. Outside-roster numbers are grouped for reading. Tap a number to call or use the adjacent copy icon to copy it without spaces.
 
@@ -61,7 +63,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 - **J14** Attendance → Course summary, daily attendance counts, [Dawn PDF ranking and tiebreakers](courses.md), and [offline chart downloads](../e2e/summary.spec.ts)
 - **J15** Students → student/general or course profile → attendance history → edit a selected day
 - **J16** Student → Student notes → Add note
-- **J17** Assigned Students → My, All, inactive and [grouped roster search and keyboard navigation](../e2e/grouped-roster.spec.ts), [compact rows, status and student profile actions](journeys/notebook-and-courses.md)
+- **J17** Assigned Students → [cached course recovery on older roster links](journeys/notebook-and-courses.md#offline-saves-and-recovery), My, All, inactive and [grouped roster search and keyboard navigation](../e2e/grouped-roster.spec.ts), [compact rows, status and student profile actions](journeys/notebook-and-courses.md)
 - **J18** Settings/course → History → details, [correction target checks](../rust-sync/src/ledger_writes/lock_tests.rs) and [100-row history pages online and offline](journeys/notebook-and-courses.md#offline-saves-and-recovery)
 - **J19** App → My changes and reconnect, including retries of previously saved edits, [local saves on large notebooks and mixed attendance replies](journeys/notebook-and-courses.md#offline-saves-and-recovery)
 - **J20** Open workspace across devices → live delivery and access changes

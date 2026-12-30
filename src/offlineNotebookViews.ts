@@ -62,13 +62,16 @@ export function selectView(
   preference?: string,
 ): SavedViews['slices'][number] | undefined {
   if (scope.kind === 'catalog') return { scope, changes: [] }
-  // An implicit entry may refer to a saved course. Explicit "none" and "all"
-  // must never borrow a course-specific session or summary.
+  // Legacy teacher roster links also use a course. Explicit administrator
+  // register links pass no preference and keep their general scope.
   if (preference !== undefined) {
     const { courses } = saved.catalog
     const course =
       courses.find(({ id }) => id === preference)?.id ??
-      courses.find((entry) => entry.open && entry.globalDefault)?.id
+      courses.find((entry) => entry.open && entry.globalDefault)?.id ??
+      (scope.kind === 'register' && saved.catalog.teacher.role === 'teacher'
+        ? (courses.find((entry) => entry.open)?.id ?? courses[0]?.id)
+        : undefined)
     if (course) {
       if (scope.kind === 'session') scope = { ...scope, course }
       if (scope.kind === 'summary' || scope.kind === 'register') scope = { kind: 'summary', course }

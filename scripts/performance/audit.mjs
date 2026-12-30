@@ -315,9 +315,6 @@ try {
     await teacher.fill('Fixture teacher 2')
     await teacher.press('Enter')
     await check(teacher).toHaveValue('Fixture teacher 2')
-    await page
-      .getByRole('combobox', { name: 'Course credit' })
-      .selectOption({ label: renamedCourse })
     await page.getByLabel('Points', { exact: true }).fill('7')
     await page.getByLabel('Reason').fill('Synthetic audit points')
     await page.getByRole('button', { name: 'Save', exact: true }).click()

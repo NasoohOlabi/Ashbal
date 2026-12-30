@@ -2,11 +2,11 @@
 
 ## J45 · Save or correct a day
 
+The student course picker shows only active enrollments, even when a past course was the saved default. Switch courses to see that course’s attendance and homework. If homework fails to load, use **Refresh** on My attendance to retry both attendance and homework.
+
 Changing courses in **My homework** clears the previous assignment from the URL. Select **My attendance** to return to the course just selected, even if a different course is the default.
 
-The student course picker shows only active enrollments, even when a past course was the saved default. All courses keeps historical attendance and past reports available. If homework fails to load, use **Refresh** on My attendance to retry both attendance and homework.
-
-On **My attendance**, tap the homework row between the suggested page and points. **Start today’s homework** shows the course name. Only assignments due in the selected course have shortcuts. All courses includes every due assignment. My homework stays visible and disabled when the selected course has no assignments. Existing assignments remain accessible through navigation even when nothing is due today. When points are off, My points is disabled and the overview shows no page suggestion. Check both states in `e2e/roles.spec.ts` and switch courses in `e2e/homework.spec.ts`.
+On **My attendance**, tap the homework row between the suggested page and points. **Start today’s homework** shows the course name. Only assignments due in the selected course have shortcuts. My homework stays visible and disabled when the selected course has no assignments. Existing assignments remain accessible through navigation even when nothing is due today. When points are off, My points is disabled and the overview shows no page suggestion. Check both states in `e2e/roles.spec.ts` and switch courses in `e2e/homework.spec.ts`.
 
 Use the date picker beside **My homework** or select a day in the single-row week. **Last 7 days** shows grades. Selecting a date in that strip returns to **Day**. **Group standings** appears when enabled. Daily and Ramadan prayers each offer Mosque, Alone, Group and Late. Use Group for an on-time congregation outside the mosque. Use Late after the prayer time, regardless of place. Enter a number with either Arabic or Western digits. The optional note accepts 500 characters and is visible in the report to the student and authorized reviewing staff.
 
@@ -18,7 +18,7 @@ Last 7 days shows a weighted grade, coverage and homework points. Group standing
 
 ## J46 · Review reports
 
-Open **Points → Homework** for the selected course. **Review homework** in the bell opens this tab across courses. **Awaiting review** comes first. Confirming a report moves it to **Reviewed** with its official grade and available points. Undo returns it to the queue. Open a reviewed row for corrections. Each section pages independently and counts the visible reports, with a plus sign when more are available. Search by student or use **Filter options** for group, status, report type and dates. **Sort options** orders each section’s current page by student, date or displayed grade. Course summary has its own sorting and date range controls.
+Open **Points → Homework** for the selected course. **Review homework** in the activity bell opens this tab for the selected course. Switching courses clears the previous group and submission. **Awaiting review** comes first. Confirming a report moves it to **Reviewed** with its official grade and available points. Undo returns it to the queue. Open a reviewed row for corrections. Each section pages independently and counts the visible reports, with a plus sign when more are available. Search by student or use **Filter options** for group, status, report type and dates. **Sort options** orders each section’s current page by student, date or displayed grade. Course summary has its own sorting and date range controls.
 
 Reading only acknowledges the observed report revision. Confirm an individual row using its checkmark, or choose **Confirm selected** to confirm visible selected rows together. A failed or stale row can be refreshed independently. Open Homework from the book with a checkmark in Student information or from Course sections (Tasks on phones). Open the student or course Homework page to inspect the date window and compare reported and official scores. In the report select one or more answers to remove, or remove those answers and confirm the rest. The family sees the resulting score and editable fields. The activity bell and standings omit notes and answers.
 

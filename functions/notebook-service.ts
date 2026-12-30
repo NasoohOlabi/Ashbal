@@ -795,7 +795,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
 async function studentAttendance(
   db: PoolClient,
   student: z.infer<typeof studentRow>,
-  inferAbsences = false,
+  browserPortal = false,
 ) {
   const rows = z
     .array(eventRow)
@@ -817,16 +817,30 @@ async function studentAttendance(
     }),
   )
   const courseRows = z
-    .array(z.object({ id: z.uuid(), name: z.string() }))
+    .array(
+      z.object({
+        enrollment_id: z.uuid().nullable(),
+        id: z.uuid(),
+        name: z.string(),
+        open: z.boolean(),
+        enrolled: z.boolean(),
+        flagged: z.boolean(),
+        points_enabled: z.boolean(),
+      }),
+    )
     .parse(
       (
         await db.query(
-          'SELECT ce.id, c.name FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.student_id = $1',
-          [student.id],
+          `SELECT ce.id AS enrollment_id, c.id, c.name, c.open, COALESCE(ce.active,false) AS enrolled,
+            (c.global_default AND c.open) AS flagged, c.points_enabled
+       FROM courses c LEFT JOIN course_enrollments ce ON ce.course_id=c.id AND ce.student_id=$1
+      WHERE ce.id IS NOT NULL OR ($2 AND c.global_default AND c.open)
+      ORDER BY c.name, c.id`,
+          [student.id, browserPortal],
         )
       ).rows,
     )
-  const courseNames = new Map(courseRows.map(({ id, name }) => [id, name]))
+  const byEnrollment = new Map(courseRows.map((row) => [row.enrollment_id, row]))
   const projected = projectEvents(events)
   const attendance: z.infer<typeof neonStudentAttendanceSchema>['attendance'] =
     projected.attendance.map(({ value }) => ({
@@ -835,11 +849,11 @@ async function studentAttendance(
       ...(value.enrollmentId
         ? {
             enrollmentId: value.enrollmentId,
-            course: courseNames.get(value.enrollmentId) ?? null,
+            course: byEnrollment.get(value.enrollmentId)?.name ?? null,
           }
         : {}),
     }))
-  if (inferAbsences) {
+  if (browserPortal) {
     // Keep clears in the sequence fold and filter them only after selecting the latest mark.
     const peers = await db.query(
       `WITH own AS MATERIALIZED (
@@ -867,15 +881,31 @@ async function studentAttendance(
     const isoDate = z.iso.date()
     for (const { enrollment_id: enrollmentId, day } of dates.parse(peers.rows)) {
       if (!isoDate.safeParse(day).success || day === null) continue
-      const course = courseNames.get(enrollmentId)
+      const course = byEnrollment.get(enrollmentId)?.name
       const mark = projected.attendanceVersions.get(
         attendanceScopeKey({ studentId: student.id, enrollmentId, date: day }),
       )?.value
       if (course !== undefined && !mark)
         attendance.push({ date: day, status: 'absent', enrollmentId, course })
     }
+    for (const mark of attendance) {
+      const course = mark.enrollmentId && byEnrollment.get(mark.enrollmentId)
+      if (course) mark.courseId = course.id
+    }
   }
   return neonStudentAttendanceSchema.parse({
+    ...(browserPortal
+      ? {
+          courses: courseRows.map(({ id, name, open, enrolled, flagged, points_enabled }) => ({
+            id,
+            name,
+            open,
+            enrolled,
+            ...(flagged ? { globalDefault: true } : {}),
+            ...(!points_enabled ? { pointsEnabled: false } : {}),
+          })),
+        }
+      : {}),
     student: {
       studentId: student.id,
       name: student.name,

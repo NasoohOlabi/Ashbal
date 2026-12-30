@@ -30,7 +30,13 @@ export function StaffReplicaProvider({
   // Every notebook response includes the course catalog. Keep the current
   // attendance or roster scope while visiting sections that only need courses.
   const query = useQueryState()
-  const current = { focus, implicitCourse: query.view === 'notebook' && query.courseParam === null }
+  const current = {
+    focus,
+    implicitCourse:
+      query.view === 'notebook' &&
+      (query.courseParam === null ||
+        (neon.teacher.role === 'teacher' && !query.course && focus?.kind === 'register')),
+  }
   const [lastFocus, setLastFocus] = useState(current)
   const requested = !notebookView || (catalogOnly && started) ? lastFocus : current
   if (JSON.stringify(lastFocus) !== JSON.stringify(requested)) setLastFocus(requested)
