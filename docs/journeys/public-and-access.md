@@ -4,6 +4,8 @@ My attendance pairs a book with memorization, a star with points and a calendar 
 
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
+For J10, the [Oxlint fixtures](../../tests/oxlint-ashbal.test.ts) catch standalone generic destination buttons such as “View” and “التفاصيل”. Check the full My points row with the keyboard as well. Static analysis cannot verify its focus target or clickable area.
+
 For J01 and J04, [open sign-in from the homepage](../../e2e/home.spec.ts) in English and Arabic. If the guest session refresh replaces the form, wait for both the phone and password fields to be visible before measuring them. Check that visible form fields use at least 16px text and that touch targets are at least 44px in both dimensions.
 
 For J06, the [paired runtime check](../../scripts/performance/pair.mjs) validates the one-time code format, compares the invited teacher's details across two synthetic databases and checks that a repeated invitation request returns 409. It excludes the code from the saved evidence. The test sends no messages.

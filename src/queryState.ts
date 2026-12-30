@@ -1,28 +1,59 @@
 import {
   queryHref as buildQueryHref,
   readTableStates,
-  sanitizedSearch as cleanSearch,
   updateTableState,
   viewLinkFrom as buildViewLink,
-  type SearchPolicy,
   type TableState,
 } from '@nasooholabi/sanad-core/navigation'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
-import { appViewQueryKeys } from './appViewQueryKeys'
-import { telegramConversationIdSchema } from '../shared/telegram-conversations'
+import {
+  accountIdSchema,
+  attendanceRecordsSchema,
+  beforeCursorSchema,
+  courseScopeSchema,
+  courseViewSchema,
+  historyEndSchema,
+  homeworkFilterSchema,
+  homeworkMetricSchema,
+  homeworkRangeSchema,
+  homeworkViewSchema,
+  isSettingsHub,
+  isoDateSchema,
+  memoPageSchema,
+  memoViewSchema,
+  messageViewSchema,
+  pageSchema,
+  pointsActionSchema,
+  pointsViewSchema,
+  qrCardFilterSchema,
+  qrCourseStudentsSchema,
+  qrScopeSchema,
+  rosterGroupViewSchema,
+  rosterTeacherViewSchema,
+  rosterViewSchema,
+  routeSearchPolicy,
+  sanitizeRouteSearch,
+  settingsSectionSchema,
+  studentModeSchema,
+  studentScopeSchema,
+  studentStatusSchema,
+  tabSchema,
+  uuidSchema,
+  waPageSchema,
+  workspaceViewSchema,
+  type RosterGroupView,
+  type RosterTeacherView,
+  type Tab,
+} from './navigation'
 
-export const memoViewSchema = z.enum(['surahs', 'pages', 'map'])
-const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
-const settingsSectionSchema = z
-  .enum(['hub', 'students', 'teachers', 'teacher-invites', 'student-trash', 'qr-cards'])
-  .catch('students')
-const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer', 'remove'])
-const rosterTeacherViewSchema = z.enum(['list', 'new', 'edit', 'remove'])
-export const studentStatusSchema = z.enum(['active', 'inactive', 'all'])
-export type RosterGroupView = z.infer<typeof rosterGroupViewSchema>
-export type RosterTeacherView = z.infer<typeof rosterTeacherViewSchema>
-export type Tab = z.infer<typeof tabSchema>
+export {
+  memoViewSchema,
+  studentStatusSchema,
+  type RosterGroupView,
+  type RosterTeacherView,
+  type Tab,
+}
 export function today() {
   const date = new Date()
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -47,76 +78,38 @@ export function useQueryState() {
   const search = useSyncExternalStore(subscribe, workspaceSearch)
   const query = sanitizedSearch(search)
   const explicitTab = tabSchema.safeParse(query.get('tab')).data
-  const explicitDate = z.iso.date().safeParse(query.get('date')).data
-  const view =
-    z
-      .enum([
-        'invitation-message',
-        'settings',
-        'administration',
-        'add-student',
-        'add-attendance-student',
-        'edit-student',
-        'notebook',
-        'qr-scanner',
-        'courses',
-        'points',
-        'homework',
-        'student',
-        'memorization',
-        'record-pages',
-        'profile',
-        'history',
-        'telegram',
-        'messages',
-        'changes',
-      ])
-      .safeParse(query.get('view')).data ?? 'notebook'
+  const explicitDate = isoDateSchema.safeParse(query.get('date')).data
+  const view = workspaceViewSchema.safeParse(query.get('view')).data ?? 'notebook'
   return {
-    page: z.enum(['home', 'app']).safeParse(query.get('page')).data ?? 'home',
+    page: pageSchema.safeParse(query.get('page')).data ?? 'home',
     view: view === 'notebook' && query.get('tab') === 'history' ? 'history' : view,
     messagePeer: query.get('messagePeer') ?? '',
-    messageView:
-      z.enum(['new', 'whatsapp']).safeParse(query.get('messageView') ?? undefined).data ?? '',
-    waPage: waPages.safeParse(query.get('waPage')).data ?? '',
-    waStudent: z.uuid().safeParse(query.get('waStudent')).data ?? '',
-    waCourse: z.uuid().safeParse(query.get('waCourse')).data ?? '',
-    waDate: z.iso.date().safeParse(query.get('waDate')).data ?? '',
+    messageView: messageViewSchema.safeParse(query.get('messageView') ?? undefined).data ?? '',
+    waPage: waPageSchema.safeParse(query.get('waPage')).data ?? '',
+    waStudent: uuidSchema.safeParse(query.get('waStudent')).data ?? '',
+    waCourse: uuidSchema.safeParse(query.get('waCourse')).data ?? '',
+    waDate: isoDateSchema.safeParse(query.get('waDate')).data ?? '',
     waTask: query.get('waTask') ?? '',
     telegramConversation: query.get('telegramConversation') ?? '',
     settingsSection: settingsSectionSchema.parse(query.get('settingsSection')),
     settingsHub: isSettingsHub(query),
     settingsSearch: query.get('settingsSearch') ?? '',
-    pointsAction: z.literal('add').safeParse(query.get('pointsAction')).data ?? '',
-    pointsView:
-      z.enum(['pages', 'manual', 'cst', 'homework']).safeParse(query.get('pointsView')).data ??
-      'pages',
-    homeworkView: z
-      .enum(['day', 'summary', 'reviews', 'standings', 'programs'])
-      .catch('day')
-      .parse(query.get('homeworkView')),
-    homeworkAssignment: z.uuid().safeParse(query.get('homeworkAssignment')).data ?? '',
-    homeworkOccurrence: z.uuid().safeParse(query.get('homeworkOccurrence')).data ?? '',
-    homeworkDate: z.iso.date().safeParse(query.get('homeworkDate')).data ?? '',
-    homeworkFrom: z.iso.date().safeParse(query.get('homeworkFrom')).data ?? '',
-    homeworkGroup: z.uuid().safeParse(query.get('homeworkGroup')).data ?? '',
+    pointsAction: pointsActionSchema.safeParse(query.get('pointsAction')).data ?? '',
+    pointsView: pointsViewSchema.safeParse(query.get('pointsView')).data ?? 'pages',
+    homeworkView: homeworkViewSchema.parse(query.get('homeworkView')),
+    homeworkAssignment: uuidSchema.safeParse(query.get('homeworkAssignment')).data ?? '',
+    homeworkOccurrence: uuidSchema.safeParse(query.get('homeworkOccurrence')).data ?? '',
+    homeworkDate: isoDateSchema.safeParse(query.get('homeworkDate')).data ?? '',
+    homeworkFrom: isoDateSchema.safeParse(query.get('homeworkFrom')).data ?? '',
+    homeworkGroup: uuidSchema.safeParse(query.get('homeworkGroup')).data ?? '',
     homeworkType: z.enum(['', 'new', 'changed']).catch('').parse(query.get('homeworkType')),
-    homeworkFilter: z
-      .enum(['all', 'unread', 'outstanding', 'reviewed'])
-      .catch('all')
-      .parse(query.get('homeworkFilter')),
-    homeworkMetric: z
-      .enum(['all', 'pages', 'assessments', 'manual', 'homework'])
-      .catch('all')
-      .parse(query.get('homeworkMetric')),
-    homeworkRange: z
-      .enum(['all', 'week', 'month', 'custom'])
-      .catch('all')
-      .parse(query.get('homeworkRange')),
-    rosterView: z.enum(['list', 'groups']).safeParse(query.get('rosterView')).data ?? 'list',
-    rosterGroup: z.uuid().safeParse(query.get('rosterGroup')).data ?? '',
+    homeworkFilter: homeworkFilterSchema.catch('all').parse(query.get('homeworkFilter')),
+    homeworkMetric: homeworkMetricSchema.catch('all').parse(query.get('homeworkMetric')),
+    homeworkRange: homeworkRangeSchema.catch('all').parse(query.get('homeworkRange')),
+    rosterView: rosterViewSchema.safeParse(query.get('rosterView')).data ?? 'list',
+    rosterGroup: uuidSchema.safeParse(query.get('rosterGroup')).data ?? '',
     rosterGroupView: rosterGroupViewSchema.safeParse(query.get('rosterGroupView')).data ?? 'list',
-    rosterTeacher: z.uuid().safeParse(query.get('rosterTeacher')).data ?? '',
+    rosterTeacher: uuidSchema.safeParse(query.get('rosterTeacher')).data ?? '',
     rosterTeacherView:
       rosterTeacherViewSchema.safeParse(query.get('rosterTeacherView')).data ?? 'list',
     rosterStudentStatus:
@@ -125,142 +118,51 @@ export function useQueryState() {
     explicitTab,
     date: explicitDate ?? attendanceToday(),
     explicitDate,
-    recordingDay: z.iso.date().safeParse(query.get('recordingDay')).data ?? '',
-    from: z.iso.date().safeParse(query.get('from')).data ?? today().slice(0, 7) + '-01',
-    to: z.iso.date().safeParse(query.get('to')).data ?? today(),
+    recordingDay: isoDateSchema.safeParse(query.get('recordingDay')).data ?? '',
+    from: isoDateSchema.safeParse(query.get('from')).data ?? today().slice(0, 7) + '-01',
+    to: isoDateSchema.safeParse(query.get('to')).data ?? today(),
     q: query.get('q') ?? '',
     adminStudentSearch: query.get('adminStudentSearch') ?? '',
-    qrScope: z
-      .enum(['all', 'group', 'course', 'selection'])
-      .catch('selection')
-      .parse(query.get('qrScope')),
+    qrScope: qrScopeSchema.catch('selection').parse(query.get('qrScope')),
     qrGroup: query.get('qrGroup') ?? '',
-    qrCourse: z.uuid().safeParse(query.get('qrCourse')).data ?? '',
-    qrCourseStudents: z
-      .enum(['active', 'enrolled'])
-      .catch('active')
-      .parse(query.get('qrCourseStudents')),
+    qrCourse: uuidSchema.safeParse(query.get('qrCourse')).data ?? '',
+    qrCourseStudents: qrCourseStudentsSchema.catch('active').parse(query.get('qrCourseStudents')),
     qrIncludeInactive: query.get('qrIncludeInactive') === '1',
-    qrCardFilter: z
-      .enum(['unprinted', 'printed', 'all'])
-      .catch('unprinted')
-      .parse(query.get('qrCardFilter')),
+    qrCardFilter: qrCardFilterSchema.catch('unprinted').parse(query.get('qrCardFilter')),
     qrAttended: query.get('qrAttended') !== '0',
     group: query.get('group') ?? '',
     student: query.get('student') ?? '',
-    studentScope: z.enum(['all', 'inactive']).safeParse(query.get('studentScope')).data ?? '',
+    studentScope: studentScopeSchema.safeParse(query.get('studentScope')).data ?? '',
     memoView: memoViewSchema.safeParse(query.get('memoView')).data,
-    memoPage: z.coerce.number().int().min(1).max(604).safeParse(query.get('memoPage')).data,
-    memoScope: z.uuid().safeParse(query.get('memoScope')).data ?? '',
+    memoPage: memoPageSchema.safeParse(query.get('memoPage')).data,
+    memoScope: uuidSchema.safeParse(query.get('memoScope')).data ?? '',
     memoSearch: query.get('memoSearch') ?? '',
     studentStatus: studentStatusSchema.safeParse(query.get('studentStatus')).data ?? 'active',
-    inviteMessage: z.uuid().safeParse(query.get('inviteMessage')).data ?? '',
-    account: z.string().min(1).max(256).safeParse(query.get('account')).data ?? '',
+    inviteMessage: uuidSchema.safeParse(query.get('inviteMessage')).data ?? '',
+    account: accountIdSchema.safeParse(query.get('account')).data ?? '',
     courseParam: query.get('course'),
-    course: z.uuid().safeParse(query.get('course')).data ?? '',
-    courseScope:
-      z.union([z.uuid(), z.literal('none'), z.literal('all')]).safeParse(query.get('course'))
-        .data ?? '',
+    course: uuidSchema.safeParse(query.get('course')).data ?? '',
+    courseScope: courseScopeSchema.safeParse(query.get('course')).data ?? '',
     courseView:
-      z
-        .enum([
-          'create',
-          'edit',
-          'students',
-          'groups',
-          'group-assignments',
-          'whatsapp',
-          'whatsapp-groups',
-          'whatsapp-diff',
-          'whatsapp-invites',
-
-          'points',
-          'grades',
-          'history',
-          'memorization',
-        ])
-        .transform((view) => (view === 'grades' ? 'points' : view))
-        .safeParse(query.get('courseView')).data ??
+      courseViewSchema.safeParse(query.get('courseView')).data ??
       (query.get('view') === 'add-student' &&
       query.has('course') &&
       !query.has('settingsSection') &&
       !query.has('tab')
         ? 'students'
         : ''),
-    studentMode:
-      z.enum(['all', 'groups', 'books']).safeParse(query.get('studentMode')).data ?? 'all',
+    studentMode: studentModeSchema.safeParse(query.get('studentMode')).data ?? 'all',
     all: query.get('all') === '1',
     missingScores: query.get('missing') === '1',
     attendanceRecords:
-      z.enum(['all', 'with', 'without']).safeParse(query.get('attendanceRecords')).data ??
+      attendanceRecordsSchema.safeParse(query.get('attendanceRecords')).data ??
       (query.get('unmarked') === '1' ? 'without' : 'all'),
-    before:
-      z
-        .string()
-        .regex(/^[1-9]\d{0,18}$/)
-        .safeParse(query.get('before')).data ?? '',
-    historyEnd: z.coerce.number().int().positive().safeParse(query.get('historyEnd')).data,
+    before: beforeCursorSchema.safeParse(query.get('before')).data ?? '',
+    historyEnd: historyEndSchema.safeParse(query.get('historyEnd')).data,
   }
 }
-const allowedKeys = new Set([...appViewQueryKeys, 'inviteMessage', 'login', 'dawnPeriod'])
-const dawnPeriodSchema = z.union([z.literal('all'), z.string().regex(/^[1-9]\d{0,5}$/)])
-const waKeys = ['waPage', 'waTask', 'waStudent', 'waCourse', 'waDate']
-const waPages = z.enum([
-  'new',
-  'contact',
-  'absences',
-  'history',
-  'tasks',
-  'announcement',
-  'community',
-  'conversations',
-])
-const messageKeys = new Set(['page', 'view', 'login', 'messagePeer', 'messageView', 'q'])
 
 export const messagesInbox = { view: 'messages', messagePeer: '', messageView: '', q: '' }
-
-function sanitizeMessageNavigation(query: URLSearchParams) {
-  if (
-    query.get('view') !== 'telegram' ||
-    !telegramConversationIdSchema.safeParse(query.get('telegramConversation')).success
-  )
-    query.delete('telegramConversation')
-  if (
-    query.get('view') === 'messages' &&
-    query.get('messageView') === 'whatsapp' &&
-    !query.has('messagePeer')
-  ) {
-    for (const key of [...query.keys()])
-      if (!['page', 'view', 'login', 'messageView', ...waKeys].includes(key)) query.delete(key)
-    for (const key of ['waStudent', 'waCourse'])
-      if (!z.uuid().safeParse(query.get(key)).success) query.delete(key)
-    if (!waPages.safeParse(query.get('waPage')).success) query.delete('waPage')
-    if (!z.iso.date().safeParse(query.get('waDate')).success) query.delete('waDate')
-    if (
-      !z
-        .union([z.iso.date(), z.enum(['general', 'invite', 'announcement'])])
-        .safeParse(query.get('waTask')).success
-    )
-      query.delete('waTask')
-    return
-  }
-  for (const key of waKeys) query.delete(key)
-  if (query.get('view') === 'messages') {
-    for (const key of [...query.keys()]) if (!messageKeys.has(key)) query.delete(key)
-    const peer = z.uuid().safeParse(query.get('messagePeer')).data
-    if (peer) {
-      query.set('messagePeer', peer.toLowerCase())
-      query.delete('messageView')
-      query.delete('q')
-      return
-    }
-    query.delete('messagePeer')
-    if (query.get('messageView') === 'new') return
-    query.delete('q')
-  }
-  query.delete('messagePeer')
-  query.delete('messageView')
-}
 
 export function useDawnPeriod() {
   const search = useSyncExternalStore(subscribe, workspaceSearch)
@@ -272,86 +174,10 @@ export function useDawnPeriod() {
   return [period, selectPeriod] as const
 }
 
-const searchPolicy: SearchPolicy = {
-  keys: allowedKeys,
-  normalize: normalizeRoute,
-  tables: {},
-  reset: [
-    {
-      on: ['view', 'tab', 'course', 'courseView', 'student', 'q', 'group'],
-      clear: ['before', 'historyEnd'],
-    },
-    { on: ['view', 'course', 'courseView'], clear: ['rosterGroup', 'rosterGroupView'] },
-  ],
-}
+const searchPolicy = routeSearchPolicy
 
 export function sanitizedSearch(search: string) {
-  return cleanSearch(search, searchPolicy)
-}
-
-function normalizeRoute(query: URLSearchParams) {
-  if (query.get('view') === 'homework' && query.get('homeworkView') === 'reviews') {
-    query.set('view', 'points')
-    query.set('pointsView', 'homework')
-    query.delete('homeworkView')
-    query.delete('pointsAction')
-  }
-  if (
-    query.get('view') !== 'homework' &&
-    !(query.get('view') === 'points' && query.get('pointsView') === 'homework')
-  )
-    for (const key of [...query.keys()]) if (key.startsWith('homework')) query.delete(key)
-  if (!['memorization', 'record-pages'].includes(query.get('view') ?? ''))
-    for (const key of ['memoView', 'memoPage', 'memoScope', 'memoSearch']) query.delete(key)
-  sanitizeMessageNavigation(query)
-  if (
-    query.has('dawnPeriod') &&
-    (query.get('page') === 'app' || !dawnPeriodSchema.safeParse(query.get('dawnPeriod')).success)
-  )
-    query.delete('dawnPeriod')
-  if (query.get('settingsSection') === 'accounts') query.delete('settingsSection')
-  if (query.get('view') === 'settings' && query.get('settingsSection') === 'groups') {
-    query.set('view', 'courses')
-    for (const key of ['settingsSection', 'course', 'courseView', 'rosterGroup', 'rosterGroupView'])
-      query.delete(key)
-  }
-  if (query.get('view') === 'diagnostics') {
-    query.set('view', 'settings')
-    query.delete('account')
-  }
-  clearSettingsSearchOutsideHub(query)
-  if (!['username', 'phone'].includes(query.get('login') ?? '')) query.delete('login')
-  if (query.get('tab') === 'notes') {
-    query.set('tab', 'attendance')
-    for (const key of ['from', 'to', 'student', 'q', 'group']) query.delete(key)
-  }
-  if (query.get('settingsSection') !== 'qr-cards') {
-    for (const key of [
-      'qrScope',
-      'qrGroup',
-      'qrCourse',
-      'qrCourseStudents',
-      'qrIncludeInactive',
-      'qrMissingCard',
-      'qrCardFilter',
-      'qrAttended',
-    ])
-      query.delete(key)
-  }
-}
-
-function isSettingsHub(query: URLSearchParams) {
-  return (
-    query.get('view') === 'settings' &&
-    query.get('settingsSection') === 'hub' &&
-    query.get('rosterTeacherView') !== 'new' &&
-    !query.get('account') &&
-    !query.get('student')
-  )
-}
-
-function clearSettingsSearchOutsideHub(query: URLSearchParams) {
-  if (!isSettingsHub(query)) query.delete('settingsSearch')
+  return sanitizeRouteSearch(search)
 }
 
 // A direct link has no visited parent. Use its explicit context to build one.
