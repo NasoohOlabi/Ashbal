@@ -2,6 +2,14 @@
 
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
+## Account API contracts
+
+The typed client checks guardian review, invitation and revocation requests. Synthetic sibling responses verify that each child receives only projected attendance fields. The server owns authorization and determines which children are linked.
+
+The [client tests](../../tests/api-client.test.ts) exercise the existing account transport with synthetic HTTP responses, including notebook headers, student projections, and a committed write racing with cancellation. The [route tests](../../tests/api-routes-parity.test.ts) compare registered GET and POST paths with the Rust router, method guards, admin account list, invitation profile and staff QR routes. They check every entry in the main API write list. They do not execute Rust handlers or prove payload compatibility against a running database. Browser journeys still use their existing callers.
+
+## Journey checks
+
 - J05, J08–J09. The profile menu shows the active identity once. **Switch** opens saved accounts and **Back** restores the menu. Switching from keyboard to touch keeps the focused button available through the tap, including on WebKit. The three theme icons and alternate language share one row. These in-place changes stay on the current PWA build to preserve drafts and filters. Check [account switching](../../e2e/account-switching.spec.ts), [profile](../../e2e/profile.spec.ts) and [landscape](../../e2e/mobile-landscape.spec.ts) in English and Arabic.
 - J05, J41. After **Profile → Switch** succeeds, the switching tab and the other open tabs retire the previous workspace before navigation begins. A slow replacement document cannot leave the old profile or chat visible. The [two-tab test](../../e2e/messaging.spec.ts) checks both pages at navigation time and confirms that a late response from the previous account stays out of the new chat.
 - J21–J24. Administrators open **Settings** from the main navigation. Search the directory, use Quick access to start a new record or choose a course and open **Manage groups** without entering the course editor. [Desktop and 320px phone](../../e2e/settings-hub.spec.ts) and [800 × 360 landscape](../../e2e/mobile-landscape.spec.ts) exercise English and Arabic with synthetic accounts. [Query tests](../../tests/query-state.test.ts) cover search isolation. Direct creation and course editing return to the directory after a successful save. Entering the directory, following a link to a list or fresh form and returning without edits are candidates for a ready PWA update when the URL and history restore the destination, selection and filters. Search and course selection stay on the current build. Defer during drafts, pending saves and offline work. After a successful save, update only if the return view and confirmation can be restored without repeating the write.

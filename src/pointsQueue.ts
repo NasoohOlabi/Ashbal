@@ -20,8 +20,8 @@ export const verseRangeSchema = z
 const entryId = { id: z.uuid(), studentId: z.uuid() }
 export const positivePoints = z.number().int().min(1).max(2147483647)
 const pageNumber = z.number().int().min(1).max(604)
-export const pointWriteSchema = z.discriminatedUnion('path', [
-  z.strictObject({
+export const pointWrites = {
+  memorization: z.strictObject({
     path: z.literal('/api/memorization/record'),
     body: z
       .strictObject({
@@ -36,7 +36,7 @@ export const pointWriteSchema = z.discriminatedUnion('path', [
       })
       .refine(({ fromPage, toPage }) => fromPage <= toPage),
   }),
-  z.strictObject({
+  manual: z.strictObject({
     path: z.literal('/api/points/manual'),
     body: z.strictObject({
       ...entryId,
@@ -47,7 +47,7 @@ export const pointWriteSchema = z.discriminatedUnion('path', [
       enrollmentId: z.uuid().optional(),
     }),
   }),
-  z.strictObject({
+  cst: z.strictObject({
     path: z.literal('/api/points/cst'),
     body: z.strictObject({
       ...entryId,
@@ -57,6 +57,11 @@ export const pointWriteSchema = z.discriminatedUnion('path', [
       enrollmentId: z.uuid().optional(),
     }),
   }),
+}
+export const pointWriteSchema = z.discriminatedUnion('path', [
+  pointWrites.memorization,
+  pointWrites.manual,
+  pointWrites.cst,
 ])
 export type PointWrite = z.infer<typeof pointWriteSchema>
 const queueSchema = z.array(z.strictObject({ request: pointWriteSchema, rejected: z.boolean() }))

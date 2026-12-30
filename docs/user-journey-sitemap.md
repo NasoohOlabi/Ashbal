@@ -22,6 +22,7 @@ The 44 journeys below group related actions by entry point and observable outcom
 
 Detailed PWA-update notes, per-journey verification criteria, and coverage limits live by domain:
 
+- [Account API validation, guardian attendance and Rust route coverage](journeys/verification-limits.md#account-api-contracts)
 - [Student points layout, switching courses in Homework and returning to Attendance, homework enrollment, incremental drafts, evening reminders, refresh, student overview shortcuts and week strip, kindness slider, pending and reviewed homework in Points, and administrator drafting and publishing from the Points + button or Manage assignments, card previews, published wording edits, pausing and archived homework (J45–J47)](journeys/homework.md)
 - [Public, access, and student attendance overview including empty courses (J01–J10)](journeys/public-and-access.md)
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)

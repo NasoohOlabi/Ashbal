@@ -45,20 +45,20 @@ export const brandedMemorizationRecordSchema = z
   .refine(({ fromPage, toPage }) => fromPage <= toPage)
 
 const studentEnrollment = neonAdminStudentEnrollSchema.extend({ student: rosterStudentInputSchema })
-const teacherProfile = z.strictObject({
+export const teacherProfile = z.strictObject({
   id: teacherIdSchema,
   name: z.string().trim().min(1).max(100),
   phone: z.string().max(40).nullable(),
   email: z.string().max(320).nullable(),
   notes: z.string().max(2000).nullable(),
 })
-const courseGroup = z.strictObject({
+export const courseGroup = z.strictObject({
   id: groupIdSchema,
   name: z.string().trim().min(1).max(100),
   teacherId: teacherIdSchema.nullable(),
   courseId: courseIdSchema,
 })
-const groupMembership = z.strictObject({
+export const groupMembership = z.strictObject({
   courseId: z.uuid(),
   studentIds: z.array(z.uuid()).min(1),
   groupId: z.uuid().nullable(),
@@ -68,10 +68,13 @@ export const brandedGroupMembershipSchema = z.strictObject({
   studentIds: z.array(studentIdSchema).min(1),
   groupId: groupIdSchema.nullable(),
 })
-const profileName = z.strictObject({
+export const profileName = z.strictObject({
   previousName: z.string(),
   name: z.string().trim().min(1).max(120),
 })
+export const correctionBatchSchema = neonBatchSchema.refine(({ events }) =>
+  events.every((event) => event.payload.kind === 'reversal'),
+)
 
 function edit<const P extends string, T extends z.ZodType>(path: P, body: T) {
   return z.strictObject({ path: z.literal(path), body })
@@ -104,12 +107,7 @@ export const workspaceChangeSchema = z.discriminatedUnion('path', [
   edit('/api/groups/save', courseGroup),
   edit('/api/groups/enrollments', groupMembership),
   edit('/api/me/profile', profileName),
-  edit(
-    '/api/events/correct',
-    neonBatchSchema.refine(({ events }) =>
-      events.every((event) => event.payload.kind === 'reversal'),
-    ),
-  ),
+  edit('/api/events/correct', correctionBatchSchema),
   edit('/api/memorization/record', memorizationRecordSchema),
 ])
 export type WorkspaceChange = z.infer<typeof workspaceChangeSchema>
