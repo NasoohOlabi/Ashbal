@@ -34,6 +34,7 @@ import {
   type PointWrite,
 } from './pointsQueue'
 import { openChildView, replaceWorkspaceView, setQuery, today, useQueryState } from './queryState'
+import { HomeworkReports } from './homework/StaffHomework'
 import { PointsRecords } from './PointsRecords'
 import { PointsTabList } from './PointsTabList'
 import { pointsTabs as tabs } from './pointsTabs'
@@ -704,6 +705,10 @@ export function Points({
         openChildView({
           view: 'homework',
           homeworkView: 'programs',
+          homeworkOccurrence: '',
+          homeworkGroup: '',
+          homeworkDate: '',
+          homeworkFrom: '',
           course,
           pointsView: '',
           pointsAction: '',
@@ -803,7 +808,7 @@ export function Points({
         >
           <PointsTabList ar={language === 'ar'} label={tr('Points forms', 'نماذج النقاط')} />
         </WorkspacePageHeader>
-        {teacherId && (
+        {teacherId && pointsView !== 'homework' && (
           <div className="mb-4">
             <TeacherStudentScope
               value={studentScope}
@@ -862,7 +867,17 @@ export function Points({
             />
           )}
         <Tabs.Panel value={pointsView}>
-          {pointsAction !== 'add' || pointsView === 'homework' ? (
+          {pointsView === 'homework' ? (
+            offline ? (
+              <p role="status">
+                {tr('Connect to open homework.', 'اتصل بالإنترنت لفتح الواجبات.')}
+              </p>
+            ) : (
+              <div className="homework">
+                <HomeworkReports key={course} userId={userId} course={course} canWrite={canWrite} />
+              </div>
+            )
+          ) : pointsAction !== 'add' ? (
             <PointsRecords
               key={`${userId}:${pointsView}:${course}:${mine}`}
               kind={pointsView}

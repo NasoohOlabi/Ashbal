@@ -315,6 +315,9 @@ export function WorkspaceNavigation({
                         onClick={() => {
                           setQuery({
                             course: course.id,
+                            ...(points && query.pointsView === 'homework'
+                              ? { homeworkOccurrence: '', homeworkGroup: '' }
+                              : {}),
                             ...(homework && course.id !== currentCourse
                               ? { homeworkAssignment: '', homeworkDate: '' }
                               : {}),

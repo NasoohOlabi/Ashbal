@@ -100,10 +100,6 @@ export function useQueryState() {
     homeworkDate: z.iso.date().safeParse(query.get('homeworkDate')).data ?? '',
     homeworkFrom: z.iso.date().safeParse(query.get('homeworkFrom')).data ?? '',
     homeworkGroup: z.uuid().safeParse(query.get('homeworkGroup')).data ?? '',
-    homeworkFilter: z
-      .enum(['all', 'unread', 'outstanding'])
-      .catch('outstanding')
-      .parse(query.get('homeworkFilter')),
     homeworkMetric: z
       .enum(['all', 'pages', 'assessments', 'manual', 'homework'])
       .catch('all')
@@ -289,7 +285,16 @@ export function sanitizedSearch(search: string) {
 }
 
 function normalizeRoute(query: URLSearchParams) {
-  if (query.get('view') !== 'homework')
+  if (query.get('view') === 'homework' && query.get('homeworkView') === 'reviews') {
+    query.set('view', 'points')
+    query.set('pointsView', 'homework')
+    query.delete('homeworkView')
+    query.delete('pointsAction')
+  }
+  if (
+    query.get('view') !== 'homework' &&
+    !(query.get('view') === 'points' && query.get('pointsView') === 'homework')
+  )
     for (const key of [...query.keys()]) if (key.startsWith('homework')) query.delete(key)
   if (!['memorization', 'record-pages'].includes(query.get('view') ?? ''))
     for (const key of ['memoView', 'memoPage', 'memoScope', 'memoSearch']) query.delete(key)
@@ -438,6 +443,7 @@ function workspaceParent(query: URLSearchParams): URLSearchParams | undefined {
     case 'add-attendance-student':
       return parent({ view: 'notebook', tab: 'attendance', student: '' })
     case 'points':
+      if (query.has('homeworkOccurrence')) return parent({ homeworkOccurrence: '' })
       return query.get('pointsAction') === 'add' ? parent({ pointsAction: '' }) : notebook()
     case 'homework':
       return query.has('homeworkOccurrence') ? parent({ homeworkOccurrence: '' }) : notebook()
