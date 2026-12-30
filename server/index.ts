@@ -8,6 +8,7 @@ import { Pool } from 'pg'
 import { z } from 'zod'
 import { createHandler } from '../functions/notebook-service'
 import { invitationCodeSchema, phoneSchema } from '../shared/invitations'
+import { studentIdSchema, teacherIdSchema } from '../shared/ids'
 import {
   telegramGrantBinding,
   telegramGrantPrefix,
@@ -435,15 +436,15 @@ async function telegramStudent(request: Request) {
         .discriminatedUnion('role', [
           z.object({
             role: z.literal('student'),
-            auth_user_id: z.uuid(),
+            auth_user_id: z.uuid().brand<'UserId'>(),
             verified_phone: z.string(),
-            student_id: z.uuid(),
+            student_id: studentIdSchema,
           }),
           z.object({
             role: z.literal('teacher'),
-            auth_user_id: z.uuid(),
+            auth_user_id: z.uuid().brand<'UserId'>(),
             verified_phone: z.string(),
-            teacher_id: z.uuid(),
+            teacher_id: teacherIdSchema,
           }),
         ])
         .optional()

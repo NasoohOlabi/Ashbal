@@ -148,12 +148,9 @@ pub(super) async fn list_courses(
     catalog: &[Allowed],
     turn: &mut Turn<'_, impl Backend>,
 ) -> Reply {
-    let results = match courses(catalog, turn, None).await {
-        Ok(results) => results,
-        Err(_) => {
-            turn.observation.mark(Signal::Unavailable);
-            return Reply::Answer(unavailable(lang).into());
-        }
+    let Ok(results) = courses(catalog, turn, None).await else {
+        turn.observation.mark(Signal::Unavailable);
+        return Reply::Answer(unavailable(lang).into());
     };
     if results.is_empty() {
         turn.observation.mark(Signal::NoEvidence);
