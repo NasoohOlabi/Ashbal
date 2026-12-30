@@ -2,6 +2,8 @@
 
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
+For J32 and J33, the [Rust session request test](../../rust-sync/src/qr_sessions/station_day.rs) checks that QR sessions accept a course UUID and a real calendar date as JSON strings. It covers a leap day, an invalid course ID, an impossible date and a non-string date.
+
 For J31, [print a limited batch](../qr-attendance.md#print-a-batch) and add a printed student twice. Check the total cards, last sheet and PDF, then reload before confirming. Change the selection and retry a failed confirmation. Only the original PDF's students should leave Unprinted. Dismissing a reminder leaves the roster unchanged. [Browser checks](../../e2e/qr-cards.spec.ts) exercise both languages, [landscape checks](../../e2e/mobile-landscape.spec.ts) cover the confirmation controls, and [Rust HTTP checks](../../tests/rust-backend-parity.test.ts) cover access, stale revisions and retries. Filters, review and confirmation stay on the current build.
 
 For J32, the handheld scanner loads when selected. The installed worker still precaches the scanner. On first use, block its script download and verify that the staff member can see the roster, open QR, see the unavailable status, and return to Session. Keep the navigation mounted and the current build active through this transition. The [scanner download test](../../e2e/startup-recovery.spec.ts) covers both languages on desktop, phone and Android landscape. The [camera tests](../../e2e/qr-camera.spec.ts) cover normal operation.

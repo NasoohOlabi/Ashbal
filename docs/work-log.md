@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Tighten Rust lints and type domain IDs
+
+PR 5. All five crates forbid unsafe code and deny discarded must-use results, debug macros, unfinished code, accidental stdout and redundant clones. The common library also denies explicit panic, unwrap and expect outside tests. Cargo directives and the web server's two existing stdout messages retain narrowly scoped exceptions.
+
+Six UUID types and IsoDate share the ledger's validation rules. Owned UUIDs normalize to lowercase. Borrowed ledger checks preserve original event text. The web crate uses its existing Serde dependency for QR session input and attendance date output, keeping JSON values as strings. No dependency, lockfile, schema or UI changes.
+
+Docker Rust 1.95 formatting and all-target Clippy passed for all five crates. Locked tests passed for common (7 plus a compile-fail example for swapped IDs), agent (60), web (160 on disposable PostgreSQL 17), Telegram (28) and WhatsApp (2). The attendance rollback rehearsal passed. J32 and J33 cover QR session input. `bun run verify` passed with 527 tests and 20 skipped. Verification used synthetic data. Live providers and deployment are outside this PR.
+
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 
 The advisory Oxlint pass flags common Lucide actions with visible labels or missing naming and tooltip attributes. Its regression test checks warning severity and a successful exit. The existing strict lint pass still rejects warnings.

@@ -889,9 +889,8 @@ impl Agent {
         before_dispatch: impl FnOnce() -> Result<()> + Send,
     ) -> Result<Confirmation> {
         let turn = Turn::new(backend);
-        let catalog = match turn.catalog().await {
-            Ok(catalog) => catalog,
-            Err(_) => return Ok(Confirmation::Unavailable),
+        let Ok(catalog) = turn.catalog().await else {
+            return Ok(Confirmation::Unavailable);
         };
         if draft.validate(&catalog).is_err() || turn.current().is_err() {
             return Ok(Confirmation::Unavailable);

@@ -888,7 +888,10 @@ async fn authorized(
             {
                 return Err(Error::Invalid);
             }
-            println!("{}", json!({"event":"page_usage_v1","counts":counters}));
+            #[expect(clippy::print_stdout, reason = "Emit the structured usage log")]
+            {
+                println!("{}", json!({"event":"page_usage_v1","counts":counters}));
+            }
             json!({"ok":true})
         }
         Route::PointsOptions if !grant.is_student() && grant.can_read() => {
