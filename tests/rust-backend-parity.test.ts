@@ -2400,6 +2400,7 @@ parity(
         personalPhone: '01001',
         expected: { ...expectedProfile, personalPhone: null },
       })
+      await same('/api/student/update', 403, post(student, {}))
       const profileSaved = await fetch(`${rust.origin}/api/student/update`, profileUpdate)
       expect(profileSaved.status).toBe(200)
       expect(await profileSaved.json()).toEqual({ saved: true })
@@ -2407,7 +2408,8 @@ parity(
         (await pool.query('SELECT name, birth_year FROM students WHERE id=$1', [studentId])).rows,
       ).toEqual([{ name: 'Synthetic learner Updated', birth_year: 2005 }])
       await same('/api/student/update', 409, profileUpdate)
-      await same('/api/student/update', 403, post(student, {}))
+      // The first saved phone became primary and revoked the prior login.
+      await same('/api/student/update', 401, post(student, {}))
       const note = event({
         kind: 'note',
         studentId,

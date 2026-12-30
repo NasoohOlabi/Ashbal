@@ -172,6 +172,7 @@ export function StudentDetails({
       '',
   }
   const fatherName = student.fatherName?.trim()
+  const primaryPhone = studentPhoneRows(student)[0]
   return (
     <div className="student-details">
       <section className="panel student-details-overview" aria-labelledby="student-details-title">
@@ -297,8 +298,10 @@ export function StudentDetails({
           )}
           <div className="student-detail-meta">
             <span>
-              {student.whatsapp && studentPhoneRows(student)[0] && (
-                <span>{studentPhoneLabel(student, studentPhoneRows(student)[0].field, ar)}: </span>
+              {student.whatsapp && primaryPhone && (
+                <span className={primaryPhone.field === 'unspecifiedPhone' ? 'sr-only' : undefined}>
+                  {studentPhoneLabel(student, primaryPhone.field, ar)}:{' '}
+                </span>
               )}
               {student.whatsapp ? (
                 <PhoneNumber value={student.whatsapp} part="dial" />
