@@ -385,7 +385,10 @@ try {
     } catch (error) {
       const { id } = testCase
       const entry = results.find((result) => result.id === id) ?? { id, steps: [] }
-      entry.steps.push({ name: 'runner', passed: false, error: errorText(error) })
+      const message = errorText(error)
+      entry.steps.push({ name: 'runner', passed: false, error: message })
+      console.error(`FAIL ${id} (runner)`)
+      console.error(message.split('\n').slice(0, 3).join('\n'))
       entry.passed = false
       if (!results.includes(entry)) results.push(entry)
     }
