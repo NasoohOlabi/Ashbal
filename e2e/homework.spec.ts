@@ -603,6 +603,8 @@ for (const language of ['en', 'ar'] as const) {
       retired: false,
       revision: 1,
     }
+    const renamed = ar ? 'دفتر المراجعة' : 'Revision diary'
+    let edited = false
     let paused = false
     let published = false
     await page.route('**/api/homework/programs', (route) =>
@@ -641,7 +643,15 @@ for (const language of ['en', 'ar'] as const) {
                     program,
                     cadence: 'daily',
                     startsOn: date,
-                    versions: [{ date, version: 1, rubric: draft }],
+                    versions: [
+                      {
+                        date,
+                        version: 1,
+                        rubric: edited
+                          ? { ...draft, label: { ...draft.label, [language]: renamed } }
+                          : draft,
+                      },
+                    ],
                   },
                 ]
               : []),
@@ -651,6 +661,16 @@ for (const language of ['en', 'ar'] as const) {
       }),
     )
     await page.route('**/api/homework/programs/preview', (route) => {
+      if (paused) {
+        expect(route.request().postDataJSON()).toMatchObject({
+          operation: 'schedule',
+          assignment,
+          expectedRevision: 1,
+          effectiveOn: date,
+          rubric: { label: { ...draft.label, [language]: renamed }, cap: draft.cap },
+        })
+        return route.fulfill({ json: { proposal } })
+      }
       if (published) {
         expect(route.request().postDataJSON()).toEqual({
           operation: 'pause',
@@ -672,6 +692,10 @@ for (const language of ['en', 'ar'] as const) {
     })
     await page.route('**/api/homework/programs/confirm', (route) => {
       expect(route.request().postDataJSON()).toEqual({ proposal })
+      if (paused) {
+        edited = true
+        return route.fulfill({ json: { assignment, effectiveOn: date } })
+      }
       if (published) {
         paused = true
         return route.fulfill({ json: { assignment, paused } })
@@ -865,6 +889,7 @@ for (const language of ['en', 'ar'] as const) {
     await pause.press('Shift+Tab')
     await expect(inspect).toBeFocused()
     await inspect.press('Enter')
+    await capture('preview')
     await expect(preview).toBeVisible()
     await page.keyboard.press('Escape')
     await pause.click()
@@ -892,6 +917,24 @@ for (const language of ['en', 'ar'] as const) {
       await page.keyboard.press('Escape')
     }
     await archive.locator('summary').click()
+    await inspect.click()
+    await preview.getByRole('button', { name: ar ? 'تعديل النصوص' : 'Edit wording' }).click()
+    const editor = page.getByRole('dialog', { name: ar ? 'تعديل النصوص' : 'Edit wording' })
+    const save = editor.getByRole('button', { name: ar ? 'حفظ التعديلات' : 'Save changes' })
+    await expect(save).toBeDisabled()
+    await capture('edit')
+    const title = editor.getByRole('textbox').first()
+    await title.fill(renamed)
+    await editor
+      .locator('textarea')
+      .first()
+      .fill(ar ? 'قبل النوم' : 'Before bedtime')
+    await editor.locator('textarea').last().scrollIntoViewIfNeeded()
+    await capture('hint')
+    expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await save.click()
+    await expect(editor).toBeHidden()
+    await expect(page.getByRole('button', { name: renamed, exact: true })).toBeVisible()
     await page.goBack()
     await expect(homework).toHaveAttribute('aria-selected', 'true')
   })

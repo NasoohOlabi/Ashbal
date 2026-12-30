@@ -1,12 +1,14 @@
 # Work log
 
-## 2026-12-30 Asia/Damascus - Tighten Rust lints and type domain IDs
+## 2026-12-30 Asia/Damascus - Edit published homework wording (J47)
 
-PR 5. All five crates forbid unsafe code and deny discarded must-use results, debug macros, unfinished code, accidental stdout and redundant clones. The common library also denies explicit panic, unwrap and expect outside tests. Cargo directives and the web server's two existing stdout messages retain narrowly scoped exceptions.
+Administrators can correct bilingual text without changing grading or creating another assignment. The existing schedule operation preserves submitted reports and follows the latest text in the saved form only when it has no independent changes. The card shows the upcoming title when a rename is scheduled.
 
-Six UUID types and IsoDate share the ledger's validation rules. Owned UUIDs normalize to lowercase. Borrowed ledger checks preserve original event text. The web crate uses its existing Serde dependency for QR session input and attendance date output, keeping JSON values as strings. No dependency, lockfile, schema or UI changes.
+- UI placement — The published assignment still opens one preview, with the pencil beside Close. Pause remains separate. Templates and archived records stay read-only.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/wording-before and wording-final, published-homework preview, edit and hint attachments in e2e/homework.spec.ts. All six administrator cases passed.
+- UI approved — Independent visual_review agent inspected 24 full screenshots and confirmed clear pencil focus, mirrored bilingual fields, accessible final hints and visible save and cancel controls.
 
-Docker Rust 1.95 formatting and all-target Clippy passed for all five crates. Locked tests passed for common (7 plus a compile-fail example for swapped IDs), agent (60), web (160 on disposable PostgreSQL 17), Telegram (28) and WhatsApp (2). The attendance rollback rehearsal passed. J32 and J33 cover QR session input. `bun run verify` passed with 527 tests and 20 skipped. Verification used synthetic data. Live providers and deployment are outside this PR.
+The migrated PostgreSQL web suite passed 159 tests including stale revision and grading rejection and retention of submitted marks. Browser checks used synthetic accounts and emulated phones.
 
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 
