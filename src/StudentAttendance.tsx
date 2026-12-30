@@ -1,7 +1,7 @@
 import { studentDisplayName } from '../shared/studentNames'
 import { attendanceToday, openChildView, useCoursePreference, useQueryState } from './queryState'
 import { TableHeader, TableToolbar } from './DataTable'
-import { useDataTable, useVisibleRows } from './useDataTable'
+import { useAttendanceHistory } from './useAttendanceHistory'
 import { StudentPoints } from './StudentPoints'
 import {
   CalendarDays,
@@ -65,21 +65,8 @@ export function StudentAttendance({
   const attendance = (data?.attendance ?? [])
     .filter((item) => !!course && item.courseId === courseId)
     .sort((a, b) => b.date.localeCompare(a.date))
-  const attendanceTable = useDataTable('portal-attendance', attendance, [
-    {
-      id: 'course',
-      label: ar ? 'الدورة' : 'Course',
-      value: (item) => item.course ?? (ar ? 'سجل سابق' : 'Previous record'),
-    },
-    { id: 'date', filterMode: 'literal', label: t('Date'), value: (item) => item.date },
-    {
-      id: 'status',
-      choices: [t('present'), t('absent'), t('excused')],
-      label: ar ? 'الحالة' : 'Status',
-      value: (item) => t(item.status),
-    },
-  ])
-  const visibleRows = useVisibleRows(attendanceTable.rows)
+  const history = useAttendanceHistory(attendance)
+  const { attendanceTable } = history
   const today = attendanceToday()
   const homeworkCourses = useHomework(
     homeworkPath('mine', { course: courseId }),
@@ -255,67 +242,7 @@ export function StudentAttendance({
                     : 'Showing attendance saved on this device.'}
                 </p>
               )}
-              {data && (
-                <section className="panel student-history">
-                  {attendance.length > 0 && (
-                    <div className="student-counts">
-                      {(['present', 'absent', 'excused'] as const).map((status) => {
-                        const Icon = statusIcons[status]
-                        return (
-                          <div key={status} data-status={status}>
-                            <strong>
-                              <Icon size={18} aria-hidden="true" />
-                              {attendance.filter((item) => item.status === status).length}
-                            </strong>
-                            {t(status)}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                  {attendance.length > 0 && !attendance.some((item) => item.date === today) && (
-                    <p className="student-today">
-                      {ar
-                        ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0633\u062c\u0644 \u062d\u0636\u0648\u0631 \u0644\u0644\u064a\u0648\u0645.'
-                        : 'No attendance recorded today.'}
-                    </p>
-                  )}
-                  {attendance.length ? (
-                    <table
-                      className="compact-record-table role-table"
-                      aria-rowcount={attendanceTable.rows.length + 1}
-                    >
-                      <TableHeader model={attendanceTable} />
-                      <tbody>
-                        {visibleRows.map((item) => (
-                          <tr key={`${item.enrollmentId ?? 'legacy'}:${item.date}`}>
-                            <td data-label={ar ? 'الدورة' : 'Course'}>
-                              {item.course ?? (ar ? 'سجل سابق' : 'Previous record')}
-                            </td>
-                            <td className="tabular-nums" data-label={t('Date')}>
-                              <bdi>{item.date}</bdi>
-                            </td>
-                            <td data-label={ar ? 'الحالة' : 'Status'}>
-                              <span data-status={item.status}>{t(item.status)}</span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <p className="student-empty">
-                      <CalendarDays size={26} aria-hidden="true" />
-                      {course
-                        ? ar
-                          ? 'لا توجد سجلات حضور لهذه الدورة بعد.'
-                          : 'No attendance records for this course yet.'
-                        : ar
-                          ? 'لا توجد سجلات حضور بعد.'
-                          : 'No attendance records yet.'}
-                    </p>
-                  )}
-                </section>
-              )}
+              {data && <AttendanceHistory {...history} courseOnly />}
             </>
           )
         )}
@@ -332,5 +259,77 @@ export function StudentAttendance({
         )}
       </main>
     </div>
+  )
+}
+
+export function AttendanceHistory({
+  attendance,
+  attendanceTable,
+  visibleRows,
+  courseOnly = false,
+}: ReturnType<typeof useAttendanceHistory> & { courseOnly?: boolean }) {
+  const { language, t } = useLanguage()
+  const ar = language === 'ar'
+  const today = attendanceToday()
+  return (
+    <section className="panel student-history">
+      {attendance.length > 0 && (
+        <div className="student-counts">
+          {(['present', 'absent', 'excused'] as const).map((status) => {
+            const Icon = statusIcons[status]
+            return (
+              <div key={status} data-status={status}>
+                <strong>
+                  <Icon size={18} aria-hidden="true" />
+                  {attendance.filter((item) => item.status === status).length}
+                </strong>
+                {t(status)}
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {attendance.length > 0 && !attendance.some((item) => item.date === today) && (
+        <p className="student-today">
+          {ar
+            ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0633\u062c\u0644 \u062d\u0636\u0648\u0631 \u0644\u0644\u064a\u0648\u0645.'
+            : 'No attendance recorded today.'}
+        </p>
+      )}
+      {attendance.length ? (
+        <table
+          className="compact-record-table role-table"
+          aria-rowcount={attendanceTable.rows.length + 1}
+        >
+          <TableHeader model={attendanceTable} />
+          <tbody>
+            {visibleRows.map((item) => (
+              <tr key={`${item.enrollmentId ?? 'legacy'}:${item.date}`}>
+                <td data-label={ar ? 'الدورة' : 'Course'}>
+                  {item.course ?? (ar ? 'سجل سابق' : 'Previous record')}
+                </td>
+                <td className="tabular-nums" data-label={t('Date')}>
+                  <bdi>{item.date}</bdi>
+                </td>
+                <td data-label={ar ? 'الحالة' : 'Status'}>
+                  <span data-status={item.status}>{t(item.status)}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="student-empty">
+          <CalendarDays size={26} aria-hidden="true" />
+          {courseOnly
+            ? ar
+              ? 'لا توجد سجلات حضور لهذه الدورة بعد.'
+              : 'No attendance records for this course yet.'
+            : ar
+              ? 'لا توجد سجلات حضور بعد.'
+              : 'No attendance records yet.'}
+        </p>
+      )}
+    </section>
   )
 }

@@ -52,6 +52,7 @@ import { NotebookRecovery, RecoveryHeader } from './NotebookRecovery'
 import { summaryAttendance } from './notebookSummary'
 import { AdminConsole, OfflineAdministrationWarning, type NewStudentContext } from './AdminConsole'
 import { InvitationMessageViewer } from './InvitationMessageViewer'
+import { FamilyAttendance } from './FamilyAttendance'
 import { StudentAttendance } from './StudentAttendance'
 import { StaffHomework } from './homework/StaffHomework'
 import type { Drafts } from './homework/drafts'
@@ -146,6 +147,8 @@ type WorkspaceProps = {
 }
 
 export default function Workspace(props: WorkspaceProps) {
+  if (props.account.role === 'student' && props.account.guardian)
+    return <FamilyAttendance key={props.userId} {...props} account={props.account} />
   return (
     <WorkspaceEditsProvider userId={props.userId}>
       <WorkspaceContent key={props.userId} {...props} />

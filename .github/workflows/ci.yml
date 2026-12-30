@@ -2,6 +2,7 @@ name: Validation
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   workflow_dispatch:
@@ -33,12 +34,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test visual review requirements
+        run: bash scripts/test-ui-review.sh
       - name: Require visual review for UI changes
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: bash scripts/check-ui-review.sh "$BASE_SHA" "$HEAD_SHA"
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bash scripts/check-ui-review.sh "$BASE_SHA" "$HEAD_SHA" <<< "$PR_BODY"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24

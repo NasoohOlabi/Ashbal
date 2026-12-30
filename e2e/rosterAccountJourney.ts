@@ -30,6 +30,8 @@ export async function verifyRosterAccounts(page: Page, testInfo: TestInfo, langu
     role: 'student',
     name: studentName,
   }
+  const sibling = crypto.randomUUID()
+  const phone = '+12025550183'
   const board = () => ({
     accounts: [teacher, student],
     teachers: [{ teacherId, name: teacherName, active: teacher.active }],
@@ -40,6 +42,19 @@ export async function verifyRosterAccounts(page: Page, testInfo: TestInfo, langu
         teacherId,
         firstName: 'Synthetic',
         lastName: 'Learner',
+        whatsapp: phone,
+        groupName: 'Al Noor',
+        group: '',
+      },
+      {
+        studentId: sibling,
+        teacherId,
+        active: true,
+        whatsapp: '001 202 555 0183',
+        name: 'Synthetic Sibling',
+        firstName: 'Synthetic',
+        lastName: 'Sibling',
+        groupName: 'Al Fajr',
         group: '',
       },
     ],
@@ -96,6 +111,53 @@ export async function verifyRosterAccounts(page: Page, testInfo: TestInfo, langu
       .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value)),
   ).toEqual(['administrator', 'teacher', 'student'])
   await expect(access.getByLabel(t('Sign-in phone number', 'رقم هاتف الدخول'))).toHaveValue('')
+  const revision = crypto.randomUUID()
+  await page.route('**/api/admin/accounts/family', (route) => {
+    const body = route.request().postDataJSON()
+    expect(body.phone).toBe(phone)
+    if (body.action === 'review')
+      return route.fulfill({
+        json: { candidates: [studentId, sibling], linked: [], revision: null },
+      })
+    if (body.action === 'revoke') {
+      expect(body.revision).toBe(revision)
+      return route.fulfill({ json: { revoked: true } })
+    }
+    expect(body).toEqual({
+      action: 'invite',
+      phone,
+      studentIds: [studentId, sibling],
+      confirmed: true,
+      revision: null,
+    })
+    return route.fulfill({ json: { code, revision } })
+  })
+  const family = access.getByRole('region', { name: t('Guardian access', 'وصول ولي الأمر') })
+  await family.getByRole('button', { name: t('Review students', 'مراجعة الطلاب') }).click()
+  const invite = family.getByRole('button', {
+    name: t('Create guardian invitation', 'إنشاء دعوة ولي الأمر'),
+  })
+  await expect(invite).toBeDisabled()
+  await family.getByRole('checkbox', { name: /Learner/ }).check()
+  await family.getByRole('checkbox', { name: /Sibling/ }).check()
+  await expect(invite).toBeDisabled()
+  await family.getByRole('checkbox').last().check()
+  await family.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  )
+  await page.screenshot({
+    path: `.artifacts/verification/family-after/admin-${testInfo.project.name}-${language}.png`,
+    scale: 'css',
+  })
+  await invite.click()
+  await expect(family.getByRole('textbox')).toHaveValue(new RegExp(`#invite=${code}$`))
+  await family.getByRole('button', { name: t('Close', 'إغلاق') }).click()
+  page.once('dialog', (dialog) => dialog.accept())
+  await family
+    .getByRole('button', { name: t('Revoke guardian access', 'إلغاء وصول ولي الأمر') })
+    .click()
+  await expect(family.getByRole('status')).toBeVisible()
   const invitation = t('Create a new invitation link', 'إنشاء رابط دعوة جديد')
   const defaultCourse = access.getByRole('combobox', {
     name: t('Default course', 'الدورة الافتراضية'),

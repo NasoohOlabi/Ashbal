@@ -1,10 +1,14 @@
 # Ashbal user journey sitemap
 
+J10 includes [guardian invitations and sibling attendance](journeys/public-and-access.md#guardian-access). The ordinary student portal stays separate.
+
 For J10, pair the [whole-row navigation check](journeys/public-and-access.md) with the [Oxlint tests](../tests/oxlint-ashbal.test.ts) for generic destination buttons in English and Arabic.
 
 J10, J23, J28 and J30 cover [course selection and credit](journeys/notebook-and-courses.md). Check old aggregate links, offline Points saves, unavailable courses and the administrator’s general roster. Check [pending attendance retries after student deactivation](../.agents/skills/verify-halaqa/features/assigned.md). J45 covers [homework in the selected course](journeys/homework.md).
 
 Verify [homepage, sign-in, launcher and notebook identity](journeys/public-and-access.md#site-identity) separately for each [deployed masjid](masjid-customization.md).
+
+For English and Arabic layout changes, pair the [CSS direction check](journeys/public-and-access.md#css-direction-check) with the affected journey’s rendered checks.
 
 For a Sanad Core upgrade, check [account changes during reads](journeys/public-and-access.md#account-changes-during-reads), [queued edits from an earlier build and recovery after a failed save](journeys/notebook-and-courses.md#offline-saves-and-recovery) and [private inbox delivery](journeys/messages-and-assistant.md#direct-message-notifications). The [upgrade and rollback notes](sync-design.md#upgrade-and-rollback) list the storage formats these checks protect.
 
@@ -18,13 +22,14 @@ The 44 journeys below group related actions by entry point and observable outcom
 
 Detailed PWA-update notes, per-journey verification criteria, and coverage limits live by domain:
 
+- [Account API validation, guardian attendance and Rust route coverage](journeys/verification-limits.md#account-api-contracts)
 - [Student points layout, switching courses in Homework and returning to Attendance, homework enrollment, incremental drafts, evening reminders, refresh, student overview shortcuts and week strip, kindness slider, pending and reviewed homework in Points, and administrator drafting and publishing from the Points + button or Manage assignments, card previews, published wording edits, pausing and archived homework (J45–J47)](journeys/homework.md)
 - [Public, access, and student attendance overview including empty courses (J01–J10)](journeys/public-and-access.md)
 - [Notebook, courses, memorization, and points (J09–J30)](journeys/notebook-and-courses.md)
 - [QR stations, OAuth, MCP, and Telegram (J31–J40)](journeys/qr-and-clients.md)
 - [Messages and assistant (J41–J44, including duplicate enrollment consolidation, bilingual confirmations, student profile recovery, independent decision and report ratings, collector throttling)](journeys/messages-and-assistant.md)
 - [Filter and sort homework reports and course summaries, review individual answers, preview points and undo a decision (J46)](journeys/homework.md#j46--review-reports)
-- [Verification notes, PostgreSQL test selection and coverage limits](journeys/verification-limits.md) · [147 required outage checks across four CI shards, including six isolated workflows](../scripts/performance/README.md#offline-user-journeys) · [Offline permissions and updates](pwa.md#offline-and-updates)
+- [Verification notes, visual review, PostgreSQL test selection and coverage limits](journeys/verification-limits.md) · [147 required outage checks across four CI shards, including six isolated workflows](../scripts/performance/README.md#offline-user-journeys) · [Offline permissions and updates](pwa.md#offline-and-updates)
 - [Docker staff navigation checks](../scripts/performance/README.md#staff-tab-switching) · [J17–J18 desktop search, separate name columns and saved student fields](../scripts/performance/README.md#browser-audit-and-fixture-maintenance)
 - [Halaqa verification feature map](../.agents/skills/verify-halaqa/features/README.md)
 

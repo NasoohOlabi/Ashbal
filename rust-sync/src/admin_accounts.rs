@@ -17,6 +17,7 @@ use crate::{
     writes::{Error, StudentNameError},
 };
 
+const FAMILY: &str = "/api/admin/accounts/family";
 const INVITE: &str = "/api/admin/accounts/invite";
 const REISSUE: &str = "/api/admin/accounts/reissue-invitation";
 const INVITE_MESSAGE: &str = "/api/admin/accounts/invite-message";
@@ -32,6 +33,7 @@ const GENERATED_RESET: &str = "/api/admin/accounts/reset-password-generated";
 mod roster_tests;
 
 pub(crate) const PATHS: &[&str] = &[
+    FAMILY,
     INVITE,
     REISSUE,
     INVITE_MESSAGE,
@@ -246,7 +248,8 @@ async fn hash(password: &str) -> Result<String, Error> {
 pub(crate) async fn lock_auth(tx: &Transaction<'_>, path: &str) -> Result<(), Error> {
     if matches!(
         path,
-        INVITE
+        FAMILY
+            | INVITE
             | REISSUE
             | VERIFY_PHONE
             | GRANT
@@ -923,6 +926,9 @@ pub(crate) async fn apply(
     delivery: InvitationDelivery<'_>,
 ) -> Result<Value, Error> {
     match path {
+        FAMILY if matches!(delivery, InvitationDelivery::Browser(_)) => {
+            return crate::guardian::manage(tx, body).await;
+        }
         INVITE => return invite(tx, subject, input(body)?, delivery).await,
         REISSUE => {
             if !matches!(delivery, InvitationDelivery::Browser(_)) {

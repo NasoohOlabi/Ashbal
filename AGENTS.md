@@ -26,7 +26,7 @@ Attendance, memorization, points, messaging, and bilingual AI assistant app (`Na
 
 ## UI changes
 
-Before editing, inspect the rendered screen with the affected role, data and feature flags. Map existing navigation and actions. Follow [UI flow and navigation](CODING_STANDARDS.md#ui-flow-and-navigation). Use [verify-halaqa](.agents/skills/verify-halaqa/SKILL.md) to compare whole screens and have an independent reviewer (a separate agent or person) inspect the actual images. Block merge on missing evidence or visual defects. Fix and repeat review after visual changes. Record the [review evidence](CONTRIBUTING.md#visual-review) in the work log.
+Before editing, inspect the rendered screen with the affected role, data and feature flags. Map existing navigation and actions. Follow [UI flow and navigation](CODING_STANDARDS.md#ui-flow-and-navigation). Use [verify-halaqa](.agents/skills/verify-halaqa/SKILL.md) to compare whole screens and have an independent reviewer (a separate agent or person) inspect the actual images. Block merge on missing evidence or visual defects. Fix and repeat review after visual changes. Record the [review evidence](CONTRIBUTING.md#visual-review) in the PR description.
 
 ## Verification and tooling
 

@@ -37,6 +37,7 @@ export type WorkspaceBack = { label: string; onClick: () => void }
 
 export function WorkspaceNavigation({
   administrator,
+  guardian = false,
   student = false,
   offline = false,
   courseName,
@@ -57,6 +58,7 @@ export function WorkspaceNavigation({
   onMessages,
 }: {
   administrator: boolean
+  guardian?: boolean
   student?: boolean
   offline?: boolean
   courseName?: string
@@ -375,6 +377,7 @@ export function WorkspaceNavigation({
       <nav
         aria-label={t('Main navigation')}
         data-courses={administrator}
+        data-guardian={guardian}
         data-student={student}
         data-homework={student && homeworkAvailable !== undefined}
       >
@@ -382,64 +385,79 @@ export function WorkspaceNavigation({
           messagesLink
         ) : student ? (
           <>
-            <button
-              className={
-                query.view !== 'profile' && !messages && !points && !homework ? 'active' : ''
-              }
-              aria-current={
-                query.view !== 'profile' && !messages && !points && !homework ? 'page' : undefined
-              }
-              onClick={() =>
-                navigateWorkspaceTab(
-                  notebookDestination(
-                    'dashboard',
-                    currentCourse || query.course || notebookCourse,
-                    { q: '' },
-                  ),
-                )
-              }
-            >
-              <AshbalIcon name="attendance" />
-              <span>{language === 'ar' ? 'حضوري' : 'My attendance'}</span>
-            </button>
-            {homeworkAvailable !== undefined && (
+            {guardian ? (
               <button
-                disabled={!homeworkAvailable}
-                className={homework ? 'active' : ''}
-                aria-current={homework ? 'page' : undefined}
-                onClick={() =>
-                  navigateWorkspaceTab({
-                    view: 'homework',
-                    homeworkView: 'day',
-                    homeworkDate: '',
-                    homeworkAssignment: '',
-                    course: currentCourse || query.course,
-                  })
-                }
+                className={query.view !== 'profile' ? 'active' : ''}
+                aria-current={query.view !== 'profile' ? 'page' : undefined}
+                onClick={() => navigateWorkspaceTab({ view: 'notebook', student: '', course: '' })}
               >
-                <BookOpenCheck size={20} aria-hidden="true" />
-                <span>{ar ? 'واجباتي' : 'My homework'}</span>
+                <AshbalIcon name="students" />
+                <span>{ar ? 'أبنائي' : 'My children'}</span>
               </button>
+            ) : (
+              <>
+                <button
+                  className={
+                    query.view !== 'profile' && !messages && !points && !homework ? 'active' : ''
+                  }
+                  aria-current={
+                    query.view !== 'profile' && !messages && !points && !homework
+                      ? 'page'
+                      : undefined
+                  }
+                  onClick={() =>
+                    navigateWorkspaceTab(
+                      notebookDestination(
+                        'dashboard',
+                        currentCourse || query.course || notebookCourse,
+                        { q: '' },
+                      ),
+                    )
+                  }
+                >
+                  <AshbalIcon name="attendance" />
+                  <span>{language === 'ar' ? 'حضوري' : 'My attendance'}</span>
+                </button>
+                {homeworkAvailable !== undefined && (
+                  <button
+                    disabled={!homeworkAvailable}
+                    className={homework ? 'active' : ''}
+                    aria-current={homework ? 'page' : undefined}
+                    onClick={() =>
+                      navigateWorkspaceTab({
+                        view: 'homework',
+                        homeworkView: 'day',
+                        homeworkDate: '',
+                        homeworkAssignment: '',
+                        course: currentCourse || query.course,
+                      })
+                    }
+                  >
+                    <BookOpenCheck size={20} aria-hidden="true" />
+                    <span>{ar ? 'واجباتي' : 'My homework'}</span>
+                  </button>
+                )}
+                <button
+                  disabled={!pointsEnabled}
+                  title={pointsUnavailable}
+                  className={points ? 'active' : ''}
+                  aria-current={points ? 'page' : undefined}
+                  onClick={() =>
+                    navigateWorkspaceTab({
+                      view: 'points',
+                      course: currentCourse || query.course,
+                      pointsView: '',
+                      pointsAction: '',
+                      student: '',
+                    })
+                  }
+                >
+                  <Star size={20} aria-hidden="true" />
+                  <span>{ar ? 'نقاطي' : 'My points'}</span>
+                </button>
+                {messagesLink}
+              </>
             )}
-            <button
-              disabled={!pointsEnabled}
-              title={pointsUnavailable}
-              className={points ? 'active' : ''}
-              aria-current={points ? 'page' : undefined}
-              onClick={() =>
-                navigateWorkspaceTab({
-                  view: 'points',
-                  course: currentCourse || query.course,
-                  pointsView: '',
-                  pointsAction: '',
-                  student: '',
-                })
-              }
-            >
-              <Star size={20} aria-hidden="true" />
-              <span>{ar ? 'نقاطي' : 'My points'}</span>
-            </button>
-            {messagesLink}
             <button
               className={query.view === 'profile' ? 'active' : ''}
               aria-current={query.view === 'profile' ? 'page' : undefined}

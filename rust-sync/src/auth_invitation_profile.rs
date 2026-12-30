@@ -201,6 +201,10 @@ async fn save(app: &App, request: Request) -> Response {
     }
     match access::load(&tx, &user_id).await {
         Ok(Some(_)) => (),
+        Ok(None)
+            if crate::guardian::active(&tx, &user_id)
+                .await
+                .unwrap_or(false) => {}
         Ok(None) => return error(StatusCode::FORBIDDEN, "Forbidden"),
         Err(_) => return unavailable(),
     }
@@ -228,9 +232,13 @@ pub(crate) async fn save_with_access(
     value: Result<Value, Error>,
 ) -> Result<Value, Error> {
     let account = tx.query_opt(
-        "SELECT invitation_username IS NOT NULL OR invitation_request_id IS NOT NULL, invitation_requires_setup, invitation_phone FROM app_accounts WHERE auth_user_id = $1",
+        "SELECT invitation_username IS NOT NULL OR invitation_request_id IS NOT NULL, invitation_requires_setup, invitation_phone, false FROM app_accounts WHERE auth_user_id = $1 UNION ALL SELECT true,false,contact,true FROM guardian_access WHERE user_id::text=$1 AND phone IS NOT NULL",
         &[&user_id],
     ).await?.ok_or(Error::Forbidden)?;
+    let guardian: bool = account.get(3);
+    if guardian && session_id.is_none() {
+        return Err(Error::Forbidden);
+    }
     let setup: bool = account.get(1);
     if !account.get::<_, bool>(0) || (setup && session_id.is_none()) {
         return Err(Error::Forbidden);
@@ -272,7 +280,7 @@ pub(crate) async fn save_with_access(
     .await
     .map_err(|error| Error::Other(error.into()))??;
     let phone = data.phone.or(previous_phone.as_deref());
-    tx.execute("UPDATE app_accounts SET invitation_phone = $2, invitation_requires_setup = false WHERE auth_user_id = $1", &[&user_id, &phone]).await?;
+    tx.execute(if guardian {"UPDATE guardian_access SET contact=$2 WHERE user_id::text=$1"} else {"UPDATE app_accounts SET invitation_phone = $2, invitation_requires_setup = false WHERE auth_user_id = $1"}, &[&user_id, &phone]).await?;
     let rotated = hash.is_some();
     if let Some(hash) = hash {
         tx.execute(r#"UPDATE neon_auth.account SET password = $2, "updatedAt" = now() WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1"#, &[&user_id, &hash]).await?;

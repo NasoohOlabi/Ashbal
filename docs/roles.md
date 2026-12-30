@@ -8,6 +8,16 @@ Open **Profile → Switch → Sign in to another account** and enter that accoun
 
 Open **Profile → Switch** again and select a saved name to switch back. Each name includes the sign-in phone number. A checkmark indicates the current account. This browser can keep up to five signed-in accounts. Switching opens the selected account's default workspace and updates other open app tabs. **Sign out** removes the current account. Other valid accounts remain available on the sign-in screen.
 
+### Guardian access for siblings
+
+When two or more active students share a WhatsApp number, an administrator can open **Settings → Students → Edit → Account access → Guardian access → Review students**. Save any phone edits first. The list uses the primary WhatsApp field and normalizes local and international formats. Other family contact fields do not count. A number already used for sign-in on another account is unavailable.
+
+Confirm the number directly with the guardian and verify their relationship to each child. Select at least two eligible students, check the confirmation and choose **Create guardian invitation**. Deliver the one-time link privately. The guardian can set a password in Profile settings to sign in again using that number. Keep student invitations separate.
+
+**My children** shows each linked child's assigned group and today's recorded attendance by course. Open a card for history and use the name selector to switch children. With one visible child, history opens directly. A guardian needs a connection. The guardian login has no staff, messaging, homework, points or student write access. Single-student logins keep the existing portal.
+
+A new matching student needs explicit approval. Review the list again and create a replacement invitation for the complete selection. This signs the guardian out and resets their password. **Revoke guardian access** ends access for the entire family. Suspended or expired student accounts disappear from the view. Changing a student's normalized number, removing them from the active roster or deleting them removes the approval and closes family access if fewer than two approved links remain.
+
 ### Manage roster accounts
 
 Each student and teacher has an account. New profiles start with their corresponding Student or Teacher role. Creating the profile creates the account even with no phone or password. Existing profiles keep their identities. Open a person in **Settings → Students** or **Settings → Teachers** to manage **Account access**. Choose any role and select **Save role**. A role change keeps the same sign-in identity and profile history. If the role needs a profile the person doesn't have, Ashbal creates one. Access expiry and account suspension can be set independently of the role.
