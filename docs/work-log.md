@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Enforce Ashbal coding preferences in Oxlint
+
+PR 1 turns eight review rules into errors in application and shared code and enables the TypeScript explicit-any ban. The lint plugin keeps 80 existing file and rule exceptions across 69 paths. The integrity test reruns Oxlint without exemptions so a fix or deletion requires removing the corresponding entry from the ratchet. New occurrences of the same rule in an exempt file remain a review responsibility.
+
+The CLI fixtures cover accepted and rejected examples in both languages, transport and navigation boundaries, and immediate schema validation. A separate scratch check confirmed that a file exempt for casts and URL state still rejects raw fetch. These checks use syntax and cannot verify schema types or dynamic labels.
+
+`bun run verify` passed with 529 tests passing and 20 skipped. Strict lint had zero warnings and errors. The eight new rules alone took 0.65–0.74 seconds over src and shared in two local runs. Full lint sometimes exceeded one second with both configurations. The advisory icon pass now runs separately in pre-commit and verification and retained its five existing warnings. No application files or runtime behavior changed.
+
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 
 The advisory Oxlint pass flags common Lucide actions with visible labels or missing naming and tooltip attributes. Its regression test checks warning severity and a successful exit. The existing strict lint pass still rejects warnings.
