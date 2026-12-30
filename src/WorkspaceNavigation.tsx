@@ -438,24 +438,24 @@ export function WorkspaceNavigation({
                     <span>{ar ? 'واجباتي' : 'My homework'}</span>
                   </button>
                 )}
-                <button
-                  disabled={!pointsEnabled}
-                  title={pointsUnavailable}
-                  className={points ? 'active' : ''}
-                  aria-current={points ? 'page' : undefined}
-                  onClick={() =>
-                    navigateWorkspaceTab({
-                      view: 'points',
-                      course: currentCourse || query.course,
-                      pointsView: '',
-                      pointsAction: '',
-                      student: '',
-                    })
-                  }
-                >
-                  <Star size={20} aria-hidden="true" />
-                  <span>{ar ? 'نقاطي' : 'My points'}</span>
-                </button>
+                {pointsEnabled && (
+                  <button
+                    className={points ? 'active' : ''}
+                    aria-current={points ? 'page' : undefined}
+                    onClick={() =>
+                      navigateWorkspaceTab({
+                        view: 'points',
+                        course: currentCourse || query.course,
+                        pointsView: '',
+                        pointsAction: '',
+                        student: '',
+                      })
+                    }
+                  >
+                    <Star size={20} aria-hidden="true" />
+                    <span>{ar ? 'نقاطي' : 'My points'}</span>
+                  </button>
+                )}
                 {messagesLink}
               </>
             )}

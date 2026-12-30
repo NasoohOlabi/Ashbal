@@ -1794,14 +1794,14 @@ button.student-calendar-day {
     overflow: visible;
   }
   .workspace-rail nav[data-student='true'] {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
   }
   .workspace-rail nav[data-guardian='true'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .workspace-rail nav[data-student='true'][data-homework='true'] {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
+
   .workspace-rail nav[data-student='true'][data-homework='true'] :is(button, a) {
     padding-inline: 0;
   }

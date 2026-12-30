@@ -391,7 +391,7 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page.locator('.student-history')).toBeVisible()
       await expect(
         page.locator('nav').getByRole('button', { name: ar ? 'نقاطي' : 'My points' }),
-      ).toBeDisabled()
+      ).toHaveCount(0)
       await expect(homeworkTab).toHaveCount(0)
       await testInfo.attach('attendance-after-homework', {
         body: await page.screenshot({

@@ -70,8 +70,8 @@ export function StudentAttendance({
   const disabled = course?.pointsEnabled === false
   const active = !!course && !disabled && !cached
   useEffect(() => {
-    if (homework && disabled) setQuery({ view: 'notebook', course: courseId })
-  }, [homework, disabled, courseId])
+    if ((homework || points) && disabled) setQuery({ view: 'notebook', course: courseId })
+  }, [homework, points, disabled, courseId])
   const overview = useStudentOverview(userId, courseId, active)
   const attendance = (data?.attendance ?? [])
     .filter((item) => !!course && item.courseId === courseId)
@@ -260,7 +260,7 @@ export function StudentAttendance({
           <StudentPoints
             key={JSON.stringify([courseId, course?.pointsEnabled === false])}
             overview={overview}
-            visible={points}
+            visible={points && !disabled}
             userId={userId}
             course={courseId}
             offline={!!cached}

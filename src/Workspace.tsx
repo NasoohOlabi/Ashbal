@@ -313,6 +313,7 @@ function WorkspaceContent({
     <MessagesPage
       preview={preview}
       returnCourse={returnCourse}
+      accountId={account.id}
       key={`${userId}:${account.role}:${account.id}:${account.canWrite}`}
       userId={userId}
       role={account.role}
