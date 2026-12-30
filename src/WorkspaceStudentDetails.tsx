@@ -1,5 +1,6 @@
 import { StudentQrCard } from './StudentQrCard'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
+import { bilingual, NumericField } from './ui'
 import { Toggle } from '@base-ui/react/toggle'
 import { PhoneNumber } from './PhoneNumber'
 import { StudentContactPhoneList, StudentContactPhones } from './StudentContactPhones'
@@ -636,8 +637,6 @@ export function StudentDetails({
   )
 }
 
-const maximumBirthYear = new Date().getFullYear()
-
 function TeacherStudentForm({
   student,
   disabled,
@@ -675,6 +674,7 @@ function TeacherStudentForm({
       onSubmit={(event) => {
         event.preventDefault()
         if (disabled || busy) return
+        const trimmedBirthYear = birthYear.trim()
         const input = teacherStudentUpdateSchema.safeParse({
           studentId: student.studentId,
           firstName,
@@ -683,7 +683,7 @@ function TeacherStudentForm({
           whatsapp: whatsapp.trim() || null,
           ...studentContactPhoneValues(contactPhones),
           location: location.trim() || null,
-          birthYear: birthYear ? Number(birthYear) : null,
+          birthYear: trimmedBirthYear ? Number(trimmedBirthYear) : null,
           expected,
         })
         if (!input.success) {
@@ -758,17 +758,12 @@ function TeacherStudentForm({
             onChange={(e) => setLocation(e.target.value)}
           />
         </label>
-        <label>
-          {ar ? '\u0633\u0646\u0629 \u0627\u0644\u0645\u064a\u0644\u0627\u062f' : 'Birth year'}
-          <input
-            placeholder="2012"
-            type="number"
-            min={1900}
-            max={maximumBirthYear}
-            value={birthYear}
-            onChange={(e) => setBirthYear(e.target.value)}
-          />
-        </label>
+        <NumericField
+          label={bilingual(language, { en: 'Birth year', ar: 'سنة الميلاد' })}
+          placeholder="2012"
+          value={birthYear}
+          onChange={(e) => setBirthYear(e.target.value)}
+        />
       </div>
       <StudentContactPhones
         phones={contactPhones}

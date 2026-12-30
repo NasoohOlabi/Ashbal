@@ -13,7 +13,8 @@
       "error",
       {
         "ignoreElements": ["td", "th", "tr", "input", "textarea", "video"],
-        "controlComponents": ["Button", "Toggle"]
+        "controlComponents": ["Button", "Toggle"],
+        "labelAttributes": ["label"]
       }
     ],
     "jsx-a11y/heading-has-content": "off",
