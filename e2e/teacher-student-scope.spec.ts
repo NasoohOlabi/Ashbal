@@ -5,7 +5,7 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 for (const locale of ['en', 'ar']) {
   test(
     `dashboard student scope and count (${locale})`,
-    { tag: '@landscape' },
+    { tag: ['@landscape', '@offline'] },
     async ({ page }, info) => {
       const ar = locale === 'ar'
       await page.addInitScript((language) => {
@@ -39,6 +39,7 @@ for (const locale of ['en', 'ar']) {
         body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
         contentType: 'image/png',
       })
+      await offlineCheckpoint(page)
       await scope.selectOption('all')
       await expect(badge).toHaveText('17')
       await expect(header.locator('.student-scope-label')).toHaveText(

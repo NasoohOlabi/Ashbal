@@ -10,3 +10,5 @@ Administrators continue to see the course student count.
 
 Run `bun run verify:ui e2e/teacher-student-scope.spec.ts` for the English and
 Arabic desktop, 320px phone and 800 × 360 landscape checks and screenshot evidence.
+Run `bun run verify:offline e2e/teacher-student-scope.spec.ts` to check scope selection, counts
+and reload on the prepared dashboard after disconnecting.
