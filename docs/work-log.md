@@ -1,12 +1,14 @@
 # Work log
 
-## 2026-12-30 Asia/Damascus - Enforce Ashbal coding preferences in Oxlint
+## 2026-12-30 Asia/Damascus - Edit published homework wording (J47)
 
-PR 1 turns eight review rules into errors in application and shared code and enables the TypeScript explicit-any ban. The lint plugin keeps 80 existing file and rule exceptions across 69 paths. The integrity test reruns Oxlint without exemptions so a fix or deletion requires removing the corresponding entry from the ratchet. New occurrences of the same rule in an exempt file remain a review responsibility.
+Administrators can correct bilingual text without changing grading or creating another assignment. The existing schedule operation preserves submitted reports and follows the latest text in the saved form only when it has no independent changes. The card shows the upcoming title when a rename is scheduled.
 
-The CLI fixtures cover accepted and rejected examples in both languages, transport and navigation boundaries, and immediate schema validation. A separate scratch check confirmed that a file exempt for casts and URL state still rejects raw fetch. These checks use syntax and cannot verify schema types or dynamic labels.
+- UI placement — The published assignment still opens one preview, with the pencil beside Close. Pause remains separate. Templates and archived records stay read-only.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/wording-before and wording-final, published-homework preview, edit and hint attachments in e2e/homework.spec.ts. All six administrator cases passed.
+- UI approved — Independent visual_review agent inspected 24 full screenshots and confirmed clear pencil focus, mirrored bilingual fields, accessible final hints and visible save and cancel controls.
 
-`bun run verify` passed with 529 tests passing and 20 skipped. Strict lint had zero warnings and errors. The eight new rules alone took 0.65–0.74 seconds over src and shared in two local runs. Full lint sometimes exceeded one second with both configurations. The advisory icon pass now runs separately in pre-commit and verification and retained its five existing warnings. No application files or runtime behavior changed.
+The migrated PostgreSQL web suite passed 159 tests including stale revision and grading rejection and retention of submitted marks. Browser checks used synthetic accounts and emulated phones.
 
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 
@@ -647,3 +649,7 @@ Limit the four-second toast to the generic request failure. Preserve actionable 
 ## 2026-12-29 19:37 Asia/Damascus - Admin Fast mode
 
 Administrators requested Fast mode for assistant replies. Added an English and Arabic switch with a cost notice, a default-off setting in migration 065 and priority processing for site and Telegram turns. All 14 focused browser cases passed with synthetic accounts. Rehearsed the migration on disposable PostgreSQL. No paid inference or real Telegram messages were used.
+
+## 2026-12-30 06:12 Asia/Damascus - Strict TypeScript compiler flags (node & override)
+
+The owner requested moving agent guardrails from markdown prose into compile-time strictness without altering application behavior. Enabled `noImplicitOverride` across `tsconfig.app.json` and `tsconfig.node.json`, plus `noFallthroughCasesInSwitch`, `noImplicitReturns`, and `exactOptionalPropertyTypes` on `tsconfig.node.json`, resolving surfaced non-UI optional-property and missing-return sites across `shared/`, `src/`, `functions/`, `telegram/`, `tests/`, and `e2e/`. Verified with `bun run verify`. Live provider and database-backed suites remain for CI.

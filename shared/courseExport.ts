@@ -38,15 +38,15 @@ export type CourseExportColumn =
   | 'quranJuzReceivedOn'
 export type CourseExportOptions = {
   report: CourseExportReport
-  columns?: CourseExportColumn[]
-  enrollment?: 'all' | 'active' | 'withdrawn'
-  studentId?: string
-  groupName?: string
-  coverage?: 'all' | 'any' | 'both' | 'theory' | 'practical' | 'none'
-  result?: 'all' | 'pass' | 'fail' | 'pending'
-  from?: string
-  to?: string
-  mark?: 'all' | Status
+  columns?: CourseExportColumn[] | undefined
+  enrollment?: 'all' | 'active' | 'withdrawn' | undefined
+  studentId?: string | undefined
+  groupName?: string | undefined
+  coverage?: 'all' | 'any' | 'both' | 'theory' | 'practical' | 'none' | undefined
+  result?: 'all' | 'pass' | 'fail' | 'pending' | undefined
+  from?: string | undefined
+  to?: string | undefined
+  mark?: 'all' | Status | undefined
 }
 export type CourseExportInput = {
   course: Course

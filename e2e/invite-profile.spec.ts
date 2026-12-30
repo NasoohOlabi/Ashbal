@@ -39,7 +39,7 @@ test('one invitation click opens the notebook and the profile can create a passw
   await expect(page.locator('.dashboard-actions')).toBeVisible()
   expect(invite.submissions()).toBe(1)
 
-  const otherDevice = await browser.newContext({ baseURL })
+  const otherDevice = await browser.newContext(baseURL ? { baseURL } : {})
   try {
     const otherPage = await otherDevice.newPage()
     await otherPage.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'en'))

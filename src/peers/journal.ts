@@ -147,13 +147,14 @@ function withinAudience(audience: Body['audience'], role: Claims['role']) {
 }
 
 function readBody(text: string): Body | undefined {
-  if (encoder.encode(text).byteLength > maxBodyBytes) return
+  if (encoder.encode(text).byteLength > maxBodyBytes) return undefined
   try {
     const result = bodySchema.safeParse(JSON.parse(text))
     if (result.success) return result.data
   } catch {
     // Malformed peer packets do not enter the journal.
   }
+  return undefined
 }
 
 function changeOf(wire: WireEntry | null) {

@@ -39,11 +39,11 @@ const storedRows = z.array(z.object({ sequence: z.number().int().positive(), ent
 export type WorkspaceEntry = z.infer<typeof entrySchema>
 export type Journal = { version: number; entries: WorkspaceEntry[]; unreadable?: boolean }
 export type EditOptions = {
-  base?: string
-  partialBase?: readonly (string | null)[]
-  create?: boolean
-  enrollmentIds?: string[]
-  groupName?: string
+  base?: string | undefined
+  partialBase?: readonly (string | null)[] | undefined
+  create?: boolean | undefined
+  enrollmentIds?: string[] | undefined
+  groupName?: string | undefined
 }
 export type WorkspaceScope = { userId: string; generation: string }
 export const emptyJournal: Journal = { version: 0, entries: [] }
@@ -142,7 +142,7 @@ function asPending(entry: WorkspaceEntry): PendingEdit<WorkspaceEntry> {
     targets: targets.map((key) => ['workspace', key]),
     change: entry,
     state: 'pending',
-    ...(base ? { base } : { partialBase }),
+    ...(base ? { base } : partialBase !== undefined ? { partialBase } : {}),
   }
 }
 
@@ -155,7 +155,11 @@ export function followAcceptedEdits(entries: readonly WorkspaceEntry[], edit: Wo
   if (edit.state !== 'pending' || edit.create) return
   const accepted = entries
     .filter((entry) => entry.state === 'accepted')
-    .map((entry) => ({ ...asPending(entry), state: 'accepted' as const, revision: entry.revision }))
+    .map((entry) => ({
+      ...asPending(entry),
+      state: 'accepted' as const,
+      ...(entry.revision !== undefined ? { revision: entry.revision } : {}),
+    }))
   updateBase(advanceEdit(accepted, asPending(edit)))
 }
 

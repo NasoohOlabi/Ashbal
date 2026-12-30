@@ -69,6 +69,7 @@ function oauthDiscovery(url: string) {
       token_endpoint: 'https://ashbal.example/token',
       registration_endpoint: 'https://ashbal.example/register',
     })
+  return undefined
 }
 
 test('repeated navigation preserves browser authorization and the pending private code', async () => {

@@ -99,7 +99,7 @@ integration(title, { timeout: 30_000 }, async () => {
             Origin: 'https://app.example',
             'content-type': 'application/json',
           },
-          body: body ? JSON.stringify(body) : undefined,
+          ...(body ? { body: JSON.stringify(body) } : {}),
         }),
       )
     const before = neonAdminBoardSchema.parse(await (await call()).json())

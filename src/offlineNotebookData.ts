@@ -12,7 +12,9 @@ import type {
   StoredNotebook,
 } from './offlineAttendanceStore'
 
-export function applyStudentProfile(student: NeonRosterStudent, patch: Partial<EditableProfile>) {
+type EditableProfilePatch = { [K in keyof EditableProfile]?: EditableProfile[K] | undefined }
+
+export function applyStudentProfile(student: NeonRosterStudent, patch: EditableProfilePatch) {
   const updated = { ...student, ...patch }
   if (patch.firstName !== undefined || patch.lastName !== undefined)
     updated.name = [updated.firstName ?? student.name, updated.lastName].filter(Boolean).join(' ')
@@ -43,7 +45,7 @@ export function overlayNotebook(
   const eventIds = new Set(confirmed.events.map(({ id }) => id))
   const eligible = (event: { id: string; payload: { studentId?: string } }) =>
     !eventIds.has(event.id) && !!event.payload.studentId && rosterIds.has(event.payload.studentId)
-  const profiles = new Map<string, Partial<EditableProfile>>()
+  const profiles = new Map<string, EditableProfilePatch>()
   for (const { operation } of students) {
     if (operation.kind === 'note') continue
     const patch =

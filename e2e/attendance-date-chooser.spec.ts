@@ -45,6 +45,7 @@ test(
     const value = node.shadowRoots?.[0]?.children?.[0]
     if (!value) throw new Error('Missing native chooser value')
     const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: value.backendNodeId })
+    if (!object.objectId) throw new Error('Missing resolved chooser objectId')
     const { result } = await cdp.send('Runtime.callFunctionOn', {
       objectId: object.objectId,
       returnByValue: true,
