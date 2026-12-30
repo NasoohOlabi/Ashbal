@@ -6,18 +6,22 @@ head=$2
 ui=('*.tsx' '*.jsx' '*.css' '*.html' 'public/**' 'sites/**/*.svg' 'sites/**/*.png')
 if git diff --quiet "$base" "$head" -- "${ui[@]}"; then exit 0; fi
 
-# A follow-up UI commit invalidates approval from an earlier iteration.
-latest=$(git log --no-merges -1 --format=%H "$base..$head" -- "${ui[@]}")
-since=$base
-if [[ -n "$latest" ]]; then since="$latest^1"; fi
-record=$(git diff --unified=0 "$since" "$head" -- docs/work-log.md)
-if ! awk '
-  /^\+\- UI placement — [^ ]/ { step=1; next }
-  step==1 && /^\+\- UI evidence — EN\/AR desktop, portrait, 800×360 before\/after .+/ { step=2; next }
-  step==2 && /^\+\- UI approved — [^ ]/ { approved=1 }
+# Tie the review to the last UI edit, so documentation-only commits keep approval.
+latest=$(git log -1 --format=%H "$base..$head" -- "${ui[@]}")
+[[ -n "$latest" ]] || { echo "Cannot identify the UI revision." >&2; exit 1; }
+if [[ ${3:-} == --revision ]]; then
+  echo "$latest"
+  exit 0
+fi
+
+if ! awk -v revision="$latest" '
+  { sub(/\r$/, "") }
+  /^- UI placement — [^<[:space:]]/ { step=1; next }
+  step==1 && /^- UI evidence — EN\/AR desktop, portrait, 800×360 before\/after [^<[:space:]]/ { step=2; next }
+  step==2 && $0 ~ ("^- UI approved — " revision " [^<[:space:]]") { approved=1 }
   { step=0 }
   END { exit !approved }
-' <<< "$record"; then
-  echo "Missing visual review since the latest UI change. See CONTRIBUTING.md#visual-review." >&2
+'; then
+  echo "Missing PR visual review for $latest. See CONTRIBUTING.md#visual-review." >&2
   exit 1
 fi
