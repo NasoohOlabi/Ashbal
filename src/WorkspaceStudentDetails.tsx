@@ -1,6 +1,6 @@
 import { StudentQrCard } from './StudentQrCard'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
-import { bilingual, NumericField } from './ui'
+import { bilingual, isNumericValueInRange, NumericField } from './ui'
 import { Toggle } from '@base-ui/react/toggle'
 import { PhoneNumber } from './PhoneNumber'
 import { StudentContactPhoneList, StudentContactPhones } from './StudentContactPhones'
@@ -18,7 +18,7 @@ import {
   StickyNote,
 } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { studentMemorizationReplica } from './memorizationModel'
 import { useRoleReplica } from './useRoleReplica'
 import {
@@ -637,6 +637,8 @@ export function StudentDetails({
   )
 }
 
+const maximumBirthYear = new Date().getFullYear()
+
 function TeacherStudentForm({
   student,
   disabled,
@@ -650,6 +652,11 @@ function TeacherStudentForm({
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
+  const birthYearInput = useRef<HTMLInputElement>(null)
+  const birthYearRangeError = bilingual(language, {
+    en: `Enter a birth year between 1900 and ${maximumBirthYear}.`,
+    ar: `أدخل سنة ميلاد بين 1900 و${maximumBirthYear}.`,
+  })
   const [expected] = useState(() => ({
     firstName: student.firstName ?? student.name,
     lastName: student.lastName ?? '',
@@ -675,6 +682,17 @@ function TeacherStudentForm({
         event.preventDefault()
         if (disabled || busy) return
         const trimmedBirthYear = birthYear.trim()
+        if (
+          !isNumericValueInRange(trimmedBirthYear, {
+            mode: 'integer',
+            min: 1900,
+            max: maximumBirthYear,
+          })
+        ) {
+          setError(birthYearRangeError)
+          birthYearInput.current?.focus()
+          return
+        }
         const input = teacherStudentUpdateSchema.safeParse({
           studentId: student.studentId,
           firstName,
@@ -759,8 +777,12 @@ function TeacherStudentForm({
           />
         </label>
         <NumericField
+          ref={birthYearInput}
           label={bilingual(language, { en: 'Birth year', ar: 'سنة الميلاد' })}
           placeholder="2012"
+          min={1900}
+          max={maximumBirthYear}
+          rangeError={birthYearRangeError}
           value={birthYear}
           onChange={(e) => setBirthYear(e.target.value)}
         />

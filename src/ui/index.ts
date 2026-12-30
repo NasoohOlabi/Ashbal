@@ -15,4 +15,5 @@ export {
   type BilingualCopy,
   type LocalizedText,
 } from './localized'
-export { NumericField, type NumericFieldMode, type NumericFieldProps } from './NumericField'
+export { isNumericValueInRange, type NumericFieldMode } from './numeric'
+export { NumericField, type NumericFieldProps } from './NumericField'

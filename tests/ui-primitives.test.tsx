@@ -10,6 +10,7 @@ import {
   DestinationLink,
   Dialog,
   IconButton,
+  isNumericValueInRange,
   localizedDynamic,
   NumericField,
   useBilingual,
@@ -193,6 +194,69 @@ describe('NumericField', () => {
     expect(inputs[1].type).toBe('text')
     expect(inputs[1].getAttribute('inputmode')).toBe('decimal')
     expect(inputs[1].getAttribute('pattern')).toBe('[0-9]*[.,]?[0-9]*')
+  })
+
+  it('validates min/max ranges with localized custom validity messages', () => {
+    const enError = bilingual('en', {
+      en: 'Enter a birth year between 1900 and 2026.',
+      ar: 'أدخل سنة ميلاد بين 1900 و2026.',
+    })
+    const arError = bilingual('ar', {
+      en: 'Enter a birth year between 1900 and 2026.',
+      ar: 'أدخل سنة ميلاد بين 1900 و2026.',
+    })
+
+    expect(isNumericValueInRange('', { mode: 'integer', min: 1900, max: 2026 })).toBe(true)
+    expect(isNumericValueInRange('2012', { mode: 'integer', min: 1900, max: 2026 })).toBe(true)
+    expect(isNumericValueInRange('1899', { mode: 'integer', min: 1900, max: 2026 })).toBe(false)
+    expect(isNumericValueInRange('2027', { mode: 'integer', min: 1900, max: 2026 })).toBe(false)
+    expect(isNumericValueInRange('2012.5', { mode: 'integer', min: 1900, max: 2026 })).toBe(false)
+    expect(isNumericValueInRange('abc', { mode: 'integer', min: 1900, max: 2026 })).toBe(false)
+    expect(isNumericValueInRange('9.5', { mode: 'decimal', min: 0, max: 10 })).toBe(true)
+    expect(isNumericValueInRange('10.5', { mode: 'decimal', min: 0, max: 10 })).toBe(false)
+
+    const ref = createRef<HTMLInputElement>()
+    const container = render(
+      <>
+        <NumericField
+          ref={ref}
+          label={bilingual('en', { en: 'Birth year', ar: 'سنة الميلاد' })}
+          min={1900}
+          max={2026}
+          rangeError={enError}
+          value="1850"
+          onChange={() => {}}
+        />
+        <NumericField
+          label={bilingual('ar', { en: 'Birth year', ar: 'سنة الميلاد' })}
+          min={1900}
+          max={2026}
+          rangeError={arError}
+          value="2099"
+          onChange={() => {}}
+        />
+        <NumericField
+          label={bilingual('en', { en: 'Birth year', ar: 'سنة الميلاد' })}
+          min={1900}
+          max={2026}
+          rangeError={enError}
+          value="2012"
+          onChange={() => {}}
+        />
+      </>,
+    )
+
+    const [belowMin, aboveMax, valid] = Array.from(container.querySelectorAll('input'))
+    expect(ref.current).toBe(belowMin)
+    expect(belowMin.validity.valid).toBe(false)
+    expect(belowMin.validity.customError).toBe(true)
+    expect(belowMin.validationMessage).toBe('Enter a birth year between 1900 and 2026.')
+
+    expect(aboveMax.validity.valid).toBe(false)
+    expect(aboveMax.validationMessage).toBe('أدخل سنة ميلاد بين 1900 و2026.')
+
+    expect(valid.validity.valid).toBe(true)
+    expect(valid.validationMessage).toBe('')
   })
 })
 
