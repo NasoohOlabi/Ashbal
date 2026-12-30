@@ -1,10 +1,14 @@
 # Work log
 
-## 2026-12-30 Asia/Damascus - Check account API contracts against Rust
+## 2026-12-30 Asia/Damascus - Edit published homework wording (J47)
 
-Handwritten account requests could drift from the shipping routes. Added an opt-in GET/POST client with Zod input and response validation, typed failures and a Vitest check of the mounted Rust paths and method guards. The registry covers 21 reads and 58 writes, including all 39 main write paths. Existing screens and account transport are unchanged.
+Administrators can correct bilingual text without changing grading or creating another assignment. The existing schedule operation preserves submitted reports and follows the latest text in the saved form only when it has no independent changes. The card shows the upcoming title when a rename is scheduled.
 
-The frozen install, security setup and `bun run verify` passed. Vitest passed 542 tests, including all 15 client and parity cases, and skipped 20. TypeScript checked the rejected method and payload examples. Strict lint passed without warnings. The separate action advisory reported five warnings in unchanged TSX files. Vite reported the existing appearance script, chunk size and dynamic import warnings. Verification used synthetic responses and source inspection. No live accounts, browser journeys or Rust database tests were run for this non-UI TypeScript change.
+- UI placement — The published assignment still opens one preview, with the pencil beside Close. Pause remains separate. Templates and archived records stay read-only.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/wording-before and wording-final, published-homework preview, edit and hint attachments in e2e/homework.spec.ts. All six administrator cases passed.
+- UI approved — Independent visual_review agent inspected 24 full screenshots and confirmed clear pencil focus, mirrored bilingual fields, accessible final hints and visible save and cancel controls.
+
+The migrated PostgreSQL web suite passed 159 tests including stale revision and grading rejection and retention of submitted marks. Browser checks used synthetic accounts and emulated phones.
 
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 
