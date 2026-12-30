@@ -1,3 +1,4 @@
+import { chatFixture } from './assistantHistory'
 import { clickAccountAction, openProfile } from './profileActions'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
@@ -131,6 +132,11 @@ for (const language of ['en', 'ar']) {
           },
         }),
       )
+      const history = chatFixture(language === 'ar')
+      await page.route('**/api/assistant/chats', (route) => history.history(route))
+      await page.route('**/api/messages/direct/rooms*', (route) =>
+        route.fulfill({ json: { rooms: [] } }),
+      )
       const homeworkRequests: string[] = []
       page.on('request', (request) => {
         if (request.url().includes('/api/homework/')) homeworkRequests.push(request.url())
@@ -199,7 +205,8 @@ for (const language of ['en', 'ar']) {
       const homeworkLabel = ar ? 'واجباتي' : 'My homework'
       await expect(page.locator('.student-empty')).toBeVisible()
       await expect(overview).toHaveCount(0)
-      await expect(nav.getByRole('button', { name: ar ? 'نقاطي' : 'My points' })).toBeDisabled()
+      const pointsTab = nav.getByRole('button', { name: ar ? 'نقاطي' : 'My points' })
+      await expect(pointsTab).toHaveCount(0)
       await expect(nav.getByRole('button', { name: homeworkLabel })).toHaveCount(0)
       await page.evaluate(() => document.fonts.ready)
       await expect(page.locator('.family-child')).toHaveCount(0)
@@ -219,6 +226,15 @@ for (const language of ['en', 'ar']) {
         body: await page.screenshot(),
         contentType: 'image/png',
       })
+      await nav.getByRole('link', { name: ar ? 'الرسائل' : 'Messages' }).click()
+      await expect(page).toHaveURL(/view=messages/)
+      await expect(nav.getByRole('link')).toHaveAttribute('aria-current', 'page')
+      await expect(pointsTab).toHaveCount(0)
+      await nav.getByRole('button', { name: ar ? 'حضوري' : 'My attendance' }).click()
+      await expect(page.locator('.student-empty')).toBeVisible()
+      await page.goto(`/?page=app&view=points&course=${courseId}`)
+      await expect(page.locator('.student-empty')).toBeVisible()
+      await expect(page).not.toHaveURL(/view=points/)
 
       await page.goto(`/?page=app&view=homework&course=${courseId}`)
       await expect(page.locator('.student-empty')).toBeVisible()
