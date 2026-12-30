@@ -1,5 +1,7 @@
 # Ashbal on Railway
 
+Before deploying guardian access, apply [migration 067](../neon/067-guardian-access.sql) after 066 to each targeted database using `psql -X -1 -v ON_ERROR_STOP=1`. It creates an empty access table, a projection and triggers. No existing student account is linked by the migration. Verify the web health check and keep the schema on application rollback. Older builds cannot serve guardian sessions. Use a full private PostgreSQL backup to preserve guardian links across deployments. The selective transfer format omits them.
+
 Before deploying incremental homework drafts, apply [migration 066](../neon/066-homework-drafts.sql) to the selected production database after 063 and 064 with `psql -X -1 -v ON_ERROR_STOP=1`. Retain the table and reminder date on rollback. The web service uses the existing push key and session subscriptions for a daily reminder starting at 21:00 Asia/Damascus.
 
 Before deploying Fast mode, apply [migration 065](../neon/065-assistant-fast-mode.sql) to the selected project's PostgreSQL database with `psql -X -1 -v ON_ERROR_STOP=1`. Existing settings default to off. Deploy the web and Telegram services with Wait for CI. Keep the column on rollback.

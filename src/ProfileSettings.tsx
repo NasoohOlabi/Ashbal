@@ -30,10 +30,12 @@ export function ProfileSettings({
   profile,
   signOut,
   role,
+  guardian = false,
   offline = false,
 }: {
   profile: Profile
   signOut: () => void
+  guardian?: boolean
   offline?: boolean
   role: 'administrator' | 'teacher' | 'student'
 }) {
@@ -267,8 +269,11 @@ export function ProfileSettings({
     </div>
   )
   const back = {
-    label:
-      role === 'student'
+    label: guardian
+      ? ar
+        ? 'العودة إلى أبنائي'
+        : 'Back to my children'
+      : role === 'student'
         ? ar
           ? 'العودة إلى حضوري'
           : 'Back to my attendance'
@@ -281,6 +286,7 @@ export function ProfileSettings({
     <div className="workspace">
       <WorkspaceNavigation
         administrator={role === 'administrator'}
+        guardian={guardian}
         student={role === 'student'}
         profile={profile}
         offline={offline}

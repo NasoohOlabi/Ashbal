@@ -197,6 +197,11 @@ for (const language of ['en', 'ar']) {
       await expect(nav.getByRole('button', { name: ar ? 'واجباتي' : 'My homework' })).toBeDisabled()
       await expect(overview.locator('.student-score')).toBeVisible()
       await page.evaluate(() => document.fonts.ready)
+      await expect(page.locator('.family-child')).toHaveCount(0)
+      await page.screenshot({
+        path: `.artifacts/verification/family-after/student-${testInfo.project.name}-${language}.png`,
+        scale: 'css',
+      })
       await testInfo.attach(`student-empty-full-${language}`, {
         body: await page.screenshot({ fullPage: true }),
         contentType: 'image/png',
@@ -1420,3 +1425,110 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   )
   expect(posts).toHaveLength(3)
 })
+
+for (const language of ['en', 'ar']) {
+  test(
+    `guardian reviews linked children in ${language}`,
+    { tag: ['@landscape', '@offline'] },
+    async ({ page }, testInfo) => {
+      const ar = language === 'ar'
+      await mockAuth(page, studentUserId)
+      await page.addInitScript((lang) => {
+        localStorage.setItem('halaqa-language-preference', lang)
+      }, language)
+      const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Damascus' }).format(
+        new Date(),
+      )
+      const children = [
+        ar ? 'أحمد خالد' : 'Ahmad Khaled',
+        ar ? 'عمر خالد' : 'Omar Khaled',
+        ar ? 'يوسف خالد' : 'Yusuf Khaled',
+      ].map((name, i) => ({
+        student: {
+          studentId: crypto.randomUUID(),
+          name,
+          group: '',
+          groupName: ar
+            ? ['حلقة النور', 'حلقة الفجر', 'حلقة الإحسان'][i]
+            : ['Al Noor', 'Al Fajr', 'Al Ihsan'][i],
+        },
+        attendance:
+          i === 2
+            ? []
+            : [
+                {
+                  date: today,
+                  status: i ? 'absent' : 'present',
+                  course: ar ? 'القرآن الكريم' : 'Quran',
+                  courseId,
+                  enrollmentId: crypto.randomUUID(),
+                },
+              ],
+      }))
+      await page.route('**/api/me', (route) =>
+        route.fulfill({
+          json: {
+            account: {
+              role: 'student',
+              id: studentUserId,
+              guardian: true,
+              name: 'Guardian',
+              canRead: true,
+              canWrite: false,
+              expiresAt: null,
+            },
+          },
+        }),
+      )
+      let fail = false
+      await page.route('**/api/student/attendance', (route) =>
+        fail ? route.abort() : route.fulfill({ json: { children } }),
+      )
+      await page.goto('/?page=app')
+      const cards = page.locator('.family-child')
+      await expect(cards).toHaveCount(3)
+      await expect(cards.last()).toContainText(ar ? 'لم يُسجَّل' : 'No attendance recorded')
+      const capture = async (name: string) => {
+        await page.evaluate(() => document.fonts.ready)
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        ).toBe(true)
+        await page.screenshot({
+          path: `.artifacts/verification/family-after/${name}-${testInfo.project.name}-${language}.png`,
+          scale: 'css',
+          animations: 'disabled',
+        })
+      }
+      await capture('children')
+      if (testInfo.project.name === 'mobile-landscape') {
+        await cards.last().scrollIntoViewIfNeeded()
+        await capture('more')
+      }
+      await cards.first().focus()
+      await page.keyboard.press('Enter')
+      const picker = page.getByRole('combobox', { name: ar ? 'الطالب' : 'Student' })
+      await expect(picker).toHaveValue(children[0].student.studentId)
+      await expect(page.locator('.student-counts strong')).toHaveText(['1', '0', '0'])
+      await picker.selectOption(children[1].student.studentId)
+      await expect(page.locator('.student-counts strong')).toHaveText(['0', '1', '0'])
+      await capture('detail')
+      if (testInfo.project.name === 'mobile-landscape') {
+        await page.locator('.student-history').scrollIntoViewIfNeeded()
+        await capture('history')
+      }
+      await page.reload()
+      await expect(picker).toHaveValue(children[1].student.studentId)
+      await page.getByRole('button', { name: ar ? 'أبنائي' : 'My children', exact: true }).click()
+      await cards.last().click({ position: { x: 9, y: 12 } })
+      await expect(page.locator('.student-empty')).toBeVisible()
+      await page.goBack()
+      await expect(cards).toHaveCount(3)
+      fail = true
+      await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
+      await expect(cards).toHaveCount(0)
+      fail = false
+      await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
+      await expect(cards).toHaveCount(3)
+    },
+  )
+}

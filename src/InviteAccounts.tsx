@@ -287,7 +287,7 @@ export function CopyableInvitation({
   userId,
   children,
 }: {
-  invitation: Invitation
+  invitation: Invitation | { firstName: string; lastName: string; role: 'guardian'; code: string }
   ar: boolean
   userId?: string
   children?: ReactNode

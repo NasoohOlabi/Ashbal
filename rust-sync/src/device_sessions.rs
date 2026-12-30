@@ -50,7 +50,7 @@ async fn remembered(
     let row = db
         .query_opt(
             r#"
-        SELECT u.id::text, u.name, COALESCE(a.verified_phone, ''),
+        SELECT u.id::text, u.name, COALESCE(a.verified_phone, (SELECT phone FROM guardian_access WHERE user_id=u.id), ''),
           to_char(s."expiresAt" AT TIME ZONE 'UTC', 'Dy, DD Mon YYYY HH24:MI:SS "GMT"')
         FROM neon_auth.session s JOIN neon_auth."user" u ON u.id = s."userId"
         LEFT JOIN app_accounts a ON a.auth_user_id = u.id::text

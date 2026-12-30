@@ -21,6 +21,7 @@ mod domain_string;
 mod fingerprints;
 mod google_contacts;
 mod grade_sync;
+mod guardian;
 mod homework;
 #[cfg(test)]
 mod json_compression_tests;
