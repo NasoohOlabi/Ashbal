@@ -17,12 +17,14 @@ const binary = candidates.find((candidate) => existsSync(candidate))
 if (!binary)
   throw new Error('Secret scanner missing. Run bun run setup:security. Checks fail closed.')
 const mode = process.argv[2]
+// T3 Code's internal checkpoint refs are local-only and never pushed.
+const historyRefs = ['--exclude=refs/t3/*', '--all']
 if (mode === 'staged' || mode === 'history') {
   const listing = spawnSync(
     'git',
     mode === 'staged'
       ? ['diff', '--cached', '--name-only', '--diff-filter=ACMR']
-      : ['log', '--all', '--format=', '--name-only'],
+      : ['log', ...historyRefs, '--format=', '--name-only'],
     { stdio: ['ignore', 'pipe', 'inherit'] },
   )
   if (listing.status !== 0) process.exit(listing.status ?? 1)
@@ -42,7 +44,7 @@ const args =
   mode === 'staged'
     ? ['git', '--staged']
     : mode === 'history'
-      ? ['git', '--log-opts=--all']
+      ? ['git', `--log-opts=${historyRefs.join(' ')}`]
       : mode === 'files'
         ? ['dir', 'dist']
         : null
