@@ -1,5 +1,13 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Dismiss staff activity (J46)
+
+Staff can click or tap outside the open activity popup to close it. Escape returns focus to the bell. The handler checks the native disclosure directly so even an immediate Escape after reopening works. The three redesign drafts remain separate pending selection.
+
+- UI placement — The header bell, filters, report links, confirmation and review actions keep their existing locations.
+- UI evidence — Six English and Arabic desktop, 320px portrait and 800×360 landscape cases passed in e2e/homework.spec.ts (staff opens the activity bell). Synthetic before/after captures are in .artifacts/verification/bell. No live accounts or physical phones were used.
+- UI approved — Independent visual_review agent inspected all twelve full screens and confirmed unchanged controls, navigation and RTL alignment. Only the displayed report time varied.
+
 ## 2026-12-30 Asia/Damascus - Guardian access for siblings (J10)
 
 Families sharing a primary WhatsApp number can receive one private invitation after administrator confirmation. The new browser identity can only read the attendance projection for approved children and manage its profile. Existing student accounts stay separate. A prerequisite commit applies the two Zod checks from b2c9b4da for the newly merged lint rules.

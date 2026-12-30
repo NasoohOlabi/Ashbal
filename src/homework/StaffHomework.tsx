@@ -1,4 +1,4 @@
-import { type RefObject, useMemo, useRef, useState } from 'react'
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart3, Bell, Check, ChevronRight, ClipboardList, Trophy } from 'lucide-react'
 import { z } from 'zod'
 import {
@@ -95,6 +95,25 @@ export function HomeworkBell({ userId, course }: { userId: string; course: strin
   const [failed, setFailed] = useState<Decision>()
   const [undoApproval, setUndoApproval] = useState<Decision>()
   const bell = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const dismiss = (event: PointerEvent) => {
+      const panel = bell.current
+      if (panel?.open && !event.composedPath().includes(panel)) panel.open = false
+    }
+    const escape = (event: KeyboardEvent) => {
+      const panel = bell.current
+      if (panel?.open && event.key === 'Escape') {
+        panel.open = false
+        panel.querySelector('summary')?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', dismiss, true)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [])
   const inbox = useHomework(
     homeworkPath('notifications', { filter, course }),
     userId,

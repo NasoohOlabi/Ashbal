@@ -1136,9 +1136,27 @@ for (const language of ['en', 'ar'] as const) {
     await expect(
       page.getByRole('button', { name: ar ? 'إنشاء واجب' : 'Create homework' }),
     ).toHaveCount(0)
-    await page
-      .getByLabel(ar ? 'النشاط، 1 غير مقروءة' : 'Activity, 1 unread', { exact: true })
-      .click()
+    const bell = page.getByLabel(ar ? 'النشاط، 1 غير مقروءة' : 'Activity, 1 unread', {
+      exact: true,
+    })
+    const inbox = page.locator('.homework-inbox')
+    await bell.click()
+    await expect(inbox.locator('.homework-notification')).toBeVisible()
+    await testInfo.attach('activity-' + language, {
+      body: await page.screenshot({ scale: 'css' }),
+      contentType: 'image/png',
+    })
+    await inbox.getByRole('button', { name: ar ? 'الكل' : 'All', exact: true }).click()
+    await expect(inbox).toBeVisible()
+    if (testInfo.project.use.hasTouch) await page.touchscreen.tap(6, 150)
+    else await page.mouse.click(6, 150)
+    await expect(inbox).toBeHidden()
+    await bell.click()
+    await inbox.getByRole('button', { name: ar ? 'الكل' : 'All', exact: true }).focus()
+    await page.keyboard.press('Escape')
+    await expect(inbox).toBeHidden()
+    await expect(bell).toBeFocused()
+    await bell.click()
     await page.getByRole('button', { name: ar ? 'مراجعة الواجبات 1' : 'Review homework 1' }).click()
     await expect(page).toHaveURL(
       (url) =>
