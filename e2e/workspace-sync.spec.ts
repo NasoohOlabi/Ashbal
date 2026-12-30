@@ -115,7 +115,9 @@ test(
       await teacher.reload()
       await expect(mark).toHaveAttribute('aria-pressed', 'true')
       await staff.setOffline(false)
-      await expect(student.getByRole('cell', { name: 'present', exact: true })).toBeVisible({
+      await expect(
+        student.locator('.student-calendar-details [data-status="present"]'),
+      ).toBeVisible({
         timeout: 12000,
       })
       const result = await db.query(

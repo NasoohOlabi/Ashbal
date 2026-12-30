@@ -7,8 +7,9 @@ import {
   useCoursePreference,
   useQueryState,
 } from './queryState'
-import { TableHeader, TableToolbar } from './DataTable'
-import { useAttendanceHistory } from './useAttendanceHistory'
+import { StudentAttendanceCalendar } from './StudentAttendanceCalendar'
+import { TableHeader } from './DataTable'
+import type { useAttendanceHistory } from './useAttendanceHistory'
 import { StudentPoints } from './StudentPoints'
 import {
   CalendarDays,
@@ -73,11 +74,7 @@ export function StudentAttendance({
     if (homework && disabled) setQuery({ view: 'notebook', course: courseId })
   }, [homework, disabled, courseId])
   const overview = useStudentOverview(userId, courseId, active)
-  const attendance = (data?.attendance ?? [])
-    .filter((item) => !!course && item.courseId === courseId)
-    .sort((a, b) => b.date.localeCompare(a.date))
-  const history = useAttendanceHistory(attendance)
-  const { attendanceTable } = history
+  const attendance = (data?.attendance ?? []).filter((item) => item.courseId === courseId)
   const today = attendanceToday()
   const homeworkCourses = useHomework(
     homeworkPath('mine', { course: courseId }),
@@ -171,30 +168,18 @@ export function StudentAttendance({
               <WorkspacePageHeader
                 title={ar ? 'حضوري' : 'My attendance'}
                 actions={
-                  <TableToolbar
-                    model={attendance.length ? attendanceTable : undefined}
-                    actions={
-                      <button
-                        className="icon-button"
-                        aria-label={t('Refresh')}
-                        title={t('Refresh')}
-                        onClick={() => {
-                          cached?.reconnect()
-                          if (active) homeworkCourses.retry()
-                          void refresh()
-                        }}
-                      >
-                        <RefreshCw
-                          size={20}
-                          strokeWidth={1.6}
-                          aria-hidden="true"
-                          focusable="false"
-                        />
-                      </button>
-                    }
+                  <button
+                    className="icon-button"
+                    aria-label={t('Refresh')}
+                    title={t('Refresh')}
+                    onClick={() => {
+                      cached?.reconnect()
+                      if (active) homeworkCourses.retry()
+                      void refresh()
+                    }}
                   >
-                    {null}
-                  </TableToolbar>
+                    <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+                  </button>
                 }
               />
               {!disabled && homeworkCourses.error != null && (
@@ -252,7 +237,14 @@ export function StudentAttendance({
                     : 'Showing attendance saved on this device.'}
                 </p>
               )}
-              {data && <AttendanceHistory {...history} courseOnly />}
+              {data && (
+                <AttendanceHistory
+                  key={courseId}
+                  attendance={attendance}
+                  studentId={data.student.studentId}
+                  courseName={course.name}
+                />
+              )}
             </>
           )
         )}
@@ -272,12 +264,18 @@ export function StudentAttendance({
   )
 }
 
-export function AttendanceHistory({
-  attendance,
-  attendanceTable,
-  visibleRows,
-  courseOnly = false,
-}: ReturnType<typeof useAttendanceHistory> & { courseOnly?: boolean }) {
+type FamilyHistory = ReturnType<typeof useAttendanceHistory>
+export function AttendanceHistory(
+  props:
+    | FamilyHistory
+    | {
+        attendance: FamilyHistory['attendance']
+        studentId: string
+        courseName: string
+      },
+) {
+  const { attendance } = props
+  const courseOnly = 'studentId' in props
   const { language, t } = useLanguage()
   const ar = language === 'ar'
   const today = attendanceToday()
@@ -307,27 +305,36 @@ export function AttendanceHistory({
         </p>
       )}
       {attendance.length ? (
-        <table
-          className="compact-record-table role-table"
-          aria-rowcount={attendanceTable.rows.length + 1}
-        >
-          <TableHeader model={attendanceTable} />
-          <tbody>
-            {visibleRows.map((item) => (
-              <tr key={`${item.enrollmentId ?? 'legacy'}:${item.date}`}>
-                <td data-label={ar ? 'الدورة' : 'Course'}>
-                  {item.course ?? (ar ? 'سجل سابق' : 'Previous record')}
-                </td>
-                <td className="tabular-nums" data-label={t('Date')}>
-                  <bdi>{item.date}</bdi>
-                </td>
-                <td data-label={ar ? 'الحالة' : 'Status'}>
-                  <span data-status={item.status}>{t(item.status)}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        courseOnly ? (
+          <StudentAttendanceCalendar
+            records={attendance.map((item) => ({
+              value: { ...item, kind: 'attendance', studentId: props.studentId },
+              courseName: item.course ?? props.courseName,
+            }))}
+          />
+        ) : (
+          <table
+            className="compact-record-table role-table"
+            aria-rowcount={props.attendanceTable.rows.length + 1}
+          >
+            <TableHeader model={props.attendanceTable} />
+            <tbody>
+              {props.visibleRows.map((item) => (
+                <tr key={`${item.enrollmentId ?? 'legacy'}:${item.date}`}>
+                  <td data-label={ar ? 'الدورة' : 'Course'}>
+                    {item.course ?? (ar ? 'سجل سابق' : 'Previous record')}
+                  </td>
+                  <td className="tabular-nums" data-label={t('Date')}>
+                    <bdi>{item.date}</bdi>
+                  </td>
+                  <td data-label={ar ? 'الحالة' : 'Status'}>
+                    <span data-status={item.status}>{t(item.status)}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )
       ) : (
         <p className="student-empty">
           <CalendarDays size={26} aria-hidden="true" />

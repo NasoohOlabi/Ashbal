@@ -5,7 +5,7 @@ import { attendanceScopeKey, statuses, type Attendance, type Status } from '../s
 import type { Course, Enrollment } from '../shared/neon'
 import { useLanguage } from './useLanguage'
 
-type AttendanceRecord = { value: Attendance }
+type AttendanceRecord = { value: Attendance; courseName?: string }
 type CalendarSelection = { kind: 'month'; month: string } | { kind: 'day'; date: string }
 
 const markIcons = { present: Check, absent: X, excused: Minus }
@@ -33,16 +33,16 @@ function utcDate(date: string) {
 
 export function StudentAttendanceCalendar({
   records,
-  courses,
-  memberships,
+  courses = [],
+  memberships = [],
   onEdit,
   editDisabled,
 }: {
   records: AttendanceRecord[]
-  courses: Course[]
-  memberships: Enrollment[]
+  courses?: Course[]
+  memberships?: Enrollment[]
   onEdit?: (value: Attendance, status: Status) => Promise<boolean>
-  editDisabled: boolean
+  editDisabled?: boolean
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
@@ -227,11 +227,11 @@ export function StudentAttendanceCalendar({
               <time dateTime={selectedDate}>{dayFormatter.format(utcDate(selectedDate))}</time>
             </h4>
             <ul>
-              {selectedRecords.map(({ value }) => {
+              {selectedRecords.map(({ value, courseName: projectedName }) => {
                 const key = attendanceScopeKey(value)
                 const membership = membershipsById.get(value.enrollmentId ?? '')
                 const course = membership && coursesById.get(membership.courseId)
-                const courseName = course?.name ?? (ar ? 'بلا دورة' : 'No course')
+                const courseName = projectedName ?? course?.name ?? (ar ? 'بلا دورة' : 'No course')
                 return (
                   <li key={key}>
                     <bdi>{courseName}</bdi>
