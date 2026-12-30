@@ -1,5 +1,9 @@
 # Notebook, courses, memorization, and points journey details (J09–J30)
 
+## Course roster
+
+J25. Open Courses → Students and search by name. On compact screens check the roster group and course group under the name. The name opens the profile and the switch changes enrollment. Expand the chevron to assign a course group or record folder and Qur’an receipts. Opening another student closes the first editor. Check that the search stays intact. Groups still supports bulk assignment and Materials shows receipts side by side. On desktop check the separate columns. [Course tests](../../e2e/courses.spec.ts) cover both languages, narrow screens and long names.
+
 ## WhatsApp Community
 
 The [Messages assignment flow](messages-and-assistant.md) also supports searching all active students, course enrollment, group selection and optional shared Google contact creation.

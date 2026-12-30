@@ -304,6 +304,8 @@ function enrollmentMutation(id, control, submit, verifyValue, studentName = lear
     const load = async (page) => {
       await open(page, course('students'))
       await findStudent(page).fill(studentName)
+      if (page.viewportSize().width <= 1024 && !['course-enroll', 'course-withdraw'].includes(id))
+        await button(page, 'Group and materials · ' + studentName).click()
     }
     return {
       async setup(page, verify) {

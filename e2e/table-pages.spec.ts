@@ -374,7 +374,7 @@ test('assigned group displays consistently across student and course views', asy
   await expect(groupBadge).toHaveCount(0)
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
   const row = page.locator('tbody tr').filter({ hasText: 'Zulu' })
-  await expect(row.locator('td').nth(2)).toHaveText('Assigned A')
+  await expect(row.locator('td').nth(2).locator('.table-pill')).toHaveText('Assigned A')
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=points`)
   await expect(
     page.locator('tbody tr').filter({ hasText: 'Zulu' }).locator('td').nth(2),
