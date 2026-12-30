@@ -50,7 +50,10 @@ export function Programs({
   const ar = language === 'ar'
   const dialog = useRef<HTMLDialogElement>(null)
   const [assistantDraft, setAssistantDraft] = useState<string>()
-  const [preview, setPreview] = useState<Form>()
+  const [preview, setPreview] = useState<{
+    form: Form
+    assignment?: Catalog['assignments'][number]
+  }>()
   const [publishing, setPublishing] = useState<Program>()
   const [receipt, setReceipt] = useState<{ date: string; courseName: string }>()
   const [settings, setSettings] = useState<Program>()
@@ -133,7 +136,7 @@ export function Programs({
               key={assignment.id}
               catalog={catalog}
               assignment={assignment}
-              preview={setPreview}
+              preview={(form, assignment) => setPreview({ form, assignment })}
               controls={
                 canWrite
                   ? {
@@ -286,7 +289,7 @@ export function Programs({
                       )}
                       <button
                         className="secondary homework-icon-label"
-                        onClick={() => setPreview(program.draft)}
+                        onClick={() => setPreview({ form: program.draft })}
                       >
                         <Eye size={17} aria-hidden="true" />
                         {ar ? 'معاينة' : 'Preview'}
@@ -348,7 +351,7 @@ export function Programs({
                   <div className="homework-controls">
                     <button
                       className="secondary homework-icon-label"
-                      onClick={() => setPreview(template.rubric)}
+                      onClick={() => setPreview({ form: template.rubric })}
                     >
                       <Eye size={17} aria-hidden="true" />
                       {ar ? 'معاينة' : 'Preview'}
@@ -389,14 +392,14 @@ export function Programs({
                     key={assignment.id}
                     catalog={catalog}
                     assignment={assignment}
-                    preview={setPreview}
+                    preview={(form, assignment) => setPreview({ form, assignment })}
                   />
                 ))}
                 {archivedForms.map((program) => (
                   <button
                     className="panel homework-card homework-archived-form"
                     key={program.id}
-                    onClick={() => setPreview(program.draft)}
+                    onClick={() => setPreview({ form: program.draft })}
                   >
                     <FileText size={18} aria-hidden="true" />
                     {program.draft.label[language]}
@@ -424,7 +427,26 @@ export function Programs({
           )}
         </>
       )}
-      {preview && <FormPreview form={preview} close={() => setPreview(undefined)} />}
+      {preview && (
+        <FormPreview
+          form={preview.form}
+          close={() => setPreview(undefined)}
+          edit={
+            canWrite && preview.assignment && catalog
+              ? {
+                  assignment: preview.assignment,
+                  today: catalog.today,
+                  userId,
+                  saved: () => {
+                    setPreview(undefined)
+                    setPause(undefined)
+                    data.retry()
+                  },
+                }
+              : undefined
+          }
+        />
+      )}
       {assistantDraft !== undefined &&
         assistantHost.current &&
         createPortal(
@@ -454,18 +476,18 @@ function AssignmentCard({
 }: {
   catalog: Catalog
   assignment: Catalog['assignments'][number]
-  preview: (form: Form) => void
+  preview: (form: Form, assignment?: Catalog['assignments'][number]) => void
   controls?: { confirming: boolean; pending: boolean; pause: () => void; cancel: () => void }
 }) {
   const confirming = controls?.confirming
   const { language } = useLanguage()
   const ar = language === 'ar'
   const program = catalog.programs.find((item) => item.id === assignment.program)
-  const latest = assignment.versions?.at(-1)
   const todayVersion = assignment.versions
     ?.filter((version) => version.date <= catalog.today)
     .at(-1)
-  const form = (todayVersion ?? latest)?.rubric
+  const next = assignment.versions?.find((v) => v.date > catalog.today)
+  const form = (todayVersion ?? next)?.rubric
   const courseName = catalog.courses.find((item) => item.id === assignment.course)?.name
   const end = assignment.endsOn ?? (assignment.cadence === 'once' ? assignment.startsOn : undefined)
   const ended = !!end && end < catalog.today
@@ -523,7 +545,10 @@ function AssignmentCard({
       <header className="homework-card-header">
         <h4>
           {form ? (
-            <button className="homework-inspect" onClick={() => preview(form)}>
+            <button
+              className="homework-inspect"
+              onClick={() => preview(form, controls && !ended ? assignment : undefined)}
+            >
               {label}
             </button>
           ) : (
@@ -559,9 +584,15 @@ function AssignmentCard({
               )}
             </span>
           </p>
-          {latest && todayVersion && latest.version !== todayVersion.version && (
+          {next && todayVersion && (
             <p className="muted">
-              {ar ? 'تحديث النموذج في' : 'Form update on'} {formatDay(latest.date, language)}
+              {ar ? 'تحديث النموذج في' : 'Form update on'} {formatDay(next.date, language)}
+              {next.rubric.label[language] !== label && (
+                <>
+                  {' '}
+                  · <bdi>{next.rubric.label[language]}</bdi>
+                </>
+              )}
             </p>
           )}
         </div>
