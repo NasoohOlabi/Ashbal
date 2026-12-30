@@ -62,6 +62,10 @@ Keep a notebook draft open during two successive deployments. The [replacement w
 
 ## Public, access and student checks
 
+### CSS direction check
+
+Run `bun run lint:css` for all stylesheets under `src`. The [guardrail tests](../../tests/css-rtl-guardrail.test.ts) cover logical replacements and exact per-file counts. When fixing a legacy rule, lower or remove its [baseline entry](../../scripts/css-rtl-ratchet.json). For intentional physical positioning, put `/* rtl-physical-ok: reason */` immediately above or after the declaration and explain the reason. Check the rendered result in both languages even when the count stays unchanged.
+
 ### Site identity
 
 For J01 and J04, [the profile journey](../../e2e/site.spec.ts) checks Arabic and English on desktop, portrait and 800×360 Android landscape. Check the home header, sign-in and signed-in settings in both appearances. A circular seal should have no square corners or cut lettering. Check that the independent station and notebook manifests point to this origin. [Profile tests](../../tests/site.test.ts) verify isolation and asset coverage. On a mismatch, check the selected profile and deployed revision before any reinstall.
