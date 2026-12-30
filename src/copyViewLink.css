@@ -110,12 +110,6 @@
   .ashbal-site:has(.workspace-rail) {
     --copy-view-bottom: max(8px, env(safe-area-inset-bottom));
   }
-  [dir='ltr'] .copy-view-link {
-    inset-inline-end: max(8px, env(safe-area-inset-right));
-  }
-  [dir='rtl'] .copy-view-link {
-    inset-inline-end: max(8px, env(safe-area-inset-left));
-  }
   .copy-view-link > button {
     width: 48px;
     height: 48px;

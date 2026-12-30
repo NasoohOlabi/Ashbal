@@ -677,7 +677,7 @@ function TeacherStudentForm({
   const [error, setError] = useState('')
   return (
     <form
-      className="role-editor"
+      className="role-editor teacher-student-form"
       onSubmit={(event) => {
         event.preventDefault()
         if (disabled || busy) return
