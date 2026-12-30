@@ -27,7 +27,12 @@ export function createNotebookOrigin() {
       }
       if (path === '/api/device-accounts/switch' || path === '/api/attendance/sync') {
         const { origin, referer } = request.headers
-        writes.push({ path, method: request.method, origin, referer })
+        writes.push({
+          path,
+          ...(request.method !== undefined ? { method: request.method } : {}),
+          ...(origin !== undefined ? { origin } : {}),
+          ...(referer !== undefined ? { referer } : {}),
+        })
         if (request.method !== 'POST' || origin !== 'http://' + request.headers.host) {
           return send({}, 403)
         }

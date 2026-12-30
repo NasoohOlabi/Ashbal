@@ -69,11 +69,12 @@ async function sendQueuedOperation(
     try {
       return await request(path, userId, body, false)
     } catch (cause) {
-      if (!isCurrent()) return
+      if (!isCurrent()) return undefined
       if (attempt === 2 || (cause instanceof NeonRequestError && cause.status < 500)) throw cause
       await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt))
     }
   }
+  return undefined
 }
 
 export async function syncOfflineAttendance(

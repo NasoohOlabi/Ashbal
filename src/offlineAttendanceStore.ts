@@ -148,7 +148,7 @@ export async function getSavedViews(
 ) {
   const grant = localGrant(userId)
   if (!grant || grant.account.role === 'student' || snapshotKey(userId) !== key) return null
-  type Selection = SavedViews & { view?: NotebookView }
+  type Selection = SavedViews & { view?: NotebookView | undefined }
   return transaction<Selection | null>('snapshots', 'readonly', (store, done) => {
     const request = store.get(viewsKey(key))
     request.onsuccess = () => {
@@ -532,12 +532,15 @@ async function readNotebook(
   let legacy: OfflineSnapshot | null = null
   const decoded = await readBatchedSnapshot({
     key,
-    signal,
-    worker:
-      large && typeof Worker !== 'undefined'
-        ? () =>
-            new Worker(new URL('./notebookSnapshot.worker.ts', import.meta.url), { type: 'module' })
-        : undefined,
+    ...(signal !== undefined ? { signal } : {}),
+    ...(large && typeof Worker !== 'undefined'
+      ? {
+          worker: () =>
+            new Worker(new URL('./notebookSnapshot.worker.ts', import.meta.url), {
+              type: 'module',
+            }),
+        }
+      : {}),
     read: async (key) => {
       const raw = await read(key)
       const document = notebookDocument(raw)
@@ -551,9 +554,10 @@ async function readNotebook(
   })
   if (signal?.aborted) return null
   if (!decoded) return legacy
+  const baseRevision = z.uuid().safeParse(decoded.revision).data
   return {
     notebook: { ...decoded.header, events: decoded.items },
-    baseRevision: z.uuid().safeParse(decoded.revision).data,
+    ...(baseRevision !== undefined ? { baseRevision } : {}),
   }
 }
 

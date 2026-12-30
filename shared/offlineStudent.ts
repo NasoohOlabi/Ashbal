@@ -38,12 +38,13 @@ const profileOperation = z.strictObject({
   expected: editableProfileSchema.partial(),
   changes: profilePatchSchema,
 })
+type EditableProfilePatch = { [K in keyof EditableProfile]?: EditableProfile[K] | undefined }
 const hasMatchingProfileFields = ({
   expected,
   changes,
 }: {
-  expected: Partial<EditableProfile>
-  changes: Partial<EditableProfile>
+  expected: EditableProfilePatch
+  changes: EditableProfilePatch
 }) =>
   profileFields.some((field) => changes[field] !== undefined) &&
   profileFields.every((field) => (changes[field] === undefined) === (expected[field] === undefined))
