@@ -1,6 +1,6 @@
 # Halaqa verification features
 
-Use the [site journey sitemap](../../../../docs/user-journey-sitemap.md) to identify affected roles, entry points and executable checks before choosing the feature-specific verification below.
+Search [feature-specific journey notes](../../../../docs/journeys/) and use the [original journey IDs](../../../../docs/user-journey-sitemap.md) to identify affected roles, entry points and executable checks before choosing the feature-specific verification below.
 
 Run `e2e/site.spec.ts` with the selected `ASHBAL_SITE` for the [site identity journey](../../../../docs/journeys/public-and-access.md#site-identity). On the original deployment check **دورة الناشئة في جامع البوطي** and the mosque calligraphy on the wide homepage. Verify that the logo sits to the right of the course name in English and Arabic. Check the compact course name on the narrow homepage and in the sign-in header. In the signed-in workspace header, check the standalone calligraphy and confirm the profile theme controls swap the light and dark images. `e2e/home.spec.ts` checks logo position, `e2e/theme.spec.ts` checks the Settings header, and `e2e/mobile.spec.ts` checks navigation at a short landscape height. Verify the browser favicon and PWA icons.
 

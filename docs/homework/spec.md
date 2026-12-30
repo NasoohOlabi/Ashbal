@@ -171,7 +171,7 @@ Transactionally verify expected account, active role, eligibility, course and gr
 | Template edits during drafts, copied Ramadan program                                                     | No overlapping awards or silent reinterpretation. Version conflict recovery and previous totals verified.                                                                                         |
 | Bilingual parent, teacher and admin journeys                                                             | Desktop, phone including 320px, 800×360 Android landscape, keyboard, dark mode and both directions. Check body and focus when a number keyboard is open.                                          |
 
-Update docs/user-journey-sitemap.md, matching journeys and verification features, offline-coverage, points, assistant, role and course docs. Run focused tests, Docker Rust/Postgres suites per Windows instructions, bun run verify and the Halaqa matrix. Follow repository delivery gates, record unavailable checks and verify any production target before writes. Product activation, score policy and announcements are separate from deploying dormant code.
+Add a feature-specific note under docs/journeys/ and update affected offline coverage and tests. Run focused tests, Docker Rust/Postgres suites per Windows instructions, bun run verify and the Halaqa matrix. Follow repository delivery gates, record unavailable checks and verify any production target before writes. Product activation, score policy and announcements are separate from deploying dormant code.
 
 ## 10 · Research behind the choices
 

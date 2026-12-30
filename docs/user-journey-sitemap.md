@@ -1,5 +1,7 @@
 # Ashbal user journey sitemap
 
+This snapshot preserves existing journey IDs and links. Search [individual journey notes](journeys/) for subsequent changes. Each PR owns its own note.
+
 J10 includes [guardian invitations and sibling attendance](journeys/public-and-access.md#guardian-access). The ordinary student portal stays separate.
 
 For J10, pair the [whole-row navigation check](journeys/public-and-access.md) with the [Oxlint tests](../tests/oxlint-ashbal.test.ts) for generic destination buttons in English and Arabic.
@@ -18,7 +20,7 @@ Online administrators use Phone connection, Community groups, Compare membership
 
 J41 covers responsive Community comparison in both languages. Staff open [Messages → WhatsApp](journeys/messages-and-assistant.md#whatsapp-in-messages) from Messages, the dashboard or a [student profile on desktop or phone](../e2e/table-pages.spec.ts) to check a family contact, act on recorded absences and keep follow-up outcomes. Administrators can switch courses within Community, review the Community in [either site palette and theme](../e2e/whatsapp.spec.ts) and assign numbers while online, prepare announcements and schedule approved templates when an organization sender is available.
 
-The 44 journeys below group related actions by entry point and observable outcome. Keep the IDs stable when a route, label or test moves. Update this map with the behavior and its proof in the same change. The deployed surface comes from [the Rust web router](../rust-sync/src/main.rs), [the browser entry point](../src/Entry.tsx), and [workspace query state](../src/queryState.ts). See the [scenario specification](specification.md) for role workflows, recovery scenarios and prioritized product gaps.
+The 44 journeys below group related actions by entry point and observable outcome. Keep the IDs stable when a route, label or test moves. The deployed surface comes from [the Rust web router](../rust-sync/src/main.rs), [the browser entry point](../src/Entry.tsx), and [workspace query state](../src/queryState.ts). See the [scenario specification](specification.md) for role workflows, recovery scenarios and prioritized product gaps.
 
 Detailed PWA-update notes, per-journey verification criteria, and coverage limits live by domain:
 
