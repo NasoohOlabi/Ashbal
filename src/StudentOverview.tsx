@@ -36,7 +36,7 @@ export function StudentOverview({
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
-  const summary = disabled ? undefined : overview.data?.summary
+  const summary = disabled || offline || overview.error ? undefined : overview.data?.summary
   const homework = noHomework ? (
     <div className="student-homework-empty">
       <Emblem icon={BookOpenCheck} />
@@ -73,71 +73,49 @@ export function StudentOverview({
       </div>
     )
   )
-  const showSummary = disabled || !!summary
+  if (disabled && !homework) return null
+
   return (
     <section
       className="panel student-overview"
-      aria-label={ar ? 'الحفظ والنقاط' : 'Memorization and points'}
+      aria-label={
+        disabled
+          ? ar
+            ? 'واجباتي'
+            : 'My homework'
+          : ar
+            ? 'الحفظ والنقاط'
+            : 'Memorization and points'
+      }
     >
-      {!showSummary && homework && <div className="student-overview-grid">{homework}</div>}
-      {!disabled && offline ? (
-        <p role="status">
-          {ar
-            ? 'اتصل لعرض اقتراح الحفظ والنقاط.'
-            : 'Connect to see your memorization suggestion and points.'}
-        </p>
-      ) : !disabled && overview.error ? (
-        <p role="status">
-          {ar ? 'تعذر تحميل الحفظ والنقاط.' : 'Could not load memorization and points.'}{' '}
-          <button type="button" className="secondary" onClick={overview.retry}>
-            {ar ? 'إعادة المحاولة' : 'Retry'}
-          </button>
-        </p>
-      ) : !showSummary ? (
-        <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
-      ) : (
+      {(summary || homework) && (
         <div className="student-overview-grid">
-          <div className="student-suggestion">
-            <Emblem icon={BookOpen} />
-            <div>
-              {!summary ? (
-                <>
-                  <strong>{ar ? 'الحفظ' : 'Memorization'}</strong>
-                  <p>{ar ? 'الحفظ غير مفعّل لهذه الدورة' : 'Memorization is off for this course'}</p>
-                </>
-              ) : (
-                <>
-                  <strong>{ar ? 'صفحة مقترحة للحفظ' : 'Suggested page to memorize'}</strong>
-                  <p>
-                    {summary.suggestedPage == null ? (
-                      ar ? (
-                        'لا يوجد اقتراح متاح بعد.'
-                      ) : (
-                        'No suggestion available yet.'
-                      )
-                    ) : (
-                      <bdi>{new Intl.NumberFormat(language).format(summary.suggestedPage)}</bdi>
-                    )}
-                  </p>
-                  <small>
-                    {ar
-                      ? 'اقتراح بناءً على آخر حفظ مسجّل، وليس واجباً من المعلّم.'
-                      : 'Based on your latest recorded memorization; your teacher may assign something different.'}
-                  </small>
-                </>
-              )}
-            </div>
-          </div>
-          {homework}
-          {!summary ? (
-            <div className="student-score">
-              <Emblem icon={Star} />
+          {summary && (
+            <div className="student-suggestion">
+              <Emblem icon={BookOpen} />
               <div>
-                <strong>{ar ? 'نقاطي' : 'My points'}</strong>
-                <p>{ar ? 'النقاط غير مفعّلة لهذه الدورة' : 'Points are off for this course'}</p>
+                <strong>{ar ? 'صفحة مقترحة للحفظ' : 'Suggested page to memorize'}</strong>
+                <p>
+                  {summary.suggestedPage == null ? (
+                    ar ? (
+                      'لا يوجد اقتراح متاح بعد.'
+                    ) : (
+                      'No suggestion available yet.'
+                    )
+                  ) : (
+                    <bdi>{new Intl.NumberFormat(language).format(summary.suggestedPage)}</bdi>
+                  )}
+                </p>
+                <small>
+                  {ar
+                    ? 'اقتراح بناءً على آخر حفظ مسجّل، وليس واجباً من المعلّم.'
+                    : 'Based on your latest recorded memorization; your teacher may assign something different.'}
+                </small>
               </div>
             </div>
-          ) : (
+          )}
+          {homework}
+          {summary && (
             <button
               type="button"
               className="student-score"
@@ -159,6 +137,24 @@ export function StudentOverview({
           )}
         </div>
       )}
+      {!disabled &&
+        !summary &&
+        (offline ? (
+          <p role="status">
+            {ar
+              ? 'اتصل لعرض اقتراح الحفظ والنقاط.'
+              : 'Connect to see your memorization suggestion and points.'}
+          </p>
+        ) : overview.error ? (
+          <p role="status">
+            {ar ? 'تعذر تحميل الحفظ والنقاط.' : 'Could not load memorization and points.'}{' '}
+            <button type="button" className="secondary" onClick={overview.retry}>
+              {ar ? 'إعادة المحاولة' : 'Retry'}
+            </button>
+          </p>
+        ) : (
+          <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
+        ))}
     </section>
   )
 }
