@@ -104,7 +104,7 @@ async function pushRequest({ userId, signal }: Session, body?: object): Promise<
   const response = await fetch('/api/messages/direct/push', {
     method: body ? 'POST' : 'GET',
     headers,
-    body: body && JSON.stringify(body),
+    ...(body ? { body: JSON.stringify(body) } : {}),
     cache: 'no-store',
     credentials: 'same-origin',
     redirect: 'error',

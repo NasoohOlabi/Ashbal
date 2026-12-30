@@ -3,10 +3,11 @@ import { useEffect } from 'react'
 
 let updates: ReturnType<typeof createPwaUpdates> | undefined
 function coordinator() {
+  const build = document.querySelector<HTMLMetaElement>('meta[name="ashbal-pwa-build"]')?.content
   return (updates ??= createPwaUpdates({
     enabled: supportsPwaUpdates(),
     scriptURL: `${import.meta.env.BASE_URL}sw.js`,
-    build: document.querySelector<HTMLMetaElement>('meta[name="ashbal-pwa-build"]')?.content,
+    ...(build !== undefined ? { build } : {}),
     protocol: { check: 'ashbal-pwa-build-check', ready: 'ashbal-pwa-update-ready' },
   }))
 }

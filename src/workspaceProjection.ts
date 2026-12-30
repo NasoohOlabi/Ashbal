@@ -50,11 +50,11 @@ export function projectBoard(board: Board | null, entries: WorkspaceEntry[]) {
       const input = change.path === '/api/admin/students' ? change.body : change.body.student
       const previous = students.find((row) => row.studentId === input.studentId)
       students = replaceRow(students, (row) => row.studentId === input.studentId, {
-        whatsapp: null,
-        location: null,
-        birthYear: null,
         ...previous,
         ...studentFields(input),
+        whatsapp: input.whatsapp ?? previous?.whatsapp ?? null,
+        location: input.location ?? previous?.location ?? null,
+        birthYear: input.birthYear ?? previous?.birthYear ?? null,
         revision: entry.revision ?? previous?.revision,
       })
     }
@@ -69,7 +69,9 @@ type Catalog = { roster: NeonRosterStudent[]; courses: Course[]; enrollments: En
 export function projectCatalog(input: Catalog, entries: WorkspaceEntry[]) {
   let { roster, courses, enrollments } = input
   function enroll(
-    values: Pick<Enrollment, 'id' | 'courseId' | 'studentId'> & Partial<Enrollment>,
+    values: Pick<Enrollment, 'id' | 'courseId' | 'studentId'> & {
+      [K in keyof Enrollment]?: Enrollment[K] | undefined
+    },
     revision?: string,
   ) {
     const row = enrollments.find((e) => e.id === values.id)

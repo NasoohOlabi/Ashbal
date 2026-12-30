@@ -5,7 +5,9 @@ export default defineConfig({
   ...online,
   testIgnore: [],
   grep: /@offline\b/,
-  projects: online.projects?.filter(({ name }) => name !== 'mobile-landscape'),
+  ...(online.projects
+    ? { projects: online.projects.filter(({ name }) => name !== 'mobile-landscape') }
+    : {}),
   metadata: { offline: true },
   outputDir: '.artifacts/offline-test-results',
   reporter: [
