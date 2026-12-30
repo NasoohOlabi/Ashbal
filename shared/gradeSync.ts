@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { enrollmentIdSchema, isoDateTimeSchema } from './ids'
 import { enrollmentSchema, neonTeacherSchema } from './neon'
 
 export const gradePath = '/api/admin/enrollments/grades'
@@ -23,8 +24,8 @@ const noteChange = z.strictObject({
 export const gradeOperationSchema = z.strictObject({
   kind: z.literal('grade-edit'),
   requestId: z.uuid(),
-  editTime: z.iso.datetime().optional(),
-  id: z.uuid(),
+  editTime: isoDateTimeSchema.optional(),
+  id: enrollmentIdSchema,
   grant: neonTeacherSchema.pick({ id: true, expiresAt: true }).strict(),
   fields: z
     .strictObject({
