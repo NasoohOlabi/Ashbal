@@ -1,12 +1,12 @@
 # Work log
 
-## 2026-12-30 Asia/Damascus - Dismiss staff activity (J46)
+## 2026-12-30 Asia/Damascus - Compact staff activity (J46)
 
-Staff can click or tap outside the open activity popup to close it. Escape returns focus to the bell. The handler checks the native disclosure directly so even an immediate Escape after reopening works. The three redesign drafts remain separate pending selection.
+Staff requested a single list of updates with a dot on unread reports, quieter read rows and no inline decisions. Each row opens the matching report and acknowledges its observed revision. Outside clicks and taps dismiss the popup. Escape and Close restore focus to the bell.
 
-- UI placement — The header bell, filters, report links, confirmation and review actions keep their existing locations.
-- UI evidence — Six English and Arabic desktop, 320px portrait and 800×360 landscape cases passed in e2e/homework.spec.ts (staff opens the activity bell). Synthetic before/after captures are in .artifacts/verification/bell. No live accounts or physical phones were used.
-- UI approved — Independent visual_review agent inspected all twelve full screens and confirmed unchanged controls, navigation and RTL alignment. Only the displayed report time varied.
+- UI placement — The header bell keeps its count. The popup contains the close control and one button per update. Filters, approval and undo stay on homework pages.
+- UI evidence — English light and Arabic dark desktop, 320px portrait and 800×360 landscape screenshots in .artifacts/verification/bell (original and compact). All six e2e/homework.spec.ts activity cases passed including keyboard focus, touch dismissal, opening via padding, read acknowledgement, Back, approval and undo. Synthetic Chromium only.
+- UI approved — Independent visual_review agent inspected all twelve full screens and confirmed readable muted rows, mirrored controls, visible navigation and no clipped reports at any size.
 
 ## 2026-12-30 Asia/Damascus - Guardian access for siblings (J10)
 

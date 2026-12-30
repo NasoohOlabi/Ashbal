@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
-import { BarChart3, Bell, Check, ChevronRight, ClipboardList, Trophy } from 'lucide-react'
+import { BarChart3, Bell, Check, ChevronRight, ClipboardList, Trophy, X } from 'lucide-react'
 import { z } from 'zod'
 import {
   attendanceToday,
@@ -89,23 +89,20 @@ function acknowledge(userId: string, row: Notification) {
 export function HomeworkBell({ userId, course }: { userId: string; course: string }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
-  const [filter, setFilter] = useState('all')
-  const [pending, setPending] = useState<Decision>()
-  const [hidden, setHidden] = useState('')
-  const [failed, setFailed] = useState<Decision>()
-  const [undoApproval, setUndoApproval] = useState<Decision>()
   const bell = useRef<HTMLDetailsElement>(null)
+  function closeInbox() {
+    const panel = bell.current
+    if (!panel?.open) return
+    panel.open = false
+    panel.querySelector('summary')?.focus()
+  }
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
       const panel = bell.current
       if (panel?.open && !event.composedPath().includes(panel)) panel.open = false
     }
     const escape = (event: KeyboardEvent) => {
-      const panel = bell.current
-      if (panel?.open && event.key === 'Escape') {
-        panel.open = false
-        panel.querySelector('summary')?.focus()
-      }
+      if (event.key === 'Escape') closeInbox()
     }
     document.addEventListener('pointerdown', dismiss, true)
     document.addEventListener('keydown', escape)
@@ -115,39 +112,18 @@ export function HomeworkBell({ userId, course }: { userId: string; course: strin
     }
   }, [])
   const inbox = useHomework(
-    homeworkPath('notifications', { filter, course }),
+    homeworkPath('notifications', { filter: 'all', course }),
     userId,
     notificationsSchema,
   )
   const count = inbox.data?.unread ?? 0
   const label = ar ? `النشاط، ${count} غير مقروءة` : `Activity, ${count} unread`
-  async function approve(input: Decision) {
-    if (pending) return
-    setPending(input)
-    if (filter === 'outstanding' && input.operation === 'approve') setHidden(input.occurrence)
-    setFailed(undefined)
-    try {
-      const { results } = await decide(userId, [input])
-      const outcome = results[0]?.outcome
-      if (outcome?.status !== 'ok') throw new Error('Review changed')
-      setUndoApproval(
-        input.operation === 'approve'
-          ? {
-              ...input,
-              operation: 'undo',
-              revision: outcome.revision,
-              requestId: crypto.randomUUID(),
-            }
-          : undefined,
-      )
-      if (input.operation === 'undo') setHidden('')
-    } catch {
-      setHidden('')
-      setFailed(input)
-    } finally {
-      setPending(undefined)
-    }
-  }
+  const time = new Intl.DateTimeFormat(language, {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'Asia/Damascus',
+  })
+  const closeLabel = ar ? 'إغلاق' : 'Close'
   if (inbox.error instanceof HomeworkError && inbox.error.status === 404) return null
   return (
     <details className="homework-bell" ref={bell}>
@@ -160,26 +136,11 @@ export function HomeworkBell({ userId, course }: { userId: string; course: strin
         )}
       </summary>
       <div className="homework-inbox">
-        <h2>{ar ? 'النشاط' : 'Activity'}</h2>
-        <div className="homework-controls">
-          {[
-            ['all', 'All', 'الكل'],
-            ['unread', 'Unread', 'غير مقروءة'],
-            ['outstanding', 'Needs review', 'تحتاج مراجعة'],
-          ].map(([value, en, arabic]) => (
-            <button
-              type="button"
-              className="secondary"
-              key={value}
-              aria-pressed={filter === value}
-              onClick={() => {
-                setFilter(value)
-                setHidden('')
-              }}
-            >
-              {ar ? arabic : en}
-            </button>
-          ))}
+        <div className="homework-inbox-heading">
+          <h2>{ar ? 'النشاط' : 'Activity'}</h2>
+          <button type="button" aria-label={closeLabel} title={closeLabel} onClick={closeInbox}>
+            <X size={18} aria-hidden="true" />
+          </button>
         </div>
         {!!inbox.error && (
           <p role="alert">
@@ -189,104 +150,49 @@ export function HomeworkBell({ userId, course }: { userId: string; course: strin
             </button>
           </p>
         )}
-        {failed && (
-          <p role="alert">
-            {ar ? 'تعذر التأكيد. تحقق من أحدث سجل.' : 'Could not confirm. Check the latest report.'}{' '}
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                setFailed(undefined)
-                inbox.retry()
-              }}
-            >
-              {ar ? 'تحديث' : 'Refresh'}
-            </button>
-          </p>
-        )}
         {inbox.data?.rows.length === 0 && <p>{ar ? 'لا نشاط هنا.' : 'No activity here.'}</p>}
-        {undoApproval && (
+        {inbox.data?.rows.map((row) => (
           <button
-            className="secondary"
-            disabled={!!pending}
-            onClick={() => void approve(undoApproval)}
+            key={row.id}
+            type="button"
+            className="homework-notification"
+            data-unread={row.unread}
+            onClick={() => {
+              if (bell.current) bell.current.open = false
+              void acknowledge(userId, row)
+                .then(inbox.retry)
+                .catch(() => undefined)
+              openChildView({
+                view: 'homework',
+                homeworkView: 'summary',
+                homeworkOccurrence: row.id,
+                course: row.courseId,
+                homeworkDate: row.date,
+              })
+            }}
           >
-            {ar ? 'تراجع' : 'Undo'}
+            <span className="homework-notice-title">
+              <strong>
+                {row.unread && <span className="sr-only">{ar ? 'غير مقروءة' : 'Unread'} · </span>}
+                <bdi>{row.student}</bdi>
+              </strong>
+              <time dateTime={row.reportedAt}>{time.format(new Date(row.reportedAt))}</time>
+            </span>
+            <span>
+              {row.corrected
+                ? ar
+                  ? 'تعديل الواجب'
+                  : 'Homework updated'
+                : ar
+                  ? 'تسليم واجب'
+                  : 'Homework submitted'}{' '}
+              · {formatGrade(row.grade, language)}
+            </span>
+            <small>
+              <bdi>{row.courseName}</bdi> · {formatDay(row.date, language)}
+            </small>
           </button>
-        )}
-        {inbox.data?.rows
-          .filter((row) => row.id !== hidden || !row.outstanding)
-          .map((row) => (
-            <div className="homework-notification" key={row.id} data-unread={row.unread}>
-              <button
-                type="button"
-                className="homework-text-button"
-                onClick={() => {
-                  if (bell.current) bell.current.open = false
-                  void acknowledge(userId, row)
-                    .then(inbox.retry)
-                    .catch(() => undefined)
-                  openChildView({
-                    view: 'homework',
-                    homeworkView: 'summary',
-                    homeworkOccurrence: row.id,
-                    course: row.courseId,
-                    homeworkDate: row.date,
-                  })
-                }}
-              >
-                <strong>
-                  <bdi>{row.student}</bdi>
-                </strong>
-                <small>
-                  <bdi>{row.courseName}</bdi> · {formatDay(row.date, language)} ·{' '}
-                  {formatGrade(row.grade, language)}
-                </small>
-                <small>
-                  {row.corrected ? (ar ? 'معدّل' : 'Changed') : ar ? 'جديد' : 'Submitted'} ·{' '}
-                  {new Intl.DateTimeFormat(language, {
-                    hour: 'numeric',
-                    minute: '2-digit',
-                    timeZone: 'Asia/Damascus',
-                  }).format(new Date(row.reportedAt))}
-                </small>
-              </button>
-              {row.outstanding && (
-                <button
-                  type="button"
-                  className="secondary icon-button"
-                  disabled={pending?.occurrence === row.id}
-                  aria-label={ar ? `تأكيد ${row.student}` : `Confirm ${row.student}`}
-                  title={ar ? 'تأكيد' : 'Confirm'}
-                  onClick={() => void approve(command(row, 'approve'))}
-                >
-                  <Check size={19} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          ))}
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            if (bell.current) bell.current.open = false
-            openChildView({
-              view: 'points',
-              pointsView: 'homework',
-              pointsAction: '',
-              homeworkDate: '',
-              homeworkFrom: '',
-              homeworkAssignment: '',
-              homeworkView: '',
-              homeworkOccurrence: '',
-              course: course || 'all',
-              homeworkGroup: '',
-              student: '',
-            })
-          }}
-        >
-          {ar ? 'مراجعة الواجبات' : 'Review homework'} <bdi>{inbox.data?.outstanding ?? 0}</bdi>
-        </button>
+        ))}
       </div>
     </details>
   )

@@ -1067,15 +1067,16 @@ for (const language of ['en', 'ar'] as const) {
   }, testInfo) => {
     const ar = language === 'ar'
     if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 780 })
-    await page.addInitScript(
-      (value) => localStorage.setItem('halaqa-language-preference', value),
-      language,
-    )
+    await page.addInitScript((value) => {
+      localStorage.setItem('halaqa-language-preference', value)
+      localStorage.setItem('halaqa-theme', value === 'ar' ? 'dark' : 'light')
+    }, language)
     await mockSyntheticNotebook(page, { role: 'teacher' })
     await page.route('**/api/points/records?*', (route) =>
       route.fulfill({ json: { records: [], nextBefore: null } }),
     )
     let approved = false
+    let read = false
     await page.route('**/api/homework/**', (route) => {
       const url = new URL(route.request().url())
       const notice = {
@@ -1089,7 +1090,7 @@ for (const language of ['en', 'ar'] as const) {
         pending: approved ? [] : ['fajr'],
         reportRevision: assignment,
         revision: assignment,
-        unread: !approved,
+        unread: !read && !approved,
         reportedAt: new Date().toISOString(),
         corrected: false,
         grade: 80,
@@ -1102,6 +1103,35 @@ for (const language of ['en', 'ar'] as const) {
         assignment,
         label,
         student: student.name,
+      }
+      if (url.pathname.endsWith('/notifications/read')) {
+        expect(route.request().postDataJSON()).toEqual({
+          occurrence: assignment,
+          reportRevision: assignment,
+        })
+        read = true
+        return route.fulfill({ json: { ok: true } })
+      }
+      if (url.pathname.endsWith('/notifications')) {
+        expect(url.searchParams.get('filter')).toBe('all')
+        return route.fulfill({
+          json: {
+            rows: [
+              notice,
+              {
+                ...notice,
+                id: '10000000-0000-4000-8000-000000000057',
+                student: ar ? 'سليم أحمد' : 'Sam Ali',
+                unread: false,
+                corrected: true,
+                reportedAt: new Date(Date.now() - 3600000).toISOString(),
+              },
+            ],
+            unread: notice.unread ? 1 : 0,
+            outstanding: 2,
+            next: null,
+          },
+        })
       }
       if (url.pathname.endsWith('/decisions')) {
         const [decision] = route.request().postDataJSON()
@@ -1141,23 +1171,36 @@ for (const language of ['en', 'ar'] as const) {
     })
     const inbox = page.locator('.homework-inbox')
     await bell.click()
-    await expect(inbox.locator('.homework-notification')).toBeVisible()
+    await expect(inbox.locator('.homework-notification')).toHaveCount(2)
     await testInfo.attach('activity-' + language, {
       body: await page.screenshot({ scale: 'css' }),
       contentType: 'image/png',
     })
-    await inbox.getByRole('button', { name: ar ? 'الكل' : 'All', exact: true }).click()
+    const update = inbox.getByRole('button', { name: /Unread|غير مقروءة/ })
+    await expect(update).toContainText(student.name)
+    await expect(inbox.getByRole('button')).toHaveCount(3)
+    await inbox.getByRole('heading').click()
     await expect(inbox).toBeVisible()
-    if (testInfo.project.use.hasTouch) await page.touchscreen.tap(6, 150)
-    else await page.mouse.click(6, 150)
+    const outsideX = ar ? 6 : (page.viewportSize()?.width ?? 320) - 6
+    if (testInfo.project.use.hasTouch) await page.touchscreen.tap(outsideX, 150)
+    else await page.mouse.click(outsideX, 150)
     await expect(inbox).toBeHidden()
     await bell.click()
-    await inbox.getByRole('button', { name: ar ? 'الكل' : 'All', exact: true }).focus()
+    await inbox.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).focus()
+    await page.keyboard.press('Tab')
+    await expect(update).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(inbox).toBeHidden()
     await expect(bell).toBeFocused()
     await bell.click()
-    await page.getByRole('button', { name: ar ? 'مراجعة الواجبات 1' : 'Review homework 1' }).click()
+    await update.click({ position: { x: 6, y: 12 } })
+    await expect(inbox).toBeHidden()
+    await expect(
+      page.getByRole('region', { name: ar ? 'تفاصيل الواجب' : 'Report details' }),
+    ).toBeVisible()
+    await expect.poll(() => read).toBe(true)
+    expect(approved).toBe(false)
+    await page.goBack()
     await expect(page).toHaveURL(
       (url) =>
         url.searchParams.get('view') === 'points' &&
@@ -1189,33 +1232,15 @@ for (const language of ['en', 'ar'] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await pending.getByRole('button', { name: ar ? 'تراجع' : 'Undo' }).click()
     await expect(pending.getByText(student.name)).toBeVisible()
-    await page
-      .getByLabel(ar ? 'النشاط، 1 غير مقروءة' : 'Activity, 1 unread', { exact: true })
-      .click()
-    await page
-      .getByRole('button', { name: ar ? 'تحتاج مراجعة' : 'Needs review', exact: true })
-      .click()
-    await page
-      .locator('.homework-inbox')
-      .getByRole('button', {
-        name: ar ? `تأكيد ${student.name}` : `Confirm ${student.name}`,
-        exact: true,
-      })
-      .click()
-    await expect(
-      page.getByLabel(ar ? 'النشاط، 0 غير مقروءة' : 'Activity, 0 unread', { exact: true }),
-    ).toBeVisible()
-    await expect(
-      page.locator('.homework-inbox').getByRole('button', {
-        name: ar ? `تأكيد ${student.name}` : `Confirm ${student.name}`,
-        exact: true,
-      }),
-    ).toHaveCount(0)
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    ).toBe(true)
-    await page
-      .getByLabel(ar ? 'النشاط، 0 غير مقروءة' : 'Activity, 0 unread', { exact: true })
+    const readBell = page.getByLabel(ar ? 'النشاط، 0 غير مقروءة' : 'Activity, 0 unread', {
+      exact: true,
+    })
+    await readBell.click()
+    await expect(inbox.locator('.homework-notification[data-unread="false"]')).toHaveCount(2)
+    await inbox.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).click()
+    await expect(readBell).toBeFocused()
+    await pending
+      .getByRole('button', { name: ar ? `تأكيد ${student.name}` : `Confirm ${student.name}` })
       .click()
     await reviewed.getByText(student.name).click()
     await expect(
