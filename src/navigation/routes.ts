@@ -6,17 +6,13 @@ import { z } from 'zod'
 import { appViewQueryKeys } from '../appViewQueryKeys'
 import { telegramConversationIdSchema } from '../../shared/telegram-conversations'
 
-declare const routeHrefBrand: unique symbol
+const routeHrefSchema = z.string().startsWith('?').brand<'RouteHref'>()
 
 /**
  * Branded relative route URL produced exclusively from a validated `AppRoute`.
  * Prevents arbitrary or unvalidated raw strings from being passed where a typed route href is required.
  */
-export type RouteHref = string & { readonly [routeHrefBrand]: true }
-
-function brandRouteHref(href: string): RouteHref {
-  return href as RouteHref
-}
+export type RouteHref = z.infer<typeof routeHrefSchema>
 
 export const pageSchema = z.enum(['home', 'app'])
 export const workspaceViewSchema = z.enum([
@@ -1490,7 +1486,7 @@ export function routeHref(route: AppRoute, baseSearch?: string): RouteHref {
   }
   const canonical = orderRouteParams(sanitizeRouteSearch(params))
   const serialized = canonical.toString()
-  return brandRouteHref(serialized ? `?${serialized}` : '?page=home')
+  return routeHrefSchema.parse(serialized ? `?${serialized}` : '?page=home')
 }
 
 export const parseRoute = parseAppRoute

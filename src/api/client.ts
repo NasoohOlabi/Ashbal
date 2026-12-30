@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { accountFetch } from '../accountRequest'
+import { apiQueryString } from '../navigation/apiQueryString'
 import type { ApiEndpoint, GetEndpoint, PostEndpoint } from './endpoints'
 
 export class ApiError extends Error {
@@ -71,11 +72,7 @@ async function send(
     const parsed = endpoint.query.safeParse(options.query)
     if (!parsed.success)
       return { ok: false, error: new ApiError(0, 'invalid_request', false, parsed.error.issues) }
-    const params = new URLSearchParams()
-    for (const [key, value] of Object.entries(parsed.data ?? {})) {
-      if (value !== undefined) params.set(key, String(value))
-    }
-    if (params.size) path += '?' + params
+    path += apiQueryString(parsed.data ?? {})
     pending = accountFetch(
       path,
       userId,
