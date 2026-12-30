@@ -8,7 +8,12 @@ import { acceptSyntheticSync } from './syntheticSync'
 // Browser route interception and "offline" emulation can bypass the worker.
 export function createNotebookOrigin() {
   const { snapshot, teacher, session } = createSyntheticNotebook({ role: 'teacher' })
-  const writes: { path: string; method?: string; origin?: string; referer?: string }[] = []
+  const writes: {
+    path: string
+    method?: string | undefined
+    origin?: string | undefined
+    referer?: string | undefined
+  }[] = []
   const device = {
     snapshot,
     signedIn: true,
@@ -27,12 +32,7 @@ export function createNotebookOrigin() {
       }
       if (path === '/api/device-accounts/switch' || path === '/api/attendance/sync') {
         const { origin, referer } = request.headers
-        writes.push({
-          path,
-          ...(request.method !== undefined ? { method: request.method } : {}),
-          ...(origin !== undefined ? { origin } : {}),
-          ...(referer !== undefined ? { referer } : {}),
-        })
+        writes.push({ path, method: request.method, origin, referer })
         if (request.method !== 'POST' || origin !== 'http://' + request.headers.host) {
           return send({}, 403)
         }
