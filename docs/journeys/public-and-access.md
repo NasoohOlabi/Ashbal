@@ -2,6 +2,14 @@
 
 My attendance pairs a book with memorization, a star with points and a calendar with the empty attendance message. The overview shows a suggested next page and the selected course's points total. The suggestion uses the latest complete page by memorization date, breaking ties by database sequence. Check 604 → 603 → 602 for backward progress and a fresh start at 582 → 583. Skip complete pages across courses and reverse at the end if necessary. This suggestion is separate from teacher assignments. If no page is available, no suggestion is shown. These values require a connection; points-disabled courses hide their total and leave the row static. Otherwise the entire My points row opens the selected course’s breakdown, even at zero points. The star, label, total and padding share one keyboard-accessible target.
 
+### Guardian access
+
+In [the roster journey](../../e2e/rosterAccountJourney.ts), open a student with a shared primary WhatsApp number. Verify the administrator sees both normalized matches and must select at least two, confirm guardianship, create a private invitation and then revoke access. Check narrow portrait and [Android landscape](../../e2e/mobile-landscape.spec.ts) in English and Arabic.
+
+In [the role checks](../../e2e/roles.spec.ts), open My children with present, absent and unrecorded attendance. Open a card by keyboard, switch names, reload, return to the overview and open the empty child using the card padding. Interrupt the read and verify a retry restores the family list. Compare the ordinary student overview. The [database test](../../rust-sync/src/admin_accounts/roster_tests.rs) covers authorization, new unapproved contacts, stale approval, password sign-in, suspension and revocation.
+
+### Student portal
+
 See the [user journey sitemap](../user-journey-sitemap.md) and [Halaqa feature map](../../.agents/skills/verify-halaqa/features/README.md).
 
 For J10, the [Oxlint fixtures](../../tests/oxlint-ashbal.test.ts) catch standalone generic destination buttons such as “View” and “التفاصيل”. Check the full My points row with the keyboard as well. Static analysis cannot verify its focus target or clickable area.

@@ -228,10 +228,14 @@ impl Api {
         let Ok(tx) = client.transaction().await else {
             return false;
         };
-        let Ok(Some(grant)) = access::load(&tx, expected).await else {
-            return false;
+        let allowed = match access::load(&tx, expected).await {
+            Ok(Some(grant)) => !grant.requires_setup(),
+            Ok(None) => crate::guardian::active(&tx, expected)
+                .await
+                .unwrap_or(false),
+            Err(_) => false,
         };
-        !grant.requires_setup() && tx.commit().await.is_ok()
+        allowed && tx.commit().await.is_ok()
     }
 }
 
@@ -691,6 +695,38 @@ async fn notebook_slice(
     Ok(Some(staff_reads::NotebookSlice { events, focus }))
 }
 
+pub(crate) async fn project_attendance(
+    tx: &tokio_postgres::Transaction<'_>,
+    student: &str,
+    name: &str,
+    group: &str,
+) -> Result<Value, Error> {
+    let group_name = async {
+        tx.query_one(
+                    "SELECT COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') FROM students s WHERE s.id=$1::text::uuid",
+                    &[&student],
+                ).await.map_err(Error::from)
+    };
+    let (mut attendance, row, session_dates) = tokio::try_join!(
+        async {
+            ledger::student_attendance(tx, student, name, group)
+                .await
+                .map_err(Error::Other)
+        },
+        group_name,
+        async {
+            notebook_student::peer_session_dates(tx, student)
+                .await
+                .map_err(Error::from)
+        },
+    )?;
+    attendance["student"]["groupName"] = json!(row.get::<_, String>(0));
+    ledger::attach_student_courses(tx, student, &mut attendance, session_dates)
+        .await
+        .map_err(Error::Other)?;
+    Ok(attendance)
+}
+
 async fn authorized(
     state: &Api,
     parts: &Parts,
@@ -792,6 +828,11 @@ async fn authorized(
             .await?;
     }
     let Some(mut grant) = access::load_with_lock(&tx, subject, !read_only).await? else {
+        if matches!(route, Route::Me | Route::StudentAttendance) {
+            let result = crate::guardian::read(&tx, subject, matches!(route, Route::Me)).await?;
+            tx.commit().await?;
+            return Ok(json_reply(StatusCode::OK, result));
+        }
         return Ok(error(StatusCode::FORBIDDEN, "Forbidden"));
     };
     grant.enable_browser_scope();
@@ -1080,30 +1121,7 @@ async fn authorized(
                 return Err(Error::Forbidden);
             };
             let student = grant.id();
-            let group_name = async {
-                tx.query_one(
-                    "SELECT COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') FROM students s WHERE s.id=$1::text::uuid",
-                    &[&student],
-                ).await.map_err(Error::from)
-            };
-            let (mut attendance, row, session_dates) = tokio::try_join!(
-                async {
-                    ledger::student_attendance(&tx, student, name, group)
-                        .await
-                        .map_err(Error::Other)
-                },
-                group_name,
-                async {
-                    notebook_student::peer_session_dates(&tx, student)
-                        .await
-                        .map_err(Error::from)
-                },
-            )?;
-            attendance["student"]["groupName"] = json!(row.get::<_, String>(0));
-            ledger::attach_student_courses(&tx, student, &mut attendance, session_dates)
-                .await
-                .map_err(Error::Other)?;
-            attendance
+            project_attendance(&tx, student, name, group).await?
         }
         Route::Write if path.starts_with("/api/admin/") => {
             if !grant.is_admin() || !grant.can_read() || !grant.can_write() {

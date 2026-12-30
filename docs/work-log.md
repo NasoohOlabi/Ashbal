@@ -1,5 +1,15 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Guardian access for siblings (J10)
+
+Families sharing a primary WhatsApp number can receive one private invitation after administrator confirmation. The new browser identity can only read the attendance projection for approved children and manage its profile. Existing student accounts stay separate. A prerequisite commit applies the two Zod checks from b2c9b4da for the newly merged lint rules.
+
+- UI placement — Review students appears under Account access for shared numbers. Each child card opens history. The name selector changes children in place and the existing profile menu still switches logins.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/family-before and family-after. The family-ui3 run passed 23 checks across roles, mobile-landscape and table-pages, including the shared rosterAccountJourney.
+- UI approved — Independent visual_review agent inspected 40 complete screens and rechecked seven changed captures. All six single-student pairs were identical. The reviewer confirmed readable labels, mirrored chevrons, administrator confirmation controls and reachable landscape history.
+
+Migrated PostgreSQL passed 161 web tests and seven shared tests. Browser evidence uses synthetic records and emulated phones. No real invitations were sent. The guardian projection requires a connection. Selective transfers omit these links.
+
 ## 2026-12-30 Asia/Damascus - Edit published homework wording (J47)
 
 Administrators can correct bilingual text without changing grading or creating another assignment. The existing schedule operation preserves submitted reports and follows the latest text in the saved form only when it has no independent changes. The card shows the upcoming title when a rename is scheduled.
