@@ -1,10 +1,14 @@
 # Work log
 
-## 2026-12-30 Asia/Damascus - Guard against physical CSS directions
+## 2026-12-30 Asia/Damascus - Edit published homework wording (J47)
 
-Added `bun run lint:css` to lint and verification so new physical declarations get logical replacements with file and line numbers. The baseline records 25 existing declarations in 10 of 45 stylesheets. Removing a declaration or file requires lowering or deleting its entry. Counts cannot distinguish a same-file replacement that leaves the total unchanged.
+Administrators can correct bilingual text without changing grading or creating another assignment. The existing schedule operation preserves submitted reports and follows the latest text in the saved form only when it has no independent changes. The card shows the upcoming title when a rename is scheduled.
 
-The frozen install, security setup and `bun run verify` passed with 559 tests passing and 20 skipped. The 32 guardrail cases include CLI failures and a live scan. Strict lint and the CSS check passed without warnings. The separate action lint reported five existing suggestions and Vite reported existing build warnings. No application styles or dependencies changed.
+- UI placement — The published assignment still opens one preview, with the pencil beside Close. Pause remains separate. Templates and archived records stay read-only.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/wording-before and wording-final, published-homework preview, edit and hint attachments in e2e/homework.spec.ts. All six administrator cases passed.
+- UI approved — Independent visual_review agent inspected 24 full screenshots and confirmed clear pencil focus, mirrored bilingual fields, accessible final hints and visible save and cancel controls.
+
+The migrated PostgreSQL web suite passed 159 tests including stale revision and grading rejection and retention of submitted marks. Browser checks used synthetic accounts and emulated phones.
 
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 
