@@ -42,9 +42,21 @@ function sanadReplica<T>(definition: RoleReplica<T>) {
     store: 'replicas',
     kind: definition.kind,
     role: definition.role === 'staff' ? (role) => role !== 'student' : definition.role,
-    localGrant,
+    localGrant: (userId) => {
+      const grant = localGrant(userId)
+      if (!grant) return null
+      return {
+        userId: grant.userId,
+        generation: grant.generation,
+        account: grant.account,
+        ...(grant.profileName !== undefined ? { profileName: grant.profileName } : {}),
+        ...(grant.queuesUnverified !== undefined
+          ? { queuesUnverified: grant.queuesUnverified }
+          : {}),
+      }
+    },
     parse: (value) => definition.schema.parse(value),
-    matches: definition.matches,
+    ...(definition.matches !== undefined ? { matches: definition.matches } : {}),
   })
 }
 

@@ -105,7 +105,7 @@ export function createAgentDelivery(
         question,
         lang,
         tools,
-        context,
+        ...(context ? { context } : {}),
         call: async (name, args) => {
           if (!valid()) throw new Error('Access changed')
           called.add(name)

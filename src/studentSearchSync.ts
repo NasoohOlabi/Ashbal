@@ -97,6 +97,7 @@ function readHintCache(key: string) {
     // A damaged or inaccessible cache can be replaced on the next authorized read.
   }
   removeHintCache(key)
+  return undefined
 }
 
 function removeHintCache(key: string) {

@@ -33,7 +33,7 @@ const compact = new WeakMap<object, z.infer<typeof compactSummarySchema>>()
 
 export const notebookSummarySchema = compactSummarySchema.transform((input, context) => {
   const { dates, students, enrollments, marks, receivedMinutes, notes } = input
-  const attendance: { value: Attendance; receivedAtMinute?: number }[] = []
+  const attendance: { value: Attendance; receivedAtMinute?: number | undefined }[] = []
   const noteCounts = new Map<string, number>()
   const invalid = () => {
     context.addIssue({ code: 'custom', message: 'Invalid notebook summary index' })

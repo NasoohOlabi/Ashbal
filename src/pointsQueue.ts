@@ -230,5 +230,6 @@ export async function replayPointWrites(
       if (error instanceof SyncRequestError) return error.reason
       throw error
     }
+    return undefined
   })
 }

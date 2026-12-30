@@ -32,7 +32,7 @@ async function pointsFixtures(
     courses,
   }: { retryManual?: boolean; courses?: (typeof secondCourse)[] } = {},
 ) {
-  await mockSyntheticNotebook(page, { courses })
+  await mockSyntheticNotebook(page, courses ? { courses } : {})
   await page.route('**/api/points/usage', (route) => route.fulfill({ json: { ok: true } }))
   await page.route('**/api/memorization?*', (route) => route.fulfill({ json: { pages: [] } }))
   const writes: unknown[] = []

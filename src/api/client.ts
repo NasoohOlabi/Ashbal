@@ -3,7 +3,7 @@ import { accountFetch } from '../accountRequest'
 import type { ApiEndpoint, GetEndpoint, PostEndpoint } from './endpoints'
 
 export class ApiError extends Error {
-  readonly name = 'ApiError'
+  override readonly name = 'ApiError'
   constructor(
     readonly status: number,
     readonly code: string,

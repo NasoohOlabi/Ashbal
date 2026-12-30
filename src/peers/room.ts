@@ -35,9 +35,11 @@ export function createRoom({
     update(state) {
       update({
         ...state,
-        devices: state.devices.map((device) =>
-          device.phase === 'connected' ? { ...device, role: roles.get(device.slot) } : device,
-        ),
+        devices: state.devices.map((device) => {
+          if (device.phase !== 'connected') return device
+          const role = roles.get(device.slot)
+          return role !== undefined ? { ...device, role } : device
+        }),
       })
     },
     connected,

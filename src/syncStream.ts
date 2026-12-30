@@ -38,7 +38,7 @@ export function subscribeWorkspaceChanges(
   options?: { skipLedger?: boolean; skipInitial?: boolean },
 ): () => void {
   const stop = workspaceStream().subscribeChanges(userId, refresh, {
-    skipInitial: options?.skipInitial,
+    ...(options?.skipInitial !== undefined ? { skipInitial: options.skipInitial } : {}),
     acceptsHint: (hint) => hint !== 'ledger' || !options?.skipLedger,
   })
   const stopGuard = keepFullRepairOnLedger(userId)

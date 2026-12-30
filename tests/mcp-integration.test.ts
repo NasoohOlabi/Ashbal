@@ -428,7 +428,7 @@ integration(
     const form = (url: string, body: Record<string, string>, headers?: HeadersInit) =>
       fetch(url, {
         method: 'POST',
-        headers,
+        ...(headers ? { headers } : {}),
         body: new URLSearchParams({ client_id: clientId, ...body }),
       })
     const exchange = {

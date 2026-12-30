@@ -1454,7 +1454,11 @@ export function createHandler(
           let savedProfile = currentProfile
           if (operation.kind === 'profile-v1' && currentProfile) {
             const fields = profileConflicts(currentProfile, operation)
-            const nextProfile = { ...currentProfile, ...operation.changes }
+            const nextProfile = { ...currentProfile }
+            for (const field of profileFields) {
+              const value = operation.changes[field]
+              if (value !== undefined) Object.assign(nextProfile, { [field]: value })
+            }
             savedProfile = nextProfile
             const name = [nextProfile.firstName, nextProfile.lastName].filter(Boolean).join(' ')
             if (name.length > 200)
