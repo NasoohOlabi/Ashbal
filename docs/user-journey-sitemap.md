@@ -1,5 +1,7 @@
 # Ashbal user journey sitemap
 
+For J10, pair the [whole-row navigation check](journeys/public-and-access.md) with the [Oxlint tests](../tests/oxlint-ashbal.test.ts) for generic destination buttons in English and Arabic.
+
 J10, J23, J28 and J30 cover [course selection and credit](journeys/notebook-and-courses.md). Check old aggregate links, offline Points saves, unavailable courses and the administrator’s general roster. Check [pending attendance retries after student deactivation](../.agents/skills/verify-halaqa/features/assigned.md). J45 covers [homework in the selected course](journeys/homework.md).
 
 Verify [homepage, sign-in, launcher and notebook identity](journeys/public-and-access.md#site-identity) separately for each [deployed masjid](masjid-customization.md).
