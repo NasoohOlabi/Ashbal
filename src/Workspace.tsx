@@ -843,6 +843,7 @@ function Notebook({
     <TeacherStudentScope
       value={query.studentScope}
       includeInactive={tab === 'roster'}
+      studentCount={tab === 'dashboard' ? rosterStudentCount : undefined}
       onChange={(studentScope) =>
         setQuery({
           studentScope,
@@ -1253,12 +1254,13 @@ function Notebook({
         {tab === 'dashboard' && query.view !== 'courses' && query.view !== 'student' && (
           <WorkspacePageHeader
             title={t('Attendance & notes')}
-            toolbar={scopePicker}
             actions={
-              <div className="workspace-count">
-                <strong>{rosterStudentCount}</strong>
-                <span>{t('Students')}</span>
-              </div>
+              scopePicker || (
+                <div className="workspace-count">
+                  <strong>{rosterStudentCount}</strong>
+                  <span>{t('Students')}</span>
+                </div>
+              )
             }
           />
         )}
