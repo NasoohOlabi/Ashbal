@@ -13,6 +13,8 @@ const studentId = fixtureId('student-1')
 const learner = 'Fixture learner 0001'
 const courseName = 'Fixture course 1'
 const fixtureDate = '2026-10-31'
+export const studentCalendarDay = (page) =>
+  page.locator(`.student-calendar-grid time[datetime="${fixtureDate}"]`)
 const workspace = '/?page=app'
 const attendance = (date = fixtureDate) =>
   `${workspace}&tab=attendance&course=${courseId}&date=${date}`
@@ -517,7 +519,7 @@ export const scenarios = [
   }),
   cached('student-portal', 'student', workspace, async (page, verify) => {
     await verify(heading(page, 'My attendance')).toBeVisible()
-    await verify(exact(page, fixtureDate).first()).toBeVisible()
+    await verify(studentCalendarDay(page)).toBeVisible()
     await verify(button(page, 'Students')).toHaveCount(0)
     await verify(notes(page)).toHaveCount(0)
   }),

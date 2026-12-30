@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
 import { chromium, firefox, webkit, devices, expect } from '@playwright/test'
 import { startOfflineMeter } from './meter.mjs'
-import { scenarios } from './offline-scenarios.mjs'
+import { scenarios, studentCalendarDay } from './offline-scenarios.mjs'
 import { finishOfflineWorker, partitionCases, readShard } from './offline-matrix.ts'
 
 const [label, proxyArg, appArg, fixture] = process.argv.slice(2)
@@ -128,7 +128,7 @@ async function prepare(page, role) {
     .toBe('activated')
   if (role === 'student') {
     await check(page.getByRole('heading', { name: 'My attendance' })).toBeVisible()
-    await check(page.getByText('2026-10-31', { exact: true }).first()).toBeVisible()
+    await check(studentCalendarDay(page)).toBeVisible()
   } else if (role !== 'visitor') {
     await check
       .poll(() => page.evaluate(() => Boolean(localStorage.getItem('halaqa-offline-access'))))
