@@ -4,6 +4,66 @@ import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 for (const locale of ['en', 'ar']) {
   test(
+    `dashboard student scope and count (${locale})`,
+    { tag: ['@landscape', '@offline'] },
+    async ({ page }, info) => {
+      const ar = locale === 'ar'
+      await page.addInitScript((language) => {
+        localStorage.setItem('halaqa-language-preference', language)
+        localStorage.setItem('halaqa-theme', 'dark')
+      }, locale)
+      if (info.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 })
+      const names = Array.from({ length: 18 }, (_, index) =>
+        ar ? `طالب تجريبي ${index + 1}` : `Sample Student ${index + 1}`,
+      )
+      const { students, teacher } = await mockSyntheticNotebook(page, { names, role: 'teacher' })
+      students.slice(0, 14).forEach((student) => {
+        student.teacherId = teacher.id
+      })
+      students.slice(14).forEach((student) => {
+        student.teacherId = null
+      })
+      students[17].active = false
+      await page.goto(`/?page=app&course=${courseId}`)
+      const header = page.locator('.workspace-page-header').filter({
+        has: page.getByRole('heading', { name: ar ? 'الحضور والملاحظات' : 'Attendance & notes' }),
+      })
+      const scope = header.getByRole('combobox', { name: ar ? 'نطاق الطلاب' : 'Student scope' })
+      const badge = header.locator('.student-scope-count')
+      await expect(scope).toHaveValue('')
+      await expect(badge).toHaveText('14')
+      await expect(scope).toHaveAccessibleDescription(ar ? 'الطلاب 14' : 'Students 14')
+      await expect(header.locator('.workspace-count')).toHaveCount(0)
+      await page.evaluate(() => document.fonts.ready)
+      await info.attach(`dashboard-student-scope-${locale}`, {
+        body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+        contentType: 'image/png',
+      })
+      await offlineCheckpoint(page)
+      await scope.selectOption('all')
+      await expect(badge).toHaveText('17')
+      await expect(header.locator('.student-scope-label')).toHaveText(
+        ar ? 'جميع الطلاب النشطين' : 'All active students',
+      )
+      await expect(page).toHaveURL(/[?&]studentScope=all\b/)
+      await page.reload()
+      await expect(scope).toHaveValue('all')
+      await expect(badge).toHaveText('17')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+        page.viewportSize()?.width,
+      )
+      if (info.project.name === 'mobile') {
+        await info.attach(`dashboard-all-students-${locale}`, {
+          body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+          contentType: 'image/png',
+        })
+      }
+      await scope.selectOption('')
+      await expect(badge).toHaveText('14')
+    },
+  )
+
+  test(
     `teachers start with their students and can reach other groups and former students (${locale})`,
     { tag: '@offline' },
     async ({ page }, info) => {

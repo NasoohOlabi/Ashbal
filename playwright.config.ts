@@ -69,6 +69,7 @@ export default defineConfig({
         '**/roles.spec.ts',
         '**/summary.spec.ts',
         '**/staff-settings-sync.spec.ts',
+        '**/teacher-student-scope.spec.ts',
         '**/workspace-edits.spec.ts',
         '**/qr-camera.spec.ts',
         '**/peer-stations.spec.ts',
