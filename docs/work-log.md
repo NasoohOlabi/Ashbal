@@ -5,7 +5,7 @@
 The advisory Oxlint pass flags common Lucide actions with visible labels or missing naming and tooltip attributes. Its regression test checks warning severity and a successful exit. The existing strict lint pass still rejects warnings.
 
 - UI placement — The administrator's Homework plus uses the same header position and icon style as the other Points tabs. Its localized name and tooltip identify the action.
-- UI evidence — EN/AR desktop, 320px portrait and 800×360 landscape before/after screenshots in .artifacts/verification/plus-before and .artifacts/verification/plus-final. All six administrator cases in e2e/homework.spec.ts passed with the icon, target size, title and course navigation checks.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/plus-before and .artifacts/verification/plus-final. All six administrator cases in e2e/homework.spec.ts passed with the icon, target size, title and course navigation checks.
 - UI approved — Independent reviewer visual_review inspected all six pairs and confirmed mirrored placement without clipping, overlap or changes to tabs, filters and navigation.
 
 ## 2026-12-30 Asia/Damascus - Keep points within one course
