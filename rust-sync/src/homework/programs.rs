@@ -267,10 +267,11 @@ pub(super) async fn list(tx: &Transaction<'_>) -> Result<Value, Error> {
         'versions',(SELECT jsonb_agg(jsonb_build_object('date',av.effective_on,'version',av.version,'rubric',v.rubric)
                     ORDER BY av.effective_on,av.version) FROM homework_assignment_versions av
                     JOIN homework_versions v USING(program_id,version) WHERE av.assignment_id=a.id)
-       ) ORDER BY a.starts_on DESC),'[]') FROM (SELECT * FROM homework_assignments ORDER BY starts_on DESC LIMIT 200) a),
-      (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name,id),'[]') FROM courses WHERE open),
+       ) ORDER BY a.starts_on DESC),'[]') FROM (SELECT h.* FROM homework_assignments h
+         JOIN courses c ON c.id=h.course_id AND c.points_enabled ORDER BY h.starts_on DESC LIMIT 200) a),
+      (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name,id),'[]') FROM courses WHERE open AND points_enabled),
       (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',g.id,'course',g.course_id,'name',g.name) ORDER BY g.name,g.id),'[]')
-        FROM groups g JOIN courses c ON c.id=g.course_id AND c.open)", &[]).await?;
+        FROM groups g JOIN courses c ON c.id=g.course_id AND c.open AND c.points_enabled)", &[]).await?;
     let templates: Vec<_> = presets::catalog()
         .into_iter()
         .map(|(id, rubric)| json!({"id":id,"rubric":rubric}))
@@ -591,7 +592,7 @@ async fn context(tx: &Transaction<'_>, candidate: &Candidate, lock: bool) -> Res
                 .query_opt(
                     &format!(
                         "SELECT name, homework_today()::text FROM courses
-              WHERE id=$1::text::uuid AND open{course_lock}"
+              WHERE id=$1::text::uuid AND open AND points_enabled{course_lock}"
                     ),
                     &[&schedule.course],
                 )
@@ -726,13 +727,17 @@ async fn assignment_context(
     expected: i32,
     lock: bool,
 ) -> Result<Value, Error> {
-    let lock = if lock { " FOR UPDATE OF a" } else { "" };
+    let lock = if lock {
+        " FOR SHARE OF c FOR UPDATE OF a"
+    } else {
+        ""
+    };
     let row = tx
         .query_opt(
             &format!(
                 "SELECT a.revision,a.paused,a.course_id::text,c.name
        FROM homework_assignments a JOIN courses c ON c.id=a.course_id
-       WHERE a.id=$1::text::uuid AND NOT a.retired{lock}"
+       WHERE a.id=$1::text::uuid AND c.points_enabled AND NOT a.retired{lock}"
             ),
             &[&id],
         )

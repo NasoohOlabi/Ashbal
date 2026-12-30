@@ -624,7 +624,8 @@ function Notebook({
   const { isConfirmedEvent } = ledger
   const selectedCourse = ledger.courses.find((course) => course.id === query.course)
   const pointsEnabled = selectedCourse?.pointsEnabled !== false
-  const disabledNotebookPoints = !!selectedCourse && !pointsEnabled && query.view === 'points'
+  const disabledNotebookPoints =
+    !pointsEnabled && (query.view === 'points' || query.view === 'homework')
   const disabledCourseSection =
     !pointsEnabled &&
     administrator &&

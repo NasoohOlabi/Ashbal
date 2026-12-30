@@ -187,7 +187,7 @@ export function StudentDetails({
           }
           actions={
             <>
-              {courseId && !offline && (
+              {selectedCourse && selectedCourse.pointsEnabled !== false && !offline && (
                 <button
                   className="icon-button"
                   aria-label={ar ? 'الواجبات' : 'Homework'}

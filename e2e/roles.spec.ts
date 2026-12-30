@@ -131,6 +131,10 @@ for (const language of ['en', 'ar']) {
           },
         }),
       )
+      const homeworkRequests: string[] = []
+      page.on('request', (request) => {
+        if (request.url().includes('/api/homework/')) homeworkRequests.push(request.url())
+      })
       let earlierHomeworkInCourse = false
       await page.route('**/api/homework/mine?*', (route) =>
         route.fulfill({
@@ -193,12 +197,10 @@ for (const language of ['en', 'ar']) {
       const ar = language === 'ar'
       const nav = page.locator('nav[data-student="true"]')
       const homeworkLabel = ar ? 'واجباتي' : 'My homework'
-      await expect(page.getByRole('region', { name: homeworkLabel })).toBeVisible()
-      await expect(overview).toContainText(ar ? 'لا توجد واجبات حالياً' : 'No homework assigned')
-      await expect(overview.locator('.student-suggestion, .student-score')).toHaveCount(0)
-      await expect(overview.getByRole('button')).toHaveCount(0)
+      await expect(page.locator('.student-empty')).toBeVisible()
+      await expect(overview).toHaveCount(0)
       await expect(nav.getByRole('button', { name: ar ? 'نقاطي' : 'My points' })).toBeDisabled()
-      await expect(nav.getByRole('button', { name: homeworkLabel })).toBeDisabled()
+      await expect(nav.getByRole('button', { name: homeworkLabel })).toHaveCount(0)
       await page.evaluate(() => document.fonts.ready)
       await expect(page.locator('.family-child')).toHaveCount(0)
       await page.screenshot({
@@ -218,14 +220,21 @@ for (const language of ['en', 'ar']) {
         contentType: 'image/png',
       })
 
+      await page.goto(`/?page=app&view=homework&course=${courseId}`)
+      await expect(page.locator('.student-empty')).toBeVisible()
+      await expect(page).not.toHaveURL(/view=homework/)
+      expect(homeworkRequests).toEqual([])
+
+      pointsEnabled = true
+      await page.reload()
+      await expect(overview).toContainText(ar ? 'لا توجد واجبات حالياً' : 'No homework assigned')
+      await expect(nav.getByRole('button', { name: homeworkLabel })).toBeDisabled()
       earlierHomeworkInCourse = true
       await page.reload()
       await expect(nav.getByRole('button', { name: homeworkLabel })).toBeEnabled()
-      await expect(overview).toHaveCount(0)
-      await expect(page.locator('.student-empty')).toBeVisible()
+      await expect(overview.locator('.student-homework-empty')).toHaveCount(0)
 
       earlierHomeworkInCourse = false
-      pointsEnabled = true
       await page.reload()
       const label = language === 'ar' ? 'نقاطي' : 'My points'
       await expect(overview).toContainText(new Intl.NumberFormat(language).format(582))

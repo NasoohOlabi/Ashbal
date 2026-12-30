@@ -379,29 +379,20 @@ for (const language of ['en', 'ar'] as const) {
         .locator('.workspace-course-menu')
         .getByRole('button', { name: 'Attendance only', exact: true })
         .click()
-      await expect(
-        page.getByText(
-          ar
-            ? 'لا واجبات منشورة لك في هذه الدورة.'
-            : 'No homework has been published for you in this course.',
-        ),
-      ).toBeVisible()
-      await expect(page).not.toHaveURL(/homeworkAssignment=/)
-      await expect(homeworkTab).toBeDisabled()
       const attendanceTab = page
         .locator('nav')
         .getByRole('button', { name: ar ? 'حضوري' : 'My attendance' })
-      await attendanceTab.click()
+      await expect(page).not.toHaveURL(/homeworkAssignment=|view=homework/)
       await expect(attendanceTab).toHaveAttribute('aria-current', 'page')
       await expect(switcher).toHaveText('Attendance only')
       await expect(page).toHaveURL(new RegExp('course=' + attendanceOnly))
-      await expect(page.locator('.student-homework-empty')).toBeVisible()
+      await expect(page.locator('.student-overview')).toHaveCount(0)
       await expect(page.locator('.student-suggestion, .student-score')).toHaveCount(0)
       await expect(page.locator('.student-history')).toBeVisible()
       await expect(
         page.locator('nav').getByRole('button', { name: ar ? 'نقاطي' : 'My points' }),
       ).toBeDisabled()
-      await expect(homeworkTab).toBeDisabled()
+      await expect(homeworkTab).toHaveCount(0)
       await testInfo.attach('attendance-after-homework', {
         body: await page.screenshot({
           animations: 'disabled',

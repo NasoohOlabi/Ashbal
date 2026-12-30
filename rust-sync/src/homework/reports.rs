@@ -12,7 +12,7 @@ use super::{
 use crate::{access::Grant, writes::Error};
 
 const STUDENT_SCOPE: &str = "
-  FROM homework_assignments a JOIN courses c ON c.id=a.course_id
+  FROM homework_assignments a JOIN courses c ON c.id=a.course_id AND c.points_enabled
   JOIN course_enrollments e ON e.course_id=c.id AND e.student_id=$1::text::uuid";
 
 #[derive(Deserialize)]
@@ -458,7 +458,7 @@ async fn project(
 const REVIEW_SCOPE: &str = "
   FROM homework_occurrences o JOIN course_enrollments e ON e.id=o.enrollment_id
   JOIN students s ON s.id=e.student_id JOIN homework_assignments a ON a.id=o.assignment_id
-  JOIN courses c ON c.id=a.course_id JOIN homework_versions v ON v.program_id=o.program_id AND v.version=o.version
+  JOIN courses c ON c.id=a.course_id AND c.points_enabled JOIN homework_versions v ON v.program_id=o.program_id AND v.version=o.version
   LEFT JOIN homework_read_receipts r ON r.occurrence_id=o.id AND r.reader=$3
   WHERE o.report_sequence IS NOT NULL AND s.deleted_at IS NULL
   AND ($1 OR homework_reviewer(e)=$2::text::uuid)";
@@ -626,7 +626,7 @@ pub(super) async fn summary(
     }
     let programs = tx.query("
       SELECT a.id::text, v.rubric->'label' AS label
-      FROM homework_assignments a JOIN LATERAL (
+      FROM homework_assignments a JOIN courses c ON c.id=a.course_id AND c.points_enabled JOIN LATERAL (
         SELECT v.rubric FROM homework_assignment_versions av JOIN homework_versions v USING(program_id,version)
         WHERE av.assignment_id=a.id ORDER BY effective_on DESC,version DESC LIMIT 1
       ) v ON true
@@ -669,7 +669,7 @@ pub(super) async fn summary(
           'future',calendar.day::date>homework_today(),'occurrence',o.id,'answers',o.answers,'official',o.official_answers,
           'pending',cardinality(o.pending),'rubric',v.rubric,'corrected',o.corrected) ORDER BY calendar.day)
       FROM members m JOIN homework_assignments a ON a.id=$4::text::uuid AND a.course_id=$1::text::uuid
-      JOIN courses c ON c.id=a.course_id
+      JOIN courses c ON c.id=a.course_id AND c.points_enabled
       CROSS JOIN generate_series($7::text::date::timestamp,$8::text::date::timestamp,'1 day') calendar(day)
       LEFT JOIN homework_occurrences o ON o.enrollment_id=m.id AND o.assignment_id=a.id AND o.report_on=calendar.day::date
       LEFT JOIN homework_versions v ON v.program_id=o.program_id AND v.version=o.version
@@ -739,7 +739,8 @@ async fn review_access(tx: &Transaction<'_>, grant: &Grant, occurrence: &str) ->
         .query_opt(
             "SELECT e.id::text,e.group_id::text FROM homework_occurrences o
         JOIN course_enrollments e ON e.id=o.enrollment_id JOIN students s ON s.id=e.student_id
-        WHERE o.id=$1::text::uuid AND s.deleted_at IS NULL FOR SHARE OF e,s",
+        JOIN courses c ON c.id=e.course_id AND c.points_enabled
+        WHERE o.id=$1::text::uuid AND s.deleted_at IS NULL FOR SHARE OF c,e,s",
             &[&occurrence],
         )
         .await?

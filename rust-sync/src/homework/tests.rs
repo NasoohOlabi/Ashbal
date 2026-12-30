@@ -401,6 +401,33 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
     let submission = json!({"draftRevision":partial["requestId"],"assignment":assignment,"date":day,"version":1,"expectedRevision":null,
         "requestId":"10000000-0000-4000-8000-000000000001","answers":items,"familyNote":"Synthetic <b>plain text</b>"});
     let submit = "/api/homework/submit";
+    let toggle = "UPDATE courses SET points_enabled=$2 WHERE id=$1::text::uuid";
+    tx.execute(toggle, &[&course, &false]).await.unwrap();
+    assert!(tx.query(&evening, &[]).await.unwrap().is_empty());
+    let mine = super::request(
+        &mut tx,
+        &pupil,
+        &student_actor,
+        "/api/homework/mine",
+        "",
+        &[],
+    )
+    .await
+    .unwrap();
+    assert_eq!(mine["assignments"], json!([]));
+    assert!(matches!(
+        super::request(
+            &mut tx,
+            &pupil,
+            &student_actor,
+            submit,
+            "",
+            &write(&submission)
+        )
+        .await,
+        Err(crate::writes::Error::NotFound)
+    ));
+    tx.execute(toggle, &[&course, &true]).await.unwrap();
     let saved = super::request(
         &mut tx,
         &pupil,
@@ -454,6 +481,17 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
     let first = &inbox["rows"][0];
     let read = json!({"occurrence":first["id"],"reportRevision":first["reportRevision"]});
     let ack = "/api/homework/notifications/read";
+    tx.execute(toggle, &[&course, &false]).await.unwrap();
+    let hidden = super::request(&mut tx, &staff, teacher_actor, notifications, "", &[])
+        .await
+        .unwrap();
+    assert_eq!(hidden["rows"], json!([]));
+    assert_eq!(hidden["unread"], 0);
+    assert!(matches!(
+        super::request(&mut tx, &staff, teacher_actor, ack, "", &write(&read)).await,
+        Err(crate::writes::Error::Forbidden)
+    ));
+    tx.execute(toggle, &[&course, &true]).await.unwrap();
     super::request(&mut tx, &staff, teacher_actor, ack, "", &write(&read))
         .await
         .unwrap();
