@@ -115,9 +115,9 @@ test(
       await teacher.reload()
       await expect(mark).toHaveAttribute('aria-pressed', 'true')
       await staff.setOffline(false)
-      await expect(
-        student.locator('.student-calendar-details [data-status="present"]'),
-      ).toBeVisible({
+      const details = student.locator('.student-calendar-details')
+      const present = details.locator('[data-status="present"]')
+      await expect(present).toBeVisible({
         timeout: 12000,
       })
       const result = await db.query(
@@ -133,7 +133,7 @@ test(
       })
       try {
         await student.reload()
-        await expect(student.getByRole('cell', { name: 'present', exact: true })).toBeVisible()
+        await expect(present).toBeVisible()
       } finally {
         held.resolve()
       }
@@ -147,7 +147,7 @@ test(
       await teacher.reload()
       await expect(mark).toHaveAttribute('aria-pressed', 'false')
       await staff.setOffline(false)
-      await expect(student.getByRole('cell', { name: 'present', exact: true })).toHaveCount(0, {
+      await expect(present).toHaveCount(0, {
         timeout: 12000,
       })
       const cleared = await db.query(
@@ -162,7 +162,7 @@ test(
       await expect(mark).toHaveAttribute('aria-pressed', 'false')
       await mark.click()
       await teacher.getByRole('button', { name: 'Record for this date', exact: true }).click()
-      await expect(student.getByRole('cell', { name: 'present', exact: true })).toBeVisible({
+      await expect(present).toBeVisible({
         timeout: 12000,
       })
       if (rustBinary) {
@@ -191,7 +191,7 @@ test(
         await confirm.click()
         const confirmation = await submitted
         expect(confirmation.ok()).toBe(true)
-        await expect(student.getByRole('cell', { name: 'excused', exact: true })).toBeVisible({
+        await expect(details.locator('[data-status="excused"]')).toBeVisible({
           timeout: 12000,
         })
         const replay = await staff.request.post('/api/assistant', {
