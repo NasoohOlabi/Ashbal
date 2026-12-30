@@ -1,10 +1,14 @@
 # Work log
 
-## 2026-12-30 Asia/Damascus - Branded domain ID and date primitives in shared/ids.ts
+## 2026-12-30 Asia/Damascus - Edit published homework wording (J47)
 
-Added zero-runtime-overhead Zod 4 branded primitives (`StudentId`, `CourseId`, `EnrollmentId`, `GroupId`, `EventId`, `TeacherId`, `UserId`, `IsoDate`, `IsoDateTime`, `Revision`, `AttendanceScopeKey`), parse/guard helpers, `formatAttendanceScopeKey`, and typed map indexing utilities in `shared/ids.ts`. Adopted the branded schemas and helpers across pure-TS `shared/` modules (`studentTrash.ts`, `telegram-grants.ts`, `offlineAttendance.ts`, `offlineStudent.ts`, `gradeSync.ts`, `workspaceEdits.ts`, `neon.ts`, `invitations.ts`, `telegram-conversations.ts`, `effectiveAttendance.ts`, `courseReadiness.ts`) and their server-side Zod boundary parsers without modifying any `.tsx`/UI files or changing wire shapes or validation rules. Kept `.tsx`-facing schemas compatible while exporting branded counterparts (`brandedStudentTrashActionSchema`, `brandedOfflineAttendanceOutcomeSchema`, `brandedMemorizationRecordSchema`, `brandedGroupMembershipSchema`) for the follow-up `.tsx` migration PR.
+Administrators can correct bilingual text without changing grading or creating another assignment. The existing schedule operation preserves submitted reports and follows the latest text in the saved form only when it has no independent changes. The card shows the upcoming title when a rename is scheduled.
 
-Verified with `bun run setup:security`, `bun run verify`, and `tests/domain-ids.test.ts` covering runtime validation and `@ts-expect-error` compile-time brand enforcement. No UI files were modified and no live/provider endpoints were exercised.
+- UI placement — The published assignment still opens one preview, with the pencil beside Close. Pause remains separate. Templates and archived records stay read-only.
+- UI evidence — EN/AR desktop, portrait, 800×360 before/after screenshots in .artifacts/verification/wording-before and wording-final, published-homework preview, edit and hint attachments in e2e/homework.spec.ts. All six administrator cases passed.
+- UI approved — Independent visual_review agent inspected 24 full screenshots and confirmed clear pencil focus, mirrored bilingual fields, accessible final hints and visible save and cancel controls.
+
+The migrated PostgreSQL web suite passed 159 tests including stale revision and grading rejection and retention of submitted marks. Browser checks used synthetic accounts and emulated phones.
 
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 

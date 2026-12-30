@@ -625,6 +625,55 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
     .await
     .unwrap();
     assert_eq!(result["saved"], true);
+    let mut edit = json!({"operation":"schedule","assignment":assignment,"expectedRevision":2,"rubric":draft,"effectiveOn":day});
+    edit["rubric"]["label"]["en"] = json!("Evening check-in");
+    edit["rubric"]["sections"][0]["items"][0]["guidance"] =
+        json!({"en":"Before bed","ar":"Before bed"});
+    let mut invalid = edit.clone();
+    invalid["rubric"]["cap"] = json!(11);
+    assert!(matches!(
+        super::programs::propose(
+            &tx,
+            "synthetic-admin",
+            serde_json::from_value(invalid).unwrap(),
+            false
+        )
+        .await,
+        Err(crate::writes::Error::Forbidden)
+    ));
+    let wording = super::programs::propose(
+        &tx,
+        "synthetic-admin",
+        serde_json::from_value(edit.clone()).unwrap(),
+        false,
+    )
+    .await
+    .unwrap();
+    let updated = super::programs::confirm(
+        &tx,
+        "synthetic-admin",
+        serde_json::from_value(json!({"proposal":wording["proposal"]})).unwrap(),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(updated["assignment"], assignment);
+    let catalog = super::programs::list(&tx).await.unwrap();
+    assert_eq!(catalog["programs"][0]["draft"], edit["rubric"]);
+    assert_eq!(
+        catalog["assignments"][0]["versions"][2]["rubric"],
+        edit["rubric"]
+    );
+    assert!(matches!(
+        super::programs::propose(
+            &tx,
+            "synthetic-admin",
+            serde_json::from_value(edit).unwrap(),
+            false
+        )
+        .await,
+        Err(crate::writes::Error::Conflict)
+    ));
     let pinned = super::request(
         &mut tx,
         &pupil,

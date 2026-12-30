@@ -1,7 +1,8 @@
 import { Dialog } from '@base-ui/react/dialog'
-import { Eye, Send, X } from 'lucide-react'
+import { Eye, Pencil, Send, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { z } from 'zod'
+import { WordingEditor, type EditTarget } from './WordingEditor'
 import { useLanguage } from '../useLanguage'
 import {
   formatDay,
@@ -26,11 +27,13 @@ function FormDialog({
   children,
   close,
   pending = false,
+  action,
 }: {
   title: string
   children: ReactNode
   close: () => void
   pending?: boolean
+  action?: ReactNode
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
@@ -42,6 +45,7 @@ function FormDialog({
         <Dialog.Popup className="grade-dialog homework-form-dialog" dir={ar ? 'rtl' : 'ltr'}>
           <header className="homework-card-header">
             <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
+            {action}
             <Dialog.Close
               className="icon-button"
               aria-label={closeLabel}
@@ -58,11 +62,49 @@ function FormDialog({
   )
 }
 
-export function FormPreview({ form, close }: { form: Form; close: () => void }) {
+export function FormPreview({
+  form,
+  close,
+  edit,
+}: {
+  form: Form
+  close: () => void
+  edit?: EditTarget
+}) {
+  const [editing, setEditing] = useState(false)
+  const [pending, setPending] = useState(false)
   const { language } = useLanguage()
   const ar = language === 'ar'
+  const editLabel = ar ? 'تعديل النصوص' : 'Edit wording'
+  if (editing && edit)
+    return (
+      <FormDialog title={editLabel} close={close} pending={pending}>
+        <WordingEditor
+          form={form}
+          target={edit}
+          pending={pending}
+          setPending={setPending}
+          cancel={() => setEditing(false)}
+        />
+      </FormDialog>
+    )
   return (
-    <FormDialog title={form.label[language]} close={close}>
+    <FormDialog
+      title={form.label[language]}
+      close={close}
+      action={
+        edit && (
+          <button
+            className="icon-button ms-auto"
+            aria-label={editLabel}
+            title={editLabel}
+            onClick={() => setEditing(true)}
+          >
+            <Pencil size={19} aria-hidden="true" />
+          </button>
+        )
+      }
+    >
       <Dialog.Description className="muted homework-icon-label">
         <Eye size={16} aria-hidden="true" />
         {ar ? 'معاينة النموذج' : 'Form preview'}
@@ -84,11 +126,13 @@ export function FormPreview({ form, close }: { form: Form; close: () => void }) 
                       ? `${item.min}–${item.max} · ${item.lowLabel[language]} / ${item.highLabel[language]}`
                       : `${item.target} ${item.unit[language]}`}
                 </span>
+                {item.guidance && <span>{item.guidance[language]}</span>}
               </li>
             ))}
           </ul>
         </section>
       ))}
+      {form.noteGuidance && <p>{form.noteGuidance[language]}</p>}
     </FormDialog>
   )
 }
