@@ -1,4 +1,6 @@
-# Work log
+# Work log (archived)
+
+This file is historical. Record new verification results and [visual reviews](../CONTRIBUTING.md#visual-review) in the pull request.
 
 ## 2026-12-30 Asia/Damascus - Edit published homework wording (J47)
 
