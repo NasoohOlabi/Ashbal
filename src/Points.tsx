@@ -697,10 +697,13 @@ export function Points({
       : pointsView === 'manual'
         ? tr('Add manual points', 'إضافة نقاط يدوية')
         : tr('Add CST', 'إضافة سبر أوقاف')
+  const createHomeworkLabel = tr('Create homework', 'إنشاء واجب')
   const createHomework = administrator && canWrite && !offline && (
     <Button
       type="button"
-      className="primary inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap"
+      className="primary icon-button"
+      aria-label={createHomeworkLabel}
+      title={createHomeworkLabel}
       onClick={() =>
         openChildView({
           view: 'homework',
@@ -716,8 +719,7 @@ export function Points({
         })
       }
     >
-      <Plus size={18} aria-hidden="true" />
-      {tr('Create homework', 'إنشاء واجب')}
+      <Plus aria-hidden="true" />
     </Button>
   )
   function assignedTeacher(studentId: string) {

@@ -697,7 +697,13 @@ for (const language of ['en', 'ar'] as const) {
     ).toBeVisible()
     const create = page.getByRole('button', { name: ar ? 'إنشاء واجب' : 'Create homework' })
     await expect(create).toBeInViewport({ ratio: 1 })
-    await expect(create).toHaveText(ar ? 'إنشاء واجب' : 'Create homework')
+    await expect(create).toHaveText('')
+    await expect(create).toHaveAttribute('title', ar ? 'إنشاء واجب' : 'Create homework')
+    await expect(create.locator('svg.lucide-plus')).toBeVisible()
+    const box = await create.boundingBox()
+    expect(box?.width).toBeGreaterThanOrEqual(44)
+    expect(box?.height).toBeGreaterThanOrEqual(44)
+    await expect(create).toHaveClass(/\bicon-button\b/)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await testInfo.attach(`create-homework-${language}`, {
       body: await page.screenshot({ scale: 'css' }),

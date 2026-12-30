@@ -1,0 +1,6 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "off" },
+  "jsPlugins": ["./scripts/icon-only-actions.mjs"],
+  "rules": { "ashbal/icon-only-actions": "warn" }
+}
