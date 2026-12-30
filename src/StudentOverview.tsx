@@ -21,7 +21,6 @@ export function StudentOverview({
   overview,
   course,
   offline,
-  disabled,
   due,
   noHomework,
   openHomework,
@@ -32,11 +31,10 @@ export function StudentOverview({
   overview: ReturnType<typeof useStudentOverview>
   course: string
   offline: boolean
-  disabled: boolean
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
-  const summary = disabled || offline || overview.error ? undefined : overview.data?.summary
+  const summary = offline || overview.error ? undefined : overview.data?.summary
   const homework = noHomework ? (
     <div className="student-homework-empty">
       <Emblem icon={BookOpenCheck} />
@@ -73,20 +71,11 @@ export function StudentOverview({
       </div>
     )
   )
-  if (disabled && !homework) return null
 
   return (
     <section
       className="panel student-overview"
-      aria-label={
-        disabled
-          ? ar
-            ? 'واجباتي'
-            : 'My homework'
-          : ar
-            ? 'الحفظ والنقاط'
-            : 'Memorization and points'
-      }
+      aria-label={ar ? 'الحفظ والنقاط' : 'Memorization and points'}
     >
       {(summary || homework) && (
         <div className="student-overview-grid">
@@ -137,8 +126,7 @@ export function StudentOverview({
           )}
         </div>
       )}
-      {!disabled &&
-        !summary &&
+      {!summary &&
         (offline ? (
           <p role="status">
             {ar

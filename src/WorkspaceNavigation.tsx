@@ -249,6 +249,7 @@ export function WorkspaceNavigation({
         </div>
         {!student &&
           !offline &&
+          pointsEnabled &&
           (administrator || query.course) &&
           profile?.accounts?.currentUserId && (
             <HomeworkBell

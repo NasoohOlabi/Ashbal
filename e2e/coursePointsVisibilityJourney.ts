@@ -46,7 +46,7 @@ export async function verifyCoursePointsVisibility(
   const courseRow = page.getByRole('row').filter({ hasText: dayCourse.name })
   const edit = () => clickRecordAction(courseRow, ar ? 'تعديل' : 'Edit')
   const toggle = page.getByRole('switch', {
-    name: ar ? 'إظهار النقاط' : 'Show points',
+    name: ar ? 'إظهار النقاط والواجبات' : 'Show points and homework',
     exact: true,
   })
   const save = page.getByRole('button', { name: ar ? 'حفظ الدورة' : 'Save course', exact: true })
@@ -121,7 +121,11 @@ export async function verifyCoursePointsVisibility(
     'title',
     ar ? 'النقاط غير مفعّلة لهذه الدورة' : 'Points are off for this course',
   )
+  await expect(page.locator('.homework-bell')).toHaveCount(0)
   await capture('course-without-points')
+  await page.goto(`/?page=app&view=homework&homeworkView=summary&course=${courseId}`)
+  await expect(attendance).toHaveAttribute('aria-current', 'page')
+  await expect(points).toBeDisabled()
   const messages = nav.getByRole('link', { name: ar ? 'الرسائل' : 'Messages', exact: true })
   const students = nav.getByRole('button', { name: ar ? 'الطلاب' : 'Students', exact: true })
   await page.route('**/api/messages/direct/rooms', (route) =>
@@ -143,6 +147,9 @@ export async function verifyCoursePointsVisibility(
     const sections = page.getByRole('navigation', { name: ar ? 'أقسام الدورة' : 'Course sections' })
     await expect(
       sections.getByRole('link', { name: ar ? 'نقاط الدورة' : 'Course points' }),
+    ).toHaveCount(0)
+    await expect(
+      sections.getByRole('link', { name: ar ? 'واجبات الدورة' : 'Course homework' }),
     ).toHaveCount(0)
     await expect(
       sections.getByRole('link', { name: ar ? 'حفظ الدورة' : 'Course memorization' }),

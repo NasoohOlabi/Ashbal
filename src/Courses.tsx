@@ -356,7 +356,7 @@ function CourseForm({
     requiresEnrollment: course?.requiresEnrollment !== false,
     revision: course?.revision,
   })
-  const pointsLabel = ar ? 'إظهار النقاط' : 'Show points'
+  const pointsLabel = ar ? 'إظهار النقاط والواجبات' : 'Show points and homework'
   return (
     <form
       className="course-form grid gap-5"
@@ -484,7 +484,9 @@ function CourseSections({
     },
   ] as const
   const visibleSections = sections.filter(
-    ({ id }) => course.pointsEnabled !== false || (id !== 'points' && id !== 'memorization'),
+    ({ id }) =>
+      course.pointsEnabled !== false ||
+      (id !== 'points' && id !== 'memorization' && id !== 'homework'),
   )
   return (
     <WorkspaceSectionLinks

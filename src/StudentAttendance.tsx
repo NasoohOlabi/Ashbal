@@ -1,5 +1,12 @@
+import { useEffect } from 'react'
 import { studentDisplayName } from '../shared/studentNames'
-import { attendanceToday, openChildView, useCoursePreference, useQueryState } from './queryState'
+import {
+  attendanceToday,
+  openChildView,
+  setQuery,
+  useCoursePreference,
+  useQueryState,
+} from './queryState'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useAttendanceHistory } from './useAttendanceHistory'
 import { StudentPoints } from './StudentPoints'
@@ -61,7 +68,11 @@ export function StudentAttendance({
   const courseId = courses.find((entry) => entry.id === query.course)?.id || preference.entryCourse
   const course = courses.find((entry) => entry.id === courseId)
   const disabled = course?.pointsEnabled === false
-  const overview = useStudentOverview(userId, courseId, !!course && !disabled && !cached)
+  const active = !!course && !disabled && !cached
+  useEffect(() => {
+    if (homework && disabled) setQuery({ view: 'notebook', course: courseId })
+  }, [homework, disabled, courseId])
+  const overview = useStudentOverview(userId, courseId, active)
   const attendance = (data?.attendance ?? [])
     .filter((item) => !!course && item.courseId === courseId)
     .sort((a, b) => b.date.localeCompare(a.date))
@@ -72,7 +83,7 @@ export function StudentAttendance({
     homeworkPath('mine', { course: courseId }),
     userId,
     mineSchema,
-    !!course && !cached,
+    active,
   )
   const assignments = homeworkCourses.data?.assignments.filter(
     (assignment) => assignment.courseId === courseId,
@@ -86,7 +97,7 @@ export function StudentAttendance({
     }),
     userId,
     mineSchema,
-    homework && !!course && !cached,
+    homework && active,
   )
   function openHomework(targetCourse: string, assignment = '') {
     openChildView({
@@ -103,7 +114,7 @@ export function StudentAttendance({
         administrator={false}
         student
         noCourses={!course}
-        homeworkAvailable={!!assignments?.length}
+        homeworkAvailable={disabled ? undefined : !!assignments?.length}
         contentReady={!loading || !!cached?.offline}
         pointsEnabled={course?.pointsEnabled}
         courses={
@@ -144,7 +155,7 @@ export function StudentAttendance({
               {t('Refresh')}
             </button>
           </section>
-        ) : homework ? (
+        ) : homework && !disabled ? (
           <StudentHomework
             userId={userId}
             course={courseId}
@@ -169,7 +180,7 @@ export function StudentAttendance({
                         title={t('Refresh')}
                         onClick={() => {
                           cached?.reconnect()
-                          homeworkCourses.retry()
+                          if (active) homeworkCourses.retry()
                           void refresh()
                         }}
                       >
@@ -186,7 +197,7 @@ export function StudentAttendance({
                   </TableToolbar>
                 }
               />
-              {homeworkCourses.error != null && (
+              {!disabled && homeworkCourses.error != null && (
                 <p role="alert">
                   {ar
                     ? 'تعذّر تحميل الواجبات. اضغط على زر التحديث للمحاولة مجددًا.'
@@ -215,7 +226,7 @@ export function StudentAttendance({
                   </div>
                 </dl>
               )}
-              {(data || homeworkCourses.data) && (
+              {!disabled && (data || homeworkCourses.data) && (
                 <StudentOverview
                   due={due}
                   noHomework={assignments?.length === 0}
@@ -223,7 +234,6 @@ export function StudentAttendance({
                   overview={overview}
                   course={courseId}
                   offline={!!cached}
-                  disabled={disabled}
                 />
               )}
               {cached?.offline && <p role="status">{ar ? 'غير متصل' : 'Offline'}</p>}
