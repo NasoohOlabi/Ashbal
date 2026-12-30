@@ -3,6 +3,30 @@ use tokio_postgres::NoTls;
 
 use super::*;
 
+#[test]
+fn create_requires_a_uuid_and_calendar_date_as_json_strings() {
+    let value = json!({
+        "courseId": "123E4567-E89B-42D3-A456-426614174000",
+        "date": "2024-02-29",
+        "mode": "mounted"
+    });
+    let session: Create = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(
+        session.course_id.as_str(),
+        "123e4567-e89b-42d3-a456-426614174000"
+    );
+    assert_eq!(session.date.as_str(), "2024-02-29");
+    for (key, bad) in [
+        ("courseId", json!("bad")),
+        ("date", json!("2023-02-29")),
+        ("date", json!(1)),
+    ] {
+        let mut invalid = value.clone();
+        invalid[key] = bad;
+        assert!(serde_json::from_value::<Create>(invalid).is_err());
+    }
+}
+
 // 08:00 Damascus time leaves sixteen hours before the next local midnight.
 const MORNING: &str = "2026-12-15 05:00:00+00";
 const DATE: &str = "2026-12-15";

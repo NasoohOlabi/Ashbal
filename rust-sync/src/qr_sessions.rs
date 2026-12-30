@@ -1,5 +1,6 @@
 use std::{net::SocketAddr, sync::Arc};
 
+use ashbal_common::ids::{CourseId, IsoDate};
 use axum::{
     Json, Router,
     body::to_bytes,
@@ -42,8 +43,10 @@ type Reply = Result<(Value, Option<String>), StatusCode>;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Create {
-    course_id: String,
-    date: String,
+    #[serde(with = "crate::domain_string")]
+    course_id: CourseId,
+    #[serde(with = "crate::domain_string")]
+    date: IsoDate,
     mode: Mode,
 }
 
@@ -515,9 +518,6 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
     validate_post(state, &req)?;
     let (owner, token) = browser(state, req.headers())?;
     let input: Create = json_body(req).await?;
-    if !ledger::valid_uuid(&input.course_id) || !ledger::date(&input.date) {
-        return Err(StatusCode::BAD_REQUEST);
-    }
     let mounted = input.mode == Mode::Mounted;
     let mode = if mounted { "mounted" } else { "handheld" };
     let code = mounted.then(pairing_code).transpose()?;
@@ -534,7 +534,7 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
         // Serialize creation by course across administrators.
         tx.query_opt(
             "SELECT id FROM courses WHERE id=$1::text::uuid AND open FOR NO KEY UPDATE",
-            &[&input.course_id],
+            &[&input.course_id.as_str()],
         )
         .await
         .map_err(unavailable)?
@@ -543,7 +543,7 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
             .query_one(
                 "SELECT count(*) FROM qr_scan_sessions
                  WHERE course_id=$1::text::uuid AND mode='mounted' AND NOT ended",
-                &[&input.course_id],
+                &[&input.course_id.as_str()],
             )
             .await
             .map_err(unavailable)?
@@ -568,8 +568,8 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
             &[
                 &owner,
                 &auth_id,
-                &input.course_id,
-                &input.date,
+                &input.course_id.as_str(),
+                &input.date.as_str(),
                 &mode,
                 &pair_hash,
                 &grant.expires_at(),
@@ -585,7 +585,7 @@ async fn create_session(state: &QrState, req: Request) -> Reply {
     if let Some(code) = code {
         add_pairing_details(&mut value, &row, code);
         value["magicCode"] = json!(issue_link(state, &tx, &id, &row, false).await?);
-        record_activity(&tx, &id, &input.date, "enabled", None, None).await?;
+        record_activity(&tx, &id, input.date.as_str(), "enabled", None, None).await?;
     }
     tx.commit().await.map_err(unavailable)?;
     Ok((value, None))

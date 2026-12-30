@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use ashbal_common::ids::IsoDate;
 use axum::{
     Json,
     http::{StatusCode, header},
@@ -383,15 +384,16 @@ struct Score {
 
 #[derive(Serialize)]
 struct DayAttendance {
-    date: String,
+    #[serde(with = "crate::domain_string")]
+    date: IsoDate,
     present: i64,
 }
 
 impl DayAttendance {
     fn from_row(row: &Row) -> Option<Self> {
         let date = row.get::<_, Option<String>>(0)?;
-        crate::ledger::date(&date).then(|| Self {
-            date,
+        Some(Self {
+            date: IsoDate::parse(date).ok()?,
             present: row.get(1),
         })
     }

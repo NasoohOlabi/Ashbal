@@ -38,7 +38,7 @@ mod tests {
             events_digest: [0xab; 32],
         };
         let formatted = full.format();
-        assert_eq!(NotebookBase::parse(&formatted), Some(full.clone()));
+        assert_eq!(NotebookBase::parse(&formatted), Some(full));
 
         let focus = NotebookBase {
             mode: BaseMode::Focus,
