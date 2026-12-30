@@ -323,7 +323,9 @@ function WorkspaceContent({
     />
   ) : (
     <>
-      <CopyViewLink />
+      {!(query.view === 'courses' && query.courseView === 'students' && query.course) && (
+        <CopyViewLink />
+      )}
       {!cached && query.view === 'telegram' && account.role === 'administrator' ? (
         <TelegramConversationsPage
           key={userId}

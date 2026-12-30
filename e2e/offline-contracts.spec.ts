@@ -1,3 +1,4 @@
+import { expandMembership } from './courseGroupJourney'
 import { expect, test } from '@playwright/test'
 import { disconnect, expectQueued, reconnect } from './offlineCheckpoint'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
@@ -160,6 +161,7 @@ test.describe('Connection boundaries', { tag: '@offline' }, () => {
     await expect(whatsapp).toHaveCount(0)
     await expect(enrolled).toBeEnabled()
     await expect(group).toHaveValue(enrollments[1].groupId!)
+    await expandMembership(page, 'Omar')
     const folder = page.getByLabel('Folder received: Omar', { exact: true })
     await folder.check()
     await expect(

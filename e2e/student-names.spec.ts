@@ -198,7 +198,11 @@ async function checkStudentNames(page: Page, testInfo: TestInfo, language: 'en' 
     membership.getByRole('switch', { name: `${label('Enrolled', 'مسجل')}: ${display}` }),
   ).toBeChecked()
   await expect(
-    membership.getByText(`${fatherName} ${lastName}, 2011`, { exact: true }),
+    compact
+      ? membership
+          .getByRole('link', { name: display, exact: true })
+          .getByText(`${fatherName} ${lastName}, 2011`, { exact: true })
+      : membership.getByRole('cell', { name: `${fatherName} ${lastName}, 2011`, exact: true }),
   ).toBeVisible()
   await page.goto(`/?page=app&view=edit-student&student=${studentId}`)
   await expect(last).toHaveValue(lastName)

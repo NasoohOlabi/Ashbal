@@ -2,6 +2,14 @@ import { expect, type Page, type TestInfo } from '@playwright/test'
 import { offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
+export async function expandMembership(page: Page, name: string) {
+  if ((page.viewportSize()?.width ?? 0) > 1024) return
+  const button = page.getByRole('button', { name: new RegExp(' · ' + name + '$') })
+  await expect(button).toHaveAttribute('aria-expanded', 'false')
+  await button.click()
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+}
+
 export async function verifyCourseGroups(page: Page, info: TestInfo, language: 'en' | 'ar') {
   const ar = language === 'ar'
   await page.addInitScript(
@@ -101,12 +109,13 @@ export async function verifyCourseGroups(page: Page, info: TestInfo, language: '
     page.getByLabel(ar ? 'مجموعة Evening' : 'Group for Evening', { exact: true }),
   ).toHaveValue(groups[1].id)
   await page.goto(`/?page=app&view=courses&courseView=students&course=${courseId}&q=Synthetic`)
+  await expandMembership(page, 'Synthetic Student')
   const group = page.getByLabel((ar ? 'مجموعة الدورة' : 'Course group') + ': Synthetic Student')
   await expect(group).toHaveValue('')
   await expect(group.locator('option')).toHaveCount(2)
   await group.scrollIntoViewIfNeeded()
   await capture('manage-course')
-  const profile = page.getByRole('link', { name: 'Synthetic', exact: true })
+  const profile = page.getByRole('link', { name: /^Synthetic( Student)?$/ })
   const target = `?page=app&view=student&student=${student.studentId}&course=${courseId}&courseView=students`
   await expect(profile).toHaveAttribute('href', target)
   await page
