@@ -1,5 +1,12 @@
 # Work log
 
+## 2026-12-30 Asia/Damascus - Add typed AppRoute navigation model
+
+Added a strongly-typed discriminated-union `AppRoute` model and branded `RouteHref` in `src/navigation/routes.ts` and `src/navigation/index.ts` covering all 20 application views (`home`, `notebook`, `courses`, `points`, `homework`, `student`, `memorization`, `record-pages`, `qr-scanner`, `settings`, `administration`, `add-student`, `add-attendance-student`, `edit-student`, `profile`, `history`, `telegram`, `messages`, `changes`, and `invitation-message`). Each variant carries only the Zod-validated parameters valid for its view and sub-view, with bidirectional `parseAppRoute`, deterministic `routeToParams`/`routeHref` ordering using `appViewQueryKeys`, structural `isSameDestination`, and `navigateRoute`. Shared the pure Zod schemas and route sanitization policy into `src/queryState.ts` while preserving every existing export and URL contract.
+
+- Verification — `bun install --frozen-lockfile`, `bun run setup:security`, and `bun run verify` (Prettier check, full Vitest suite including 56 round-trip, malformed-param fallback, legacy alias, destination-equality, navigation, and `@ts-expect-error` compile-time checks in `tests/app-routes.test.ts`, strict Oxlint, `tsc -b`, Vite production build, and artifact boundary check).
+- Limitations — Strictly non-UI refactoring (no `*.tsx`, `*.css`, `*.html`, `public/**`, or `sites/**` files touched); browser E2E and live deployment checks were not run.
+
 ## 2026-12-30 Asia/Damascus - Match the Homework action to the other Points tabs
 
 The advisory Oxlint pass flags common Lucide actions with visible labels or missing naming and tooltip attributes. Its regression test checks warning severity and a successful exit. The existing strict lint pass still rejects warnings.
