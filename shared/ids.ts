@@ -104,7 +104,7 @@ export function formatAttendanceScopeKey({
   enrollmentId,
   date,
 }: AttendanceScope): AttendanceScopeKey {
-  return `${studentId}:${enrollmentId ?? ''}:${date}` as AttendanceScopeKey
+  return attendanceScopeKeySchema.parse(`${studentId}:${enrollmentId ?? ''}:${date}`)
 }
 
 export type IdMap<K extends string, V> = ReadonlyMap<K, V>

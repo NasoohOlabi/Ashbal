@@ -60,7 +60,7 @@
     "src/useStudentOverview.ts"
   ],
   "no-legacy-backend-imports": [],
-  "no-number-input": ["src/WorkspaceStudentDetails.tsx"],
+  "no-number-input": [],
   "no-raw-fetch": [
     "src/DawnAttendanceJourney.tsx",
     "src/DawnMilestonePosters.tsx",

@@ -1,9 +1,10 @@
 import { useCallback } from 'react'
+import { z } from 'zod'
 import { useLanguage, type Language } from '../useLanguage'
 
-declare const localizedTextBrand: unique symbol
+const localizedTextSchema = z.string().brand<'LocalizedText'>()
 
-export type LocalizedText = string & { readonly [localizedTextBrand]: true }
+export type LocalizedText = z.infer<typeof localizedTextSchema>
 
 export type BilingualCopy = {
   readonly en: string
@@ -11,11 +12,11 @@ export type BilingualCopy = {
 }
 
 export function bilingual(language: Language, copy: BilingualCopy): LocalizedText {
-  return (language === 'ar' ? copy.ar : copy.en) as LocalizedText
+  return localizedTextSchema.parse(language === 'ar' ? copy.ar : copy.en)
 }
 
 export function localizedDynamic(value: string): LocalizedText {
-  return value as LocalizedText
+  return localizedTextSchema.parse(value)
 }
 
 export function useBilingual(): (copy: BilingualCopy) => LocalizedText {
