@@ -320,9 +320,9 @@ export function shiftDay(day: string, offset: number) {
   return date.toISOString().slice(0, 10)
 }
 
-export function formatDay(date: string, language: string) {
+export function formatDay(date: string, language: string, weekday: 'short' | 'long' = 'short') {
   return new Intl.DateTimeFormat(language, {
-    weekday: 'short',
+    weekday,
     day: 'numeric',
     month: 'short',
     timeZone: 'UTC',
