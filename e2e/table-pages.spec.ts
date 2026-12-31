@@ -31,7 +31,7 @@ async function mockProfileFlags(page: Page, flags = ['card-printed', customStude
 
 async function syntheticTables(
   page: Page,
-  role: 'administrator' | 'student' = 'administrator',
+  role: 'administrator' | 'teacher' | 'student' = 'administrator',
   courseName = 'Alpha course',
   resultScenario = false,
 ) {
@@ -82,7 +82,7 @@ async function syntheticTables(
     birthYear: null,
   })
   const teacher = {
-    role: 'administrator',
+    role: role === 'teacher' ? 'teacher' : 'administrator',
     id: actorId,
     name: 'Synthetic Admin',
     canRead: true,
@@ -154,7 +154,7 @@ async function syntheticTables(
       return route.fulfill({
         json: {
           account:
-            role === 'administrator'
+            role !== 'student'
               ? teacher
               : {
                   role,
@@ -1473,4 +1473,27 @@ test('multi-sort priority, URL state, and reset', async ({ page }, testInfo) => 
   await expect(page.locator('.sort-pill').first()).toContainText('الاسم الأول')
   await cdp.detach()
   expect(writes).toEqual([])
+})
+
+test('teacher roster separates search matches by assignment', async ({ page }) => {
+  const { snapshot } = await syntheticTables(page, 'teacher')
+  snapshot.enrollments[1].teacherId = studentIds[4]
+  snapshot.students[1].teacherId = studentIds[4]
+  await page.goto('/?page=app&tab=roster&course=' + courseId)
+  for (const ar of [false, true]) {
+    if (ar) await clickAccountAction(page, 'العربية')
+    const search = page.getByRole('searchbox').first()
+    await search.fill('Family')
+    const rows = page.locator('.roster-students-table tbody tr')
+    await expect(rows).toHaveCount(4)
+    const other = page.getByRole('region', { name: ar ? 'طلاب آخرون' : 'Other students' })
+    await expect(other.locator('tbody tr')).toHaveCount(1)
+    await expect(other).toContainText('Alpha')
+    await search.fill('Alpha')
+    await expect(other).toBeVisible()
+    await expect(rows).toHaveCount(1)
+    await search.clear()
+    await expect(other).toHaveCount(0)
+    await expect(rows).toHaveCount(3)
+  }
 })

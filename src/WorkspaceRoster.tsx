@@ -240,333 +240,327 @@ export function RosterView({
       <strong>{studentCount}</strong> {t('Students')}
     </p>
   )
-  return (
-    <section className="panel max-[1024px]:py-3">
-      {selectedCourse && (
-        <div className="roster-sections flex flex-wrap items-center gap-x-3">
-          <WorkspaceSectionLinks
-            className="grow"
-            label={ar ? 'عرض الطلاب' : 'Student view'}
-            ar={ar}
-            current={query.rosterView}
-            sections={[
-              {
-                id: 'list',
-                label: ar ? 'الكل' : 'All',
-                href: queryHref({ rosterView: '' }),
-                navigate: () => setQuery({ rosterView: '' }),
-              },
-              {
-                id: 'groups',
-                label: ar ? 'حسب المجموعة' : 'By group',
-                href: queryHref({ rosterView: 'groups' }),
-                navigate: () => setQuery({ rosterView: 'groups' }),
-              },
-            ]}
-          />
-          {administrator && count}
-        </div>
-      )}
-      <TableToolbar
-        model={rosterTable}
-        className={`mb-1 min-[1025px]:mb-3 ${selectedCourse ? 'flex-wrap' : ''}`}
-        actions={
-          selectedCourse ? (
-            <>
-              <button
-                ref={exportTrigger}
-                type="button"
-                className="icon-button"
-                aria-label={exportLabel}
-                title={exportLabel}
-                popoverTarget={exportId}
-              >
-                <Download size={20} aria-hidden="true" />
-              </button>
-              <div
-                ref={exportPopup}
-                id={exportId}
-                popover="auto"
-                role="group"
-                aria-label={exportLabel}
-                className="table-control-popup row-actions-popup"
-              >
-                <button
-                  type="button"
-                  onClick={() =>
-                    void exportRoster(() =>
-                      downloadRosterCsv(selectedCourse.name, rosterRows(exportStudents, ar)),
-                    )
-                  }
-                >
-                  CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void exportRoster(() =>
-                      downloadRosterExcel(selectedCourse.name, rosterRows(exportStudents, ar)),
-                    )
-                  }
-                >
-                  Excel
-                </button>
-                <button
-                  type="button"
-                  disabled={!contacts.length}
-                  onClick={() =>
-                    void exportRoster(() => downloadContacts(selectedCourse.name, contacts))
-                  }
-                >
-                  {ar ? 'جهات الاتصال' : 'Contacts'}
-                </button>
-                <p role="status" className="px-3 pb-2 text-sm">
-                  {ar
-                    ? `${contacts.length} جهة اتصال للتصدير، ${omitted} بدون رقم صالح`
-                    : `${contacts.length} ready to export, ${omitted} without a usable number`}
-                </p>
-              </div>
-            </>
-          ) : administrator ? (
-            count
-          ) : undefined
-        }
+  const split = !administrator && !query.studentScope && !grouped && !!query.q.trim()
+  const scope = split ? new Set(exportStudents.map((student) => student.studentId)) : null
+  const mine = scope ? visibleRows.filter((student) => scope.has(student.studentId)) : visibleRows
+  const others = scope ? visibleRows.filter((student) => !scope.has(student.studentId)) : []
+  const otherTitle = ar ? 'طلاب آخرون' : 'Other students'
+  const table = (
+    rows: typeof rosterTable.rows,
+    move?: (student: (typeof rows)[number]) => void,
+    moveDisabled = false,
+  ) => (
+    <div
+      className="role-table-scroll"
+      role="region"
+      aria-label={rows === others ? otherTitle : ar ? 'قائمة الطلاب' : 'Student list'}
+      tabIndex={0}
+    >
+      <table
+        className="mobile-record-table role-table roster-table roster-students-table"
+        aria-rowcount={grouped ? undefined : rows.length + 1}
       >
-        <h1 className="title">{t('Your students')}</h1>
-      </TableToolbar>
-      {selectedCourse?.id === exportErrorCourse && (
-        <p role="alert" className="mb-3">
-          {ar ? 'تعذر تصدير الطلاب' : 'Could not export students'}
-        </p>
-      )}
-      {(() => {
-        const table = (
-          rows: typeof rosterTable.rows,
-          move?: (student: (typeof rows)[number]) => void,
-          moveDisabled = false,
-        ) => (
-          <div
-            className="role-table-scroll"
-            role="region"
-            aria-label={ar ? 'قائمة الطلاب' : 'Student list'}
-            tabIndex={0}
-          >
-            <table
-              className="mobile-record-table role-table roster-table roster-students-table"
-              aria-rowcount={grouped ? undefined : rosterTable.rows.length + 1}
-            >
-              <colgroup>
-                <col className="roster-name-column" />
-                <col className="roster-name-column" />
-                <col className="roster-phone-column" />
-                <col className="roster-summary-column" />
-                <col className="roster-group-column" />
-                <col className="roster-courses-column" />
-                {showStatus && <col className="roster-active-column" />}
-                <col className="roster-actions-column" />
-              </colgroup>
-              <TableHeader model={rosterTable} actions />
-              <tbody>
-                {rows.map((student) => (
-                  <tr key={student.studentId} data-student-id={student.studentId}>
-                    <td
-                      className="roster-student-name"
-                      data-label={ar ? 'الاسم الأول' : 'First name'}
-                    >
-                      {photoUserId && photoIds?.has(student.studentId) && (
-                        <RosterPhotoThumbnail
-                          userId={photoUserId}
-                          kind="student"
-                          id={student.studentId}
-                        />
-                      )}
-                      {showStatus && compact && (
-                        <RosterStudentStatus active={student.active} ar={ar} compact />
-                      )}
-                      {move && movableStudents.has(student.studentId) && (
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-haspopup="dialog"
-                          disabled={moveDisabled}
-                          aria-label={
-                            ar
-                              ? `نقل ${studentDisplayName(student)} إلى مجموعة`
-                              : `Move ${studentDisplayName(student)} to group`
-                          }
-                          title={
-                            ar
-                              ? `نقل ${studentDisplayName(student)} إلى مجموعة`
-                              : `Move ${studentDisplayName(student)} to group`
-                          }
-                          onClick={(event) => {
-                            // A tap on WebKit does not focus a button by default.
-                            // Give the dialog a return target before it opens.
-                            event.currentTarget.focus({ preventScroll: true })
-                            move(student)
-                          }}
-                        >
-                          <ArrowRightLeft size={20} aria-hidden="true" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className={
-                          compact
-                            ? 'icon-button roster-mobile-open'
-                            : 'roster-first-name student-name-link'
-                        }
-                        aria-label={
-                          compact
-                            ? `${t('Open student')}: ${studentDisplayName(student)}`
-                            : student.nameQualifier
-                              ? studentDisplayName(student)
-                              : undefined
-                        }
-                        title={compact ? t('Open student') : undefined}
-                        onClick={(event) => openResult(student.studentId, event.currentTarget)}
+        <colgroup>
+          <col className="roster-name-column" />
+          <col className="roster-name-column" />
+          <col className="roster-phone-column" />
+          <col className="roster-summary-column" />
+          <col className="roster-group-column" />
+          <col className="roster-courses-column" />
+          {showStatus && <col className="roster-active-column" />}
+          <col className="roster-actions-column" />
+        </colgroup>
+        <TableHeader model={rosterTable} actions />
+        <tbody>
+          {rows.map((student) => (
+            <tr key={student.studentId} data-student-id={student.studentId}>
+              <td className="roster-student-name" data-label={ar ? 'الاسم الأول' : 'First name'}>
+                {photoUserId && photoIds?.has(student.studentId) && (
+                  <RosterPhotoThumbnail
+                    userId={photoUserId}
+                    kind="student"
+                    id={student.studentId}
+                  />
+                )}
+                {showStatus && compact && (
+                  <RosterStudentStatus active={student.active} ar={ar} compact />
+                )}
+                {move && movableStudents.has(student.studentId) && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-haspopup="dialog"
+                    disabled={moveDisabled}
+                    aria-label={
+                      ar
+                        ? `نقل ${studentDisplayName(student)} إلى مجموعة`
+                        : `Move ${studentDisplayName(student)} to group`
+                    }
+                    title={
+                      ar
+                        ? `نقل ${studentDisplayName(student)} إلى مجموعة`
+                        : `Move ${studentDisplayName(student)} to group`
+                    }
+                    onClick={(event) => {
+                      // A tap on WebKit does not focus a button by default.
+                      // Give the dialog a return target before it opens.
+                      event.currentTarget.focus({ preventScroll: true })
+                      move(student)
+                    }}
+                  >
+                    <ArrowRightLeft size={20} aria-hidden="true" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={
+                    compact
+                      ? 'icon-button roster-mobile-open'
+                      : 'roster-first-name student-name-link'
+                  }
+                  aria-label={
+                    compact
+                      ? `${t('Open student')}: ${studentDisplayName(student)}`
+                      : student.nameQualifier
+                        ? studentDisplayName(student)
+                        : undefined
+                  }
+                  title={compact ? t('Open student') : undefined}
+                  onClick={(event) => openResult(student.studentId, event.currentTarget)}
+                >
+                  <bdi>
+                    <span>
+                      {compact ? studentDisplayName(student) : studentNameColumns(student).first}
+                    </span>
+                  </bdi>
+                  {compact && (
+                    <ChevronRight
+                      className="icon-directional shrink-0"
+                      size={20}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              </td>
+              <td className="roster-last-name" data-label={ar ? 'اسم العائلة' : 'Last name'}>
+                <bdi>{studentNameColumns(student).last || '—'}</bdi>
+              </td>
+              <td
+                className="roster-field roster-student-phone"
+                data-label={ar ? 'رقم الهاتف' : 'Phone'}
+              >
+                {compact && (
+                  <Phone
+                    className="roster-field-icon"
+                    role="img"
+                    aria-label={ar ? 'رقم الهاتف' : 'Phone'}
+                  />
+                )}
+                {student.whatsapp ? (
+                  <PhoneNumber value={student.whatsapp} />
+                ) : ar ? (
+                  'غير متوفر'
+                ) : (
+                  'Not provided'
+                )}
+              </td>
+              <td className="roster-field" data-label={ar ? 'الحضور' : 'Attendance'}>
+                {compact && (
+                  <ClipboardCheck
+                    className="roster-field-icon"
+                    role="img"
+                    aria-label={ar ? 'الحضور' : 'Attendance'}
+                  />
+                )}
+                {(() => {
+                  const count = attendanceCounts.get(student.studentId)
+                  if (!count) return ar ? 'غير مسجل' : 'Not recorded'
+                  return (
+                    <span>
+                      <strong className="tabular-nums">
+                        <bdi>{((count.present / count.total) * 100).toFixed(1)}%</bdi>
+                      </strong>
+                      <small className="roster-session-count">
+                        <span>{ar ? 'الجلسات المسجلة' : 'Recorded sessions'}: </span>
+                        {count.total}
+                      </small>
+                    </span>
+                  )
+                })()}
+              </td>
+              <td className="roster-field" data-label={groupNameLabel}>
+                {compact && (
+                  <UsersRound
+                    className="roster-field-icon"
+                    role="img"
+                    aria-label={groupNameLabel}
+                  />
+                )}
+                {studentGroup(student) ? (
+                  <bdi className="table-pill">{studentGroup(student)}</bdi>
+                ) : (
+                  <span className="muted">—</span>
+                )}
+              </td>
+              <td className="roster-field" data-label={ar ? 'الدورات' : 'Courses'}>
+                {compact && (
+                  <BookOpen
+                    className="roster-field-icon"
+                    role="img"
+                    aria-label={ar ? 'الدورات' : 'Courses'}
+                  />
+                )}
+                {(() => {
+                  const names = coursesByStudent.get(student.studentId)
+                  if (!names?.length) return ar ? 'لا يوجد' : 'None'
+                  const badges = names.map((course) => (
+                    <span key={course.id} className="roster-course-badge" dir="auto">
+                      {course.name}
+                    </span>
+                  ))
+                  return compact ? (
+                    <details className="roster-courses-mobile">
+                      <summary
+                        aria-label={ar ? `الدورات (${names.length})` : `Courses (${names.length})`}
                       >
-                        <bdi>
-                          <span>
-                            {compact
-                              ? studentDisplayName(student)
-                              : studentNameColumns(student).first}
-                          </span>
-                        </bdi>
-                        {compact && (
-                          <ChevronRight
-                            className="icon-directional shrink-0"
-                            size={20}
-                            aria-hidden="true"
-                          />
-                        )}
-                      </button>
-                    </td>
-                    <td className="roster-last-name" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                      <bdi>{studentNameColumns(student).last || '—'}</bdi>
-                    </td>
-                    <td
-                      className="roster-field roster-student-phone"
-                      data-label={ar ? 'رقم الهاتف' : 'Phone'}
-                    >
-                      {compact && (
-                        <Phone
-                          className="roster-field-icon"
-                          role="img"
-                          aria-label={ar ? 'رقم الهاتف' : 'Phone'}
-                        />
-                      )}
-                      {student.whatsapp ? (
-                        <PhoneNumber value={student.whatsapp} />
-                      ) : ar ? (
-                        'غير متوفر'
-                      ) : (
-                        'Not provided'
-                      )}
-                    </td>
-                    <td className="roster-field" data-label={ar ? 'الحضور' : 'Attendance'}>
-                      {compact && (
-                        <ClipboardCheck
-                          className="roster-field-icon"
-                          role="img"
-                          aria-label={ar ? 'الحضور' : 'Attendance'}
-                        />
-                      )}
-                      {(() => {
-                        const count = attendanceCounts.get(student.studentId)
-                        if (!count) return ar ? 'غير مسجل' : 'Not recorded'
-                        return (
-                          <span>
-                            <strong className="tabular-nums">
-                              <bdi>{((count.present / count.total) * 100).toFixed(1)}%</bdi>
-                            </strong>
-                            <small className="roster-session-count">
-                              <span>{ar ? 'الجلسات المسجلة' : 'Recorded sessions'}: </span>
-                              {count.total}
-                            </small>
-                          </span>
-                        )
-                      })()}
-                    </td>
-                    <td className="roster-field" data-label={groupNameLabel}>
-                      {compact && (
-                        <UsersRound
-                          className="roster-field-icon"
-                          role="img"
-                          aria-label={groupNameLabel}
-                        />
-                      )}
-                      {studentGroup(student) ? (
-                        <bdi className="table-pill">{studentGroup(student)}</bdi>
-                      ) : (
-                        <span className="muted">—</span>
-                      )}
-                    </td>
-                    <td className="roster-field" data-label={ar ? 'الدورات' : 'Courses'}>
-                      {compact && (
-                        <BookOpen
-                          className="roster-field-icon"
-                          role="img"
-                          aria-label={ar ? 'الدورات' : 'Courses'}
-                        />
-                      )}
-                      {(() => {
-                        const names = coursesByStudent.get(student.studentId)
-                        if (!names?.length) return ar ? 'لا يوجد' : 'None'
-                        const badges = names.map((course) => (
-                          <span key={course.id} className="roster-course-badge" dir="auto">
-                            {course.name}
-                          </span>
-                        ))
-                        return compact ? (
-                          <details className="roster-courses-mobile">
-                            <summary
-                              aria-label={
-                                ar ? `الدورات (${names.length})` : `Courses (${names.length})`
-                              }
-                            >
-                              {names.length}
-                            </summary>
-                            <div>{badges}</div>
-                          </details>
-                        ) : (
-                          <div className="roster-courses-desktop">{badges}</div>
-                        )
-                      })()}
-                    </td>
-                    {showStatus && (
-                      <td
-                        className="roster-student-status"
-                        data-label={ar ? 'الحالة' : courseSelected ? 'Active' : 'Status'}
-                      >
-                        {!compact && <RosterStudentStatus active={student.active} ar={ar} />}
-                      </td>
-                    )}
-                    <td className="roster-desktop-action" data-label={ar ? 'الإجراءات' : 'Actions'}>
-                      {!compact && (
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label={t('Open student')}
-                          title={t('Open student')}
-                          onClick={(event) => openResult(student.studentId, event.currentTarget)}
-                        >
-                          <UserRound
-                            size={20}
-                            strokeWidth={1.6}
-                            aria-hidden="true"
-                            focusable="false"
-                          />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                        {names.length}
+                      </summary>
+                      <div>{badges}</div>
+                    </details>
+                  ) : (
+                    <div className="roster-courses-desktop">{badges}</div>
+                  )
+                })()}
+              </td>
+              {showStatus && (
+                <td
+                  className="roster-student-status"
+                  data-label={ar ? 'الحالة' : courseSelected ? 'Active' : 'Status'}
+                >
+                  {!compact && <RosterStudentStatus active={student.active} ar={ar} />}
+                </td>
+              )}
+              <td className="roster-desktop-action" data-label={ar ? 'الإجراءات' : 'Actions'}>
+                {!compact && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={t('Open student')}
+                    title={t('Open student')}
+                    onClick={(event) => openResult(student.studentId, event.currentTarget)}
+                  >
+                    <UserRound size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+
+  return (
+    <>
+      <section className="panel max-[1024px]:py-3">
+        {selectedCourse && (
+          <div className="roster-sections flex flex-wrap items-center gap-x-3">
+            <WorkspaceSectionLinks
+              className="grow"
+              label={ar ? 'عرض الطلاب' : 'Student view'}
+              ar={ar}
+              current={query.rosterView}
+              sections={[
+                {
+                  id: 'list',
+                  label: ar ? 'الكل' : 'All',
+                  href: queryHref({ rosterView: '' }),
+                  navigate: () => setQuery({ rosterView: '' }),
+                },
+                {
+                  id: 'groups',
+                  label: ar ? 'حسب المجموعة' : 'By group',
+                  href: queryHref({ rosterView: 'groups' }),
+                  navigate: () => setQuery({ rosterView: 'groups' }),
+                },
+              ]}
+            />
+            {administrator && count}
           </div>
-        )
-        return grouped ? (
+        )}
+        <TableToolbar
+          model={rosterTable}
+          className={`mb-1 min-[1025px]:mb-3 ${selectedCourse ? 'flex-wrap' : ''}`}
+          actions={
+            selectedCourse ? (
+              <>
+                <button
+                  ref={exportTrigger}
+                  type="button"
+                  className="icon-button"
+                  aria-label={exportLabel}
+                  title={exportLabel}
+                  popoverTarget={exportId}
+                >
+                  <Download size={20} aria-hidden="true" />
+                </button>
+                <div
+                  ref={exportPopup}
+                  id={exportId}
+                  popover="auto"
+                  role="group"
+                  aria-label={exportLabel}
+                  className="table-control-popup row-actions-popup"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void exportRoster(() =>
+                        downloadRosterCsv(selectedCourse.name, rosterRows(exportStudents, ar)),
+                      )
+                    }
+                  >
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void exportRoster(() =>
+                        downloadRosterExcel(selectedCourse.name, rosterRows(exportStudents, ar)),
+                      )
+                    }
+                  >
+                    Excel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!contacts.length}
+                    onClick={() =>
+                      void exportRoster(() => downloadContacts(selectedCourse.name, contacts))
+                    }
+                  >
+                    {ar ? 'جهات الاتصال' : 'Contacts'}
+                  </button>
+                  <p role="status" className="px-3 pb-2 text-sm">
+                    {ar
+                      ? `${contacts.length} جهة اتصال للتصدير، ${omitted} بدون رقم صالح`
+                      : `${contacts.length} ready to export, ${omitted} without a usable number`}
+                  </p>
+                </div>
+              </>
+            ) : administrator ? (
+              count
+            ) : undefined
+          }
+        >
+          <h1 className="title">{t('Your students')}</h1>
+        </TableToolbar>
+        {selectedCourse?.id === exportErrorCourse && (
+          <p role="alert" className="mb-3">
+            {ar ? 'تعذر تصدير الطلاب' : 'Could not export students'}
+          </p>
+        )}
+        {grouped ? (
           <GroupedRoster
             key={`${userId}:${selectedCourse.id}`}
             courseId={selectedCourse.id}
@@ -580,11 +574,20 @@ export function RosterView({
             renderTable={table}
             ar={ar}
           />
-        ) : (
-          table(visibleRows)
-        )
-      })()}
-      {!visibleStudents.length && <Empty text={t('No assigned students match this view.')} />}
-    </section>
+        ) : mine.length || !scope ? (
+          table(mine)
+        ) : null}
+
+        {(!visibleStudents.length || (scope && !mine.length)) && (
+          <Empty text={t('No assigned students match this view.')} />
+        )}
+      </section>
+      {others.length > 0 && (
+        <section className="panel mt-4 max-[1024px]:py-3">
+          <h2 className="title mb-1 min-[1025px]:mb-3">{otherTitle}</h2>
+          {table(others)}
+        </section>
+      )}
+    </>
   )
 }
