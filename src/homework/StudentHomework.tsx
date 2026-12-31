@@ -24,7 +24,6 @@ import {
   type Mine,
 } from './api'
 import type { Drafts, Submission } from './drafts'
-import { Standings } from './Standings'
 import { KindnessRating } from './KindnessRating'
 import { TaskGuidance } from './TaskGuidance'
 import { estimate } from './estimate'
@@ -119,11 +118,7 @@ export function StudentHomework({
   const assignment =
     assignments.find((item) => item.id === query.homeworkAssignment) ??
     (assignments.length === 1 ? assignments[0] : undefined)
-  const view =
-    query.homeworkView === 'summary' ||
-    (query.homeworkView === 'standings' && assignment?.standings)
-      ? query.homeworkView
-      : 'day'
+  const view = query.homeworkView === 'summary' ? 'summary' : 'day'
   const calendar = assignment?.calendar
   const day = calendar?.days.find((item) => item.date === date)
   const resource = useHomework(
@@ -221,86 +216,71 @@ export function StudentHomework({
                 className="homework-views"
                 value={view}
                 onValueChange={(value) => {
-                  if (value === 'day' || value === 'summary' || value === 'standings')
-                    setQuery({ homeworkView: value })
+                  if (value === 'day' || value === 'summary') setQuery({ homeworkView: value })
                 }}
               >
                 <WorkspaceSectionTabList label={title}>
                   <Tabs.Tab value="day">{ar ? 'سجل اليوم' : 'Day'}</Tabs.Tab>
                   <Tabs.Tab value="summary">{ar ? 'آخر ٧ أيام' : 'Last 7 days'}</Tabs.Tab>
-                  {assignment.standings && (
-                    <Tabs.Tab value="standings">
-                      {ar ? 'ترتيب المجموعة' : 'Group standings'}
-                    </Tabs.Tab>
-                  )}
                 </WorkspaceSectionTabList>
                 <Tabs.Panel value={view}>
-                  {view === 'standings' ? (
-                    <Standings userId={userId} course={assignment.courseId} student />
-                  ) : (
-                    calendar && (
-                      <>
-                        {view === 'summary' && (
-                          <p className="homework-score">
-                            <strong>{formatGrade(calendar.grade, language)}</strong>
+                  {calendar && (
+                    <>
+                      {view === 'summary' && (
+                        <p className="homework-score">
+                          <strong>{formatGrade(calendar.grade, language)}</strong>
+                          <span>
+                            {new Intl.NumberFormat(language).format(calendar.reported)} /{' '}
+                            {new Intl.NumberFormat(language).format(calendar.scheduled)}{' '}
+                            {ar ? 'أيام مسجلة' : 'days reported'}
+                          </span>
+                          {calendar.points !== null && (
                             <span>
-                              {new Intl.NumberFormat(language).format(calendar.reported)} /{' '}
-                              {new Intl.NumberFormat(language).format(calendar.scheduled)}{' '}
-                              {ar ? 'أيام مسجلة' : 'days reported'}
+                              <bdi>{calendar.points}</bdi> {ar ? 'نقطة' : 'points'}
                             </span>
-                            {calendar.points !== null && (
-                              <span>
-                                <bdi>{calendar.points}</bdi> {ar ? 'نقطة' : 'points'}
-                              </span>
-                            )}
+                          )}
+                        </p>
+                      )}
+                      {date !== today && (
+                        <button className="secondary homework-today" onClick={() => changeDate('')}>
+                          {ar ? 'اليوم' : 'Today'}
+                        </button>
+                      )}
+                      <HomeworkWeek
+                        days={calendar.days}
+                        date={date}
+                        today={today}
+                        summary={view === 'summary'}
+                      />
+                      {view === 'day' &&
+                        (!day?.scheduled ? (
+                          <p>
+                            {ar ? 'لا واجب في هذا التاريخ.' : 'No homework scheduled on this date.'}
                           </p>
-                        )}
-                        {date !== today && (
-                          <button
-                            className="secondary homework-today"
-                            onClick={() => changeDate('')}
-                          >
-                            {ar ? 'اليوم' : 'Today'}
-                          </button>
-                        )}
-                        <HomeworkWeek
-                          days={calendar.days}
-                          date={date}
-                          today={today}
-                          summary={view === 'summary'}
-                        />
-                        {view === 'day' &&
-                          (!day?.scheduled ? (
-                            <p>
-                              {ar
-                                ? 'لا واجب في هذا التاريخ.'
-                                : 'No homework scheduled on this date.'}
-                            </p>
-                          ) : resource.error ? (
-                            <p role="alert">
-                              {ar ? 'تعذر فتح اليوم.' : 'Could not open this day.'}{' '}
-                              <button className="secondary" onClick={resource.retry}>
-                                {ar ? 'إعادة المحاولة' : 'Retry'}
-                              </button>
-                            </p>
-                          ) : resource.data ? (
-                            <DayForm
-                              key={`${assignment.id}:${date}`}
-                              userId={userId}
-                              assignment={assignment.id}
-                              day={resource.data}
-                              today={today}
-                              drafts={drafts}
-                              refresh={() => {
-                                resource.retry()
-                                refresh()
-                              }}
-                            />
-                          ) : (
-                            <p role="status">{ar ? 'جارٍ فتح اليوم…' : 'Opening day…'}</p>
-                          ))}
-                      </>
-                    )
+                        ) : resource.error ? (
+                          <p role="alert">
+                            {ar ? 'تعذر فتح اليوم.' : 'Could not open this day.'}{' '}
+                            <button className="secondary" onClick={resource.retry}>
+                              {ar ? 'إعادة المحاولة' : 'Retry'}
+                            </button>
+                          </p>
+                        ) : resource.data ? (
+                          <DayForm
+                            key={`${assignment.id}:${date}`}
+                            userId={userId}
+                            assignment={assignment.id}
+                            day={resource.data}
+                            today={today}
+                            drafts={drafts}
+                            refresh={() => {
+                              resource.retry()
+                              refresh()
+                            }}
+                          />
+                        ) : (
+                          <p role="status">{ar ? 'جارٍ فتح اليوم…' : 'Opening day…'}</p>
+                        ))}
+                    </>
                   )}
                 </Tabs.Panel>
               </Tabs.Root>

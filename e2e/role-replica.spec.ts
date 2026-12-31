@@ -500,16 +500,22 @@ test(
       )
 
     await page.evaluate(() => navigator.serviceWorker.ready)
+    // Fail the reload itself so a queued focus read cannot recover before Try again.
+    attendanceUnavailable = true
     await page.reload()
     await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
-    attendanceUnavailable = true
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
     await expect(
       page.getByRole('status').filter({ hasText: 'Showing attendance saved' }),
     ).toBeVisible()
     await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
     await expect(page.getByRole('main')).not.toContainText('synthetic-private-note')
     attendanceUnavailable = false
+    await page
+      .locator('.student-retry')
+      .filter({ hasText: 'Showing attendance saved' })
+      .getByRole('button', { name: 'Try again' })
+      .click()
+    await expect(page.getByText('Showing attendance saved', { exact: false })).toHaveCount(0)
     connected = false
     await context.setOffline(true)
     await page.reload()

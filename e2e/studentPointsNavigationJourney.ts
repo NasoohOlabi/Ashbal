@@ -258,7 +258,7 @@ export async function verifyUnresolvedStudentPoints(page: Page) {
   )
 
   courses.splice(0, courses.length)
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(page.getByRole('status')).toContainText('You are not enrolled')
   await expect(points).toHaveCount(0)
 }
