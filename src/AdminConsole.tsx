@@ -357,11 +357,6 @@ export function AdminConsole({
         value: (s) => studentNameColumns(s).last,
       },
       {
-        id: 'groupName',
-        label: ar ? 'اسم المجموعة' : 'Group name',
-        value: (s) => s.groupName ?? '',
-      },
-      {
         id: 'phone',
         filterMode: 'literal',
         label: ar ? 'واتساب' : 'WhatsApp',
@@ -392,7 +387,7 @@ export function AdminConsole({
       studentId: student.studentId,
       name: student.name,
       active: student.active,
-      group: student.groupName || student.group,
+      group: '',
       teacher:
         board?.teachers.find((teacher) => teacher.teacherId === student.teacherId)?.name ?? null,
       fatherName: student.fatherName ?? null,
@@ -863,11 +858,6 @@ export function AdminConsole({
                               </td>
                               <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
                                 {studentNameColumns(student).last || '—'}
-                              </td>
-                              <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
-                                <bdi className={student.groupName ? 'table-pill' : undefined}>
-                                  {student.groupName || '—'}
-                                </bdi>
                               </td>
                               <td
                                 className="roster-student-phone"

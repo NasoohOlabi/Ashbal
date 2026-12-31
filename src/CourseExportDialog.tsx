@@ -53,7 +53,7 @@ export function CourseExportDialog({
   const courseEntries = entries.filter((entry) => entry.courseId === course.id)
   const enrolledIds = new Set(courseEntries.map((entry) => entry.studentId))
   const courseStudents = students.filter((student) => enrolledIds.has(student.studentId))
-  const groups = [...new Set(courseStudents.map((student) => student.groupName ?? ''))].sort()
+  const groups = [...new Set(courseEntries.map((entry) => entry.groupName ?? ''))].sort()
   const update = (change: Partial<CourseExportOptions>) =>
     setOptions((current) => ({ ...current, ...change }))
   return (

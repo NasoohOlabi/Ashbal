@@ -144,10 +144,7 @@ export function courseExportRows(input: CourseExportInput): Record<CourseExportC
       )
         return false
       if (options?.studentId && entry.studentId !== options.studentId) return false
-      if (
-        options?.groupName !== undefined &&
-        (studentById.get(entry.studentId)?.groupName ?? '') !== options.groupName
-      )
+      if (options?.groupName !== undefined && (entry.groupName ?? '') !== options.groupName)
         return false
       if (
         options?.result &&
@@ -188,7 +185,7 @@ export function courseExportRows(input: CourseExportInput): Record<CourseExportC
       const row: Record<CourseExportColumn, Cell> = {
         firstName: student?.firstName || student?.name || '',
         lastName: student?.lastName ?? '',
-        groupName: student?.groupName ?? '',
+        groupName: entry.groupName ?? '',
         enrolled: yesNo(entry.active),
         theory: entry.theory,
         practical: entry.practical,

@@ -57,17 +57,20 @@ export function createSyntheticNotebook({
       studentId: crypto.randomUUID(),
       name,
       group: 'Retired roster value',
-      groupName: includeGroupNames && index < 2 ? 'الحلقة الأولى' : '',
+      groupName: '',
       active: true,
       whatsapp: index === 0 ? phone : null,
       ...studentDetails[index],
     }))
+  const groupId = crypto.randomUUID()
   const enrollments =
     sharedRoster?.enrollments ??
-    students.map((student) => ({
+    students.map((student, index) => ({
       id: crypto.randomUUID(),
       courseId,
       studentId: student.studentId,
+      groupId: includeGroupNames && index < 2 ? groupId : null,
+      groupName: includeGroupNames && index < 2 ? 'الحلقة الأولى' : null,
       level: 'Retired enrollment value',
       practical: null,
       theory: null,

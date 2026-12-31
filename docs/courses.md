@@ -4,7 +4,7 @@ Students and teachers work in one available course at a time. An explicit valid 
 
 Published homework uses the course's explicit enrollments and current named groups. Review authority follows the active teacher on the enrollment, then the active course group instructor. A course move changes access to the named group standings. A source student record with homework history blocks duplicate merging so private reports and awards stay attached to their enrollment. [Homework journeys](journeys/homework.md).
 
-See [Memorization and roster groups](memorization.md) for course page credit and permanent roster assignments.
+See [Memorization and roster groups](memorization.md) for course page credit and course assignments.
 
 The public Ashbal homepage shows the **Attendance journey** for **رجال الفجر** after the course introduction and outline. It uses the latest five dates with effective Present marks from active students with active enrollments, including legacy Early and Late. On narrow phones, scroll down the timeline to reveal each date and start its dot animation. On wider screens, the dates appear in reading order and play in sequence once the chart comes into view. The journey can be replayed. New arrivals start in white, continued attendance intensifies to green, and a dot stays at its last attended date until it returns. Reduced-motion mode advances one date at a time.
 
@@ -24,7 +24,7 @@ On **Create course** or **Edit course**, choose an **Enrollment mode**. **Manual
 
 Administrators open **Settings → Courses** to see every saved course, including courses with no students. The default is the list; **Create course** opens a separate page and returns to the list after saving. Each visit to Create course starts a fresh record, including from a bookmark or Back. A failed save keeps the same course ID for retry. Create/edit a course, **Manage students**, and **Points** are separate destinations with individual page headings and the notebook navigation retained. Course pages omit the generic notebook introduction and unrelated student count. The localized account role appears once in the header. Open Points from the course row or its course tabs.
 
-**Manage students** searches the existing roster by name. **All columns** and **Groups** show the permanent roster group beside the **Course group** selector. Enroll a student first, then choose a named group from this course or **No group**. Changes save immediately and leave other courses and the roster assignment intact. **Materials** focuses on enrollment and the two receipt controls. The current view is saved in the page link.
+**Manage students** searches the existing roster by name. **All columns** and **Groups** show the **Course group** selector. Enroll a student first, then choose a named group from this course or **No group**. Changes save immediately and leave other courses and teacher access intact. **Materials** focuses on enrollment and the two receipt controls. The current view is saved in the page link.
 
 On a phone, each record starts with the name fields and group name when shown. The controls wrap below, with both materials on the same row.
 
@@ -124,7 +124,7 @@ Students land on the default course in **My attendance** and can switch to **All
 
 Open the course and the records you will need while connected. With an active staff grant, administrators can create, edit, close or reopen courses, change membership, add a student, work with prepared course groups and record folder or juz’ receipts. **Add student** from attendance saves the student, membership and first mark as one operation. Use **My changes** to check delivery after reconnecting. A conflict leaves the local change available to review before you edit the current record again.
 
-**Excel** opens with the student report from the saved catalog. Daily attendance uses saved attendance for the course when available. Other reports remain available if that extra data is missing. Global defaults, permanent roster transfers and destructive management actions require a connection.
+**Excel** opens with the student report from the saved catalog. Daily attendance uses saved attendance for the course when available. Other reports remain available if that extra data is missing. Global defaults and destructive management actions require a connection.
 
 ## Internal courses
 

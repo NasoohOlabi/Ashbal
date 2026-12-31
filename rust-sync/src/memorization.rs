@@ -200,12 +200,9 @@ pub(crate) async fn groups(
     course: Option<&str>,
 ) -> Result<Value, Error> {
     let teacher = (!grant.all_students()).then_some(grant.id());
-    let members = if course.is_some() {
+    let members =
         "LEFT JOIN course_enrollments e ON e.course_id = g.course_id AND e.group_id = g.id AND e.active
-         LEFT JOIN students s ON s.id = e.student_id AND s.deleted_at IS NULL"
-    } else {
-        "LEFT JOIN students s ON s.group_id = g.id"
-    };
+         LEFT JOIN students s ON s.id = e.student_id AND s.deleted_at IS NULL";
     let rows = tx
         .query(
             &format!("SELECT g.id::text, g.name, g.teacher_id::text, t.name,
@@ -342,37 +339,12 @@ pub(crate) async fn group_write(
         .await?;
         tx.execute("DELETE FROM groups WHERE id=$1::text::uuid", &[&id])
             .await?;
-    } else if v.get("courseId").is_some() {
+    } else {
         strict(v, &["studentId", "groupId", "courseId"])?;
         let course = uuid(v, "courseId")?;
         let student = uuid(v, "studentId")?.to_ascii_lowercase();
         let group = optional_uuid(v, "groupId")?;
         assign_enrollment_group(tx, course, &[student], group).await?;
-    } else {
-        strict(v, &["studentId", "groupId"])?;
-        let student = uuid(v, "studentId")?;
-        let group = optional_uuid(v, "groupId")?;
-        if let Some(g) = group
-            && tx
-                .query_opt(
-                    "SELECT id FROM groups WHERE id=$1::text::uuid FOR SHARE",
-                    &[&g],
-                )
-                .await?
-                .is_none()
-        {
-            return Err(Error::Invalid);
-        }
-        if tx
-            .execute(
-                "UPDATE students SET group_id=$2::text::uuid WHERE id=$1::text::uuid",
-                &[&student, &group],
-            )
-            .await?
-            == 0
-        {
-            return Err(Error::NotFound);
-        }
     }
     Ok(json!({"ok":true}))
 }

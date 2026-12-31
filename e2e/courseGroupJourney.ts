@@ -80,10 +80,17 @@ export async function verifyCourseGroups(page: Page, info: TestInfo, language: '
     })
   }
   await page.goto(`/?page=app&view=student&student=${student.studentId}&course=${courseId}`)
-  await expect(page.getByText('Meadow', { exact: true }).first()).toBeVisible()
-  await expect(page.getByText('Orchard', { exact: true }).first()).toBeVisible()
+  await expect(
+    page.locator('.student-detail-courses').getByText('Meadow', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.locator('.student-detail-courses').getByText('Orchard', { exact: true }),
+  ).toBeVisible()
   await expect(page.getByText('Garden', { exact: true })).toHaveCount(0)
-  await page.getByText('Orchard', { exact: true }).first().scrollIntoViewIfNeeded()
+  await page
+    .locator('.student-detail-courses')
+    .getByText('Orchard', { exact: true })
+    .scrollIntoViewIfNeeded()
   await capture('active-courses')
   await page
     .getByRole('button', { name: ar ? 'تعديل الطالب' : 'Edit student', exact: true })

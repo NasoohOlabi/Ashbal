@@ -47,11 +47,6 @@
     grid-area: 1 / 3 / 3 / 4;
     align-self: center;
   }
-  .student-detail-top:has(.roster-portrait, .roster-photo-action) .student-detail-group {
-    grid-column: 2;
-    max-width: 100%;
-    justify-self: start;
-  }
 }
 .roster-portrait-preview {
   justify-self: center;

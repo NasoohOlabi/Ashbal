@@ -628,7 +628,7 @@ for (const flow of ['add', 'edit', 'course', 'invitation', 'teacher'] as const) 
       'href',
       new RegExp(`student=${existing.studentId}`),
     )
-    await expect(popup.getByText(existing.groupName ?? '', { exact: true })).toBeVisible()
+    await expect(popup.getByText(label('Unassigned', 'غير معين'), { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     expect(writes).toBe(0)
     await popup

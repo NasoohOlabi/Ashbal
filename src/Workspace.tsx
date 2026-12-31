@@ -763,17 +763,24 @@ function Notebook({
   const courseStudents = useMemo(() => {
     const activeStudents = new Set(activeEnrollments.map((entry) => entry.studentId))
     const enrolledStudents = new Set(selectedEnrollments.map((entry) => entry.studentId))
-    return ledger.roster.filter((student) => {
-      if (student.deleted && !history) return false
-      if (inactiveStudents && student.active) return false
-      if (!query.course) return includeInactive || student.active
-      if (tab === 'dashboard' || tab === 'attendance' || (tab === 'roster' && !inactiveStudents))
-        return student.active && activeStudents.has(student.studentId)
-      return (
-        (administrator || includeInactive || student.active) &&
-        enrolledStudents.has(student.studentId)
-      )
-    })
+    const courseGroups = new Map(
+      activeEnrollments
+        .filter((e) => !e.provisional && e.groupId)
+        .map((e) => [e.studentId, e.groupName ?? '']),
+    )
+    return ledger.roster
+      .filter((student) => {
+        if (student.deleted && !history) return false
+        if (inactiveStudents && student.active) return false
+        if (!query.course) return includeInactive || student.active
+        if (tab === 'dashboard' || tab === 'attendance' || (tab === 'roster' && !inactiveStudents))
+          return student.active && activeStudents.has(student.studentId)
+        return (
+          (administrator || includeInactive || student.active) &&
+          enrolledStudents.has(student.studentId)
+        )
+      })
+      .map((student) => ({ ...student, groupName: courseGroups.get(student.studentId) ?? '' }))
   }, [
     activeEnrollments,
     selectedEnrollments,
@@ -889,7 +896,7 @@ function Notebook({
   // roster filter would remove the original rows and lose the Back target.
   const listStudent =
     tab === 'attendance' || (tab === 'roster' && query.view === 'student') ? '' : query.student
-  const listGroup = tab === 'attendance' ? '' : query.group
+  const listGroup = tab === 'attendance' || !query.course ? '' : query.group
   const listText = tab === 'attendance' || tab === 'roster' ? '' : query.q
   const listStudents = tab === 'roster' && administrator ? rosterStudents : projectedStudents
   const students = useMemo(
@@ -1340,20 +1347,22 @@ function Notebook({
               />
             </label>
             {tab === 'roster' && language === 'ar' && compactFilters && scopePicker}
-            <label className="max-w-[45%]">
-              <span className={tab === 'roster' ? 'sr-only' : undefined}>{t('Group')}</span>
-              <select
-                value={query.group}
-                onChange={(event) => setQuery({ group: event.target.value })}
-              >
-                <option value="">{t('All groups')}</option>
-                {groups.map((group) => (
-                  <option key={group} value={group}>
-                    {group}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {query.course && (
+              <label className="max-w-[45%]">
+                <span className={tab === 'roster' ? 'sr-only' : undefined}>{t('Group')}</span>
+                <select
+                  value={query.group}
+                  onChange={(event) => setQuery({ group: event.target.value })}
+                >
+                  <option value="">{t('All groups')}</option>
+                  {groups.map((group) => (
+                    <option key={group} value={group}>
+                      {group}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button
               className="icon-button shrink-0"
               aria-label={t('Refresh')}

@@ -118,15 +118,30 @@ async fn course_groups_are_independent_and_require_active_enrollments() {
         find(&assigned["groups"], group)["studentIds"],
         json!([student, inactive])
     );
-    let permanent = json_response(
+    let catalog = json_response(
         call("/api/groups", admin, None).await.unwrap(),
         StatusCode::OK,
     )
     .await;
     assert_eq!(
-        find(&permanent["groups"], roster_group)["studentIds"],
-        json!([student, inactive, unenrolled])
+        find(&catalog["groups"], roster_group)["studentIds"],
+        json!([])
     );
+    assert_eq!(
+        find(&catalog["groups"], group)["studentIds"],
+        json!([student, inactive])
+    );
+    json_response(
+        call(
+            "/api/groups/transfer",
+            admin,
+            Some(json!({"studentId":student,"groupId":group})),
+        )
+        .await
+        .unwrap(),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
 
     for actor in [admin, teacher] {
         let notebook = json_response(

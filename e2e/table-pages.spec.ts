@@ -46,7 +46,7 @@ async function syntheticTables(
     firstName,
     lastName: index === 4 ? 'Alpha Family' : 'Family',
     group: index === 0 ? '1.0' : String(index + 1),
-    groupName: index === 4 ? '' : index === 0 ? 'Assigned A' : `Assigned ${index + 1}`,
+    groupName: 'Legacy roster group',
     active: true,
     teacherId: actorId,
     whatsapp: index === 4 ? null : `00123${index}`,
@@ -57,6 +57,8 @@ async function syntheticTables(
     id: `40000000-0000-4000-8000-00000000000${index + 1}`,
     courseId,
     studentId: student.studentId,
+    groupId: index === 4 ? null : crypto.randomUUID(),
+    groupName: index === 4 ? '' : index === 0 ? 'Assigned A' : `Assigned ${index + 1}`,
     level: index === 4 ? '' : index === 0 ? '2.00' : String(index + 1),
     teacherId: index === 0 ? actorId : null,
     teacherName: index === 0 ? 'Synthetic teacher' : '',
@@ -175,7 +177,7 @@ async function syntheticTables(
             firstName: students[index].firstName,
             lastName: students[index].lastName,
             level: entry.level,
-            groupName: students[index].groupName,
+            groupName: entry.groupName,
             pages: enrollments.length - index,
             manualPoints: 0,
             assessments: 0,
@@ -363,18 +365,19 @@ test('assigned group displays consistently across student and course views', asy
   await page.goto('/?page=app&tab=roster')
   await expect(
     page.locator('tbody tr').filter({ hasText: 'Zulu' }).locator('td').nth(4),
-  ).toHaveText('Assigned A')
+  ).toHaveText('—')
   await page.goto(`/?page=app&view=student&student=${studentIds[0]}`)
   const groupBadge = page.locator('.student-detail-profile .student-detail-group')
-  await expect(groupBadge).toHaveText('Assigned A')
+  await expect(groupBadge).toHaveCount(0)
   await page.goto(`/?page=app&view=student&student=${studentIds[0]}&course=${courseId}`)
-  await expect(groupBadge).toHaveText('Assigned A')
+  await expect(groupBadge).toHaveCount(0)
   await page.goto(`/?page=app&view=student&student=${studentIds[4]}&course=none`)
   await expect(page.getByRole('heading', { name: 'Student information' })).toBeVisible()
   await expect(groupBadge).toHaveCount(0)
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
   const row = page.locator('tbody tr').filter({ hasText: 'Zulu' })
-  await expect(row.locator('td').nth(2).locator('.table-pill')).toHaveText('Assigned A')
+  await expect(row.locator('.course-student-group')).toContainText('Assigned A')
+  await expect(row).not.toContainText('Legacy roster group')
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=points`)
   await expect(
     page.locator('tbody tr').filter({ hasText: 'Zulu' }).locator('td').nth(2),
@@ -388,7 +391,7 @@ test('every staff table column sorts and filters without writes', async ({ page 
   const { writes } = await syntheticTables(page)
   for (const [query, columns, actions] of [
     ['view=courses', 2, true],
-    [`view=courses&course=${courseId}&courseView=students`, 7, false],
+    [`view=courses&course=${courseId}&courseView=students`, 6, false],
     [`view=courses&course=${courseId}&courseView=points`, 8, false],
     ['tab=roster', 6, true],
     ['tab=roster&rosterStudentStatus=all', 7, true],
@@ -419,9 +422,9 @@ test('every staff table column sorts and filters without writes', async ({ page 
   }
   await page.goto('/?page=app&view=settings&settingsSection=students')
   const table = page.locator('table')
-  await everyColumn(table, 5, true)
+  await everyColumn(table, 4, true)
   await page.getByRole('combobox', { name: 'Student status' }).selectOption('all')
-  await everyColumn(table, 6, true)
+  await everyColumn(table, 5, true)
   await page.getByRole('button', { name: 'Filter options' }).click()
   await expect(page.getByRole('dialog', { name: 'Filter options' })).toBeVisible()
   await page.getByLabel('Add filter').selectOption({ label: 'Status' })
@@ -845,7 +848,7 @@ test(
       })
       const addNote = details.getByRole('button', { name: ar ? 'إضافة ملاحظة' : 'Add note' })
       await expect(name).toHaveText('Zulu Family')
-      await expect(level).toHaveText('Assigned A')
+      await expect(level).toHaveCount(0)
       await expect(chat).toHaveAttribute('href', 'https://wa.me/963912345678')
       await expect(dial).toHaveAttribute('href', 'tel:0912345678')
       await expect(dial).toHaveAttribute('dir', 'ltr')
@@ -884,15 +887,14 @@ test(
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           width,
         )
-        const [profileBounds, nameBounds, levelBounds, chatBounds, dialBounds] = await Promise.all(
-          [profile, name, level, chat, dial].map((element) => element.boundingBox()),
+        const [profileBounds, nameBounds, chatBounds, dialBounds] = await Promise.all(
+          [profile, name, chat, dial].map((element) => element.boundingBox()),
         )
         const addNoteBounds = await addNote.boundingBox()
         const historyBounds = await history.boundingBox()
         if (
           !profileBounds ||
           !nameBounds ||
-          !levelBounds ||
           !chatBounds ||
           !dialBounds ||
           !addNoteBounds ||
@@ -902,7 +904,7 @@ test(
         expect(chatBounds.width).toBeGreaterThanOrEqual(44)
         expect(chatBounds.height).toBeGreaterThanOrEqual(44)
         expect(dialBounds.height).toBeGreaterThanOrEqual(44)
-        for (const bounds of [nameBounds, levelBounds]) {
+        for (const bounds of [nameBounds]) {
           expect(bounds.y).toBeLessThan(chatBounds.y + chatBounds.height)
           expect(bounds.y + bounds.height).toBeGreaterThan(chatBounds.y)
         }
@@ -1029,17 +1031,17 @@ test('attendance displays full student names with compact group and teacher deta
   const teachers = ['Synthetic teacher', 'خالد منصور']
   for (const [index, name] of [englishName, arabicName].entries()) {
     snapshot.students[index].name = name
-    snapshot.students[index].groupName = longGroup
+    snapshot.enrollments[index].groupName = longGroup
     snapshot.enrollments[index].teacherId = actorId
     snapshot.enrollments[index].teacherName = teachers[index]
   }
   snapshot.students[2].name = 'Eli'
-  snapshot.students[2].groupName = 'A'
+  snapshot.enrollments[2].groupName = 'A'
   snapshot.enrollments[2].teacherId = actorId
   snapshot.enrollments[2].teacherName = 'Noor'
   const mediumName = 'طالب عينة طويل'
   snapshot.students[3].name = mediumName
-  snapshot.students[3].groupName = 'حلقة الفجر الأولى'
+  snapshot.enrollments[3].groupName = 'حلقة الفجر الأولى'
   snapshot.events = snapshot.events.filter(
     ({ payload }) => payload.kind !== 'attendance' || payload.studentId !== studentIds[3],
   )
@@ -1230,7 +1232,7 @@ test(
   async ({ page }, info) => {
     const { writes } = await syntheticTables(page, 'student')
     await page.goto('/?page=app')
-    await expect(page.locator('.student-welcome p')).toHaveText('Group Assigned A')
+    await expect(page.locator('.student-welcome p')).toHaveCount(0)
     await offlineCheckpoint(page, 'signed-in')
 
     const viewport = page.viewportSize()!
