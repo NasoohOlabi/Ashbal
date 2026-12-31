@@ -425,6 +425,163 @@ fn awqaf_date_reply_uses_only_an_unambiguous_batch_month_and_year() {
 }
 
 #[tokio::test]
+async fn tool_recovery_keeps_verified_results_and_discards_the_rejected_batch() -> Result<()> {
+    let (agent, requests, server) = model_fixture(|step, _| match step {
+        0 => proposal_text("أي تاريخ تريد؟"),
+        1 => proposal("list_courses", json!({})),
+        2 => {
+            let mut batch = proposal("list_courses", json!({}));
+            batch["output"].as_array_mut().unwrap().push(
+                proposal("unlisted_lookup", json!({"value":"rejected-marker"}))["output"][0]
+                    .clone(),
+            );
+            batch
+        }
+        3 => proposal(
+            "get_course_attendance_view",
+            json!({"courseId": COURSE, "date": DATE, "view": "session"}),
+        ),
+        _ => proposal_text("لم تُسجّل بعد علامة حضور للطالب التجريبي."),
+    })
+    .await?;
+    let backend = FakeBackend::new(&["list_courses", "get_course_attendance_view"]);
+    let mut context = Context::default();
+    let original = "شو وضع حضور الدورة التجريبية؟";
+    agent
+        .respond(&backend, original, Language::Ar, &mut context)
+        .await?;
+    let (reply, observation) = agent
+        .respond_observed(&backend, "يوم 2026-11-23", Language::Ar, &mut context)
+        .await?;
+    server.abort();
+    assert!(matches!(reply, Reply::Answer(text) if text.contains("لم تُسجّل بعد")));
+    assert_eq!(
+        backend.calls(),
+        ["list_courses", "get_course_attendance_view"]
+    );
+    assert_eq!(observation.signal, "wrong_tool");
+    assert_eq!(observation.requests, 4);
+    let requests = requests.lock().unwrap();
+    let recovery = &requests[3];
+    assert_eq!(recovery["tools"], requests[1]["tools"]);
+    let input = recovery["input"].as_array().unwrap();
+    assert!(input.iter().any(|item| item["content"] == original));
+    assert!(input.iter().any(|item| item["content"] == "يوم 2026-11-23"));
+    assert_eq!(input.last().unwrap()["role"], "developer");
+    assert!(
+        input
+            .iter()
+            .any(|item| item["type"] == "function_call_output"
+                && item["output"].as_str().unwrap().contains(COURSE))
+    );
+    assert!(!recovery.to_string().contains("rejected-marker"));
+    assert!(!recovery.to_string().contains("unlisted_lookup"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn tool_recovery_stops_after_one_correction_and_never_grants_a_write() -> Result<()> {
+    let (agent, requests, server) = model_fixture(|step, _| match step {
+        0 => proposal("find_students", json!({"query":"Demo"})),
+        _ => proposal("save_student", json!({})),
+    })
+    .await?;
+    let backend = FakeBackend::new(&["find_students"]);
+    let (reply, observation) = agent
+        .respond_observed(
+            &backend,
+            "Check the student record for Demo",
+            Language::En,
+            &mut Context::default(),
+        )
+        .await?;
+    server.abort();
+    assert!(matches!(reply, Reply::Answer(_)));
+    assert_eq!(requests.lock().unwrap().len(), 3);
+    assert_eq!(observation.signal, "wrong_tool");
+    assert_eq!(backend.calls(), ["find_students"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn tool_recovery_rechecks_access_before_resending_evidence() -> Result<()> {
+    let backend = Arc::new(FakeBackend::new(&["list_courses"]));
+    let access = backend.clone();
+    let (agent, requests, server) = model_fixture(move |step, _| {
+        if step == 0 {
+            return proposal("list_courses", json!({}));
+        }
+        access.tools.lock().unwrap().clear();
+        proposal("unlisted_lookup", json!({}))
+    })
+    .await?;
+    let mut context = Context::default();
+    let (reply, observation) = agent
+        .respond_observed(&*backend, "Check my courses", Language::En, &mut context)
+        .await?;
+    server.abort();
+    assert!(matches!(reply, Reply::Answer(text) if text == denied(Language::En)));
+    assert_eq!(observation.signal, "denied");
+    assert_eq!(requests.lock().unwrap().len(), 2);
+    assert!(context.labels.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn tool_recovery_guidance_respects_partial_catalogs() -> Result<()> {
+    for read in [
+        "get_notebook_history",
+        "get_course_attendance_view",
+        "list_courses",
+    ] {
+        let (agent, requests, server) = model_fixture(|step, _| match step {
+            0 => proposal(
+                "append_events",
+                json!({"events":[{"payload":{
+                    "kind":"reversal","reason":"Mistake","targetId":STUDENT
+                }}]}),
+            ),
+            _ => proposal_text("I could not verify the original mark."),
+        })
+        .await?;
+        let backend = FakeBackend::new(&[read, "append_events"]);
+        agent
+            .respond(
+                &backend,
+                "Undo the recorded attendance mark",
+                Language::En,
+                &mut Context::default(),
+            )
+            .await?;
+        server.abort();
+        let requests = requests.lock().unwrap();
+        assert_prompt_uses_available_tools(&requests[0]);
+        let definitions = requests[0]["tools"].as_array().unwrap();
+        let append = definitions
+            .iter()
+            .find(|t| t["name"] == "append_events")
+            .unwrap();
+        assert!(append["description"].as_str().unwrap().contains("reversal"));
+        assert!(!definitions.iter().any(|t| {
+            t["description"]
+                .as_str()
+                .unwrap()
+                .contains("sync_attendance")
+        }));
+        let hint = requests[1]["input"].as_array().unwrap().last().unwrap()["output"]
+            .as_str()
+            .unwrap();
+        assert!(hint.contains("Read the target record first"));
+        assert!(
+            !hint.contains("get_course_attendance_view") || read == "get_course_attendance_view"
+        );
+        assert!(!hint.contains("get_notebook_history") || read == "get_notebook_history");
+        assert!(backend.calls().is_empty());
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn model_cannot_dispatch_unknown_protected_or_malformed_tools() -> Result<()> {
     let (agent, requests, server) = model_fixture(|index, _| match index {
         0 => proposal("shell", json!({"command":"ignored"})),
@@ -1665,6 +1822,12 @@ async fn agent_exposes_authorized_catalog_plus_render_html() -> Result<()> {
             .filter_map(|tool| tool["name"].as_str())
             .collect();
         assert!(names.contains(&"get_course_workflow"), "{names:?}");
+        assert!(
+            request["input"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("get_course_workflow(view='grades')")
+        );
         assert!(names.contains(&"find_students"));
         assert!(names.contains(&"save_grades"));
         assert!(names.contains(&"render_html"));
