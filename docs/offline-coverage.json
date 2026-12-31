@@ -681,12 +681,14 @@
     ]
   },
   {
-    "reason": "A prepared device queues profile saves while the server is unreachable. The offline check holds both name lookup and sync, while the online teacher cases verify the warning choices and late duplicate review.",
+    "reason": "A prepared device queues profile saves while the server is unreachable. The offline check updates personal details and adds a custom phone, then holds both name lookup and sync, while the online teacher cases verify the warning choices and late duplicate review.",
     "tests": [
       "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
     ],
     "benchmark": ["student-contact"],
     "cases": [
+      "quick-edit.spec.ts :: quick edit ar",
+      "quick-edit.spec.ts :: quick edit en",
       "student-names.spec.ts :: teacher rename holds a duplicate for explicit review after sync",
       "student-names.spec.ts :: near-match review keeps the draft before teacher saves"
     ]

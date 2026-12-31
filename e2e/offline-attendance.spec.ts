@@ -383,7 +383,10 @@ test(
     await otherRow.getByRole('combobox').selectOption('otherPhone')
     await otherRow.getByRole('textbox', { name: 'Phone number: Other phone' }).fill('0900000004')
     await offlinePage.getByLabel('Custom label', { exact: true }).fill('Sister')
-    await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
+    await offlinePage
+      .locator('.teacher-student-form')
+      .getByRole('button', { name: 'Save changes', exact: true })
+      .click()
     await expect(offlinePage.getByText(/5 pending changes/)).toBeVisible()
     expect(
       await offlinePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -513,7 +516,10 @@ test(
       await location.fill('Slow link location')
       holdProfileWrite = true
       try {
-        await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
+        await offlinePage
+          .locator('.teacher-student-form')
+          .getByRole('button', { name: 'Save changes', exact: true })
+          .click()
         await expect(location).toHaveCount(0, { timeout: 1000 })
         await expect(offlinePage.locator('.student-detail-name')).toHaveText('Slow link Student')
         await expect(offlinePage.getByText(/Slow link location/)).toBeVisible()
