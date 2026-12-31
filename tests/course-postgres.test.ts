@@ -130,6 +130,7 @@ integration(
           open: true,
           requiresEnrollment: true,
           pointsEnabled: true,
+          visibleToParents: true,
           attendanceMinimum: 70,
           practicalMinimum: 80,
           theoryMinimum: 80,

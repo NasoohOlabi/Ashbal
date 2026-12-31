@@ -694,7 +694,7 @@ fn snapshot_queries(
         }
     );
     let admin_course = course_projection(
-        "'id',id::text,'revision',COALESCE(edit_xid,0)::text,'name',name,'open',open,'requiresEnrollment',requires_enrollment,'pointsEnabled',points_enabled,'attendanceMinimum',attendance_minimum::float8,'practicalMinimum',practical_minimum::float8,'theoryMinimum',theory_minimum::float8",
+        "'id',id::text,'revision',COALESCE(edit_xid,0)::text,'name',name,'open',open,'requiresEnrollment',requires_enrollment,'pointsEnabled',points_enabled,'visibleToParents',visible_to_parents,'attendanceMinimum',attendance_minimum::float8,'practicalMinimum',practical_minimum::float8,'theoryMinimum',theory_minimum::float8",
         "global_default",
     );
     let staff_course = course_projection(

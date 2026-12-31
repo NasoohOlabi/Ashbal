@@ -392,7 +392,9 @@ pub(crate) fn operation(
             .cloned()
             .ok_or(())?;
         if name == "save_course" {
-            input.as_object_mut().ok_or(())?.remove("pointsEnabled");
+            let course = input.as_object_mut().ok_or(())?;
+            course.remove("pointsEnabled");
+            course.remove("visibleToParents");
         }
         return Ok(Operation {
             path,

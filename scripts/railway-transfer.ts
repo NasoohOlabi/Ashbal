@@ -140,6 +140,7 @@ function columnsFor(
       ...editColumns,
       ...(version >= 17 ? ['requires_enrollment'] : []),
       ...(version >= 27 ? ['points_enabled'] : []),
+      ...(version >= 30 ? ['visible_to_parents'] : []),
     ]
   if (table.name === 'public.course_enrollments' && version >= 4)
     return [
@@ -189,6 +190,7 @@ const backupSchema = z.strictObject({
     z.literal(27),
     z.literal(28),
     z.literal(29),
+    z.literal(30),
   ]),
   createdAt: z.iso.datetime(),
   tables: z.array(z.strictObject({ name: z.string(), rows: z.array(rowSchema) })),
@@ -342,6 +344,7 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
     EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
       AND table_name = 'students' AND column_name = 'unspecified_phone'
       AND is_nullable = 'YES' AND data_type = 'text') AS unspecified,
+    EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'courses' AND column_name = 'visible_to_parents') AS parent_visibility,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public'
       AND table_name = 'students' AND column_name = ANY($1::text[])) AS contacts,
     (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public'
@@ -363,6 +366,7 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       refresh: z.boolean(),
       contacts: z.number(),
       unspecified: z.boolean(),
+      parent_visibility: z.boolean(),
       contact_fields: z.number(),
     })
     .parse(rosterSchema.rows[0])
@@ -575,6 +579,8 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
       !(roster.contacts && roster.phones && student_trash_column && invitation_columns))
   )
     throw new Error('Incomplete course points visibility migration')
+  if (roster.parent_visibility && (!photo_columns || !roster.unspecified))
+    throw new Error('Incomplete parent visibility migration')
   if (photo_columns && (photo_fields !== 2 || !points_visibility))
     throw new Error('Incomplete roster photo migration')
   if (
@@ -611,6 +617,7 @@ async function schemaVersion(db: PoolClient): Promise<Version> {
         z.object({ data_type: z.literal('uuid'), is_nullable: z.literal('YES') }).parse(
           column.rows[0],
         )
+        if (roster.parent_visibility) return 30
         if (photo_columns) return roster.unspecified ? 29 : 28
         return points_visibility ? 27 : 26
       }
@@ -918,6 +925,11 @@ async function main() {
           'SELECT 1 FROM students WHERE unspecified_phone IS NOT NULL LIMIT 1',
         )
         if (extra.rowCount) throw new Error('Legacy backup cannot represent unspecified phones')
+      }
+      if (backup.version < 30 && targetVersion >= 30) {
+        const hidden = await db.query('SELECT 1 FROM courses WHERE NOT visible_to_parents LIMIT 1')
+        if (hidden.rowCount)
+          throw new Error('Legacy backup cannot represent courses hidden from parents')
       }
       const actual = await snapshot(db, backup.version)
       for (const [index, table] of backup.tables.entries()) {

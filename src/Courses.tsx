@@ -345,24 +345,29 @@ function CourseForm({
   ar: boolean
   busy: boolean
   submit: (
-    values: Pick<Course, 'id' | 'name' | 'requiresEnrollment' | 'pointsEnabled'>,
+    values: Pick<
+      Course,
+      'id' | 'name' | 'requiresEnrollment' | 'pointsEnabled' | 'visibleToParents'
+    >,
     revision?: string,
   ) => Promise<void>
 }) {
   const [id] = useState(() => course?.id ?? crypto.randomUUID())
-  const [{ name, pointsEnabled, requiresEnrollment, revision }, change] = useRecordDraft({
-    name: course?.name ?? '',
-    pointsEnabled: course?.pointsEnabled !== false,
-    requiresEnrollment: course?.requiresEnrollment !== false,
-    revision: course?.revision,
-  })
+  const [{ name, pointsEnabled, visibleToParents, requiresEnrollment, revision }, change] =
+    useRecordDraft({
+      name: course?.name ?? '',
+      pointsEnabled: course?.pointsEnabled !== false,
+      visibleToParents: course?.visibleToParents !== false,
+      requiresEnrollment: course?.requiresEnrollment !== false,
+      revision: course?.revision,
+    })
   const pointsLabel = ar ? 'إظهار النقاط والواجبات' : 'Show points and homework'
   return (
     <form
       className="course-form grid gap-5"
       onSubmit={(event) => {
         event.preventDefault()
-        void submit({ id, name, requiresEnrollment, pointsEnabled }, revision)
+        void submit({ id, name, requiresEnrollment, pointsEnabled, visibleToParents }, revision)
       }}
     >
       <label>
@@ -400,20 +405,32 @@ function CourseForm({
               : 'Saving the first course record automatically enrolls the student.'}
         </span>
       </label>
-      <div className="col-span-full flex flex-wrap items-center justify-between gap-3 border-t border-[#e8e4d4] pt-4">
-        <Switch.Root
-          aria-label={pointsLabel}
-          checked={pointsEnabled}
-          onCheckedChange={(pointsEnabled) => change({ pointsEnabled })}
-          disabled={busy}
-          className="group inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-start focus-visible:outline-2 focus-visible:outline-offset-2 data-disabled:cursor-default data-disabled:opacity-50"
-        >
-          <span className="flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-[#868169] p-0.5 group-data-checked:justify-end group-data-checked:bg-[#625d30]">
-            <Switch.Thumb className="size-4 rounded-full bg-white" />
-          </span>
-          {pointsLabel}
-        </Switch.Root>
-        <button className="primary max-sm:w-full" disabled={busy}>
+      <div className="col-span-full flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap sm:text-sm border-t border-[#e8e4d4] pt-4">
+        {(
+          [
+            [
+              'visibleToParents',
+              ar ? 'إظهار الدورة لأولياء الأمور' : 'Show course to parents',
+              visibleToParents,
+            ],
+            ['pointsEnabled', pointsLabel, pointsEnabled],
+          ] as const
+        ).map(([field, label, checked]) => (
+          <Switch.Root
+            key={field}
+            aria-label={label}
+            checked={checked}
+            onCheckedChange={(value) => change({ [field]: value })}
+            disabled={busy}
+            className="group inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-start focus-visible:outline-2 focus-visible:outline-offset-2 data-disabled:cursor-default data-disabled:opacity-50"
+          >
+            <span className="flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-[#868169] p-0.5 group-data-checked:justify-end group-data-checked:bg-[#625d30]">
+              <Switch.Thumb className="size-4 rounded-full bg-white" />
+            </span>
+            {label}
+          </Switch.Root>
+        ))}
+        <button className="primary shrink-0 max-sm:w-full" disabled={busy}>
           {ar ? 'حفظ الدورة' : 'Save course'}
         </button>
       </div>

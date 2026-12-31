@@ -259,3 +259,5 @@ For the initial Al-Bouti connection, enable People API on the OAuth project and 
 The independent [workspace 2 project](https://railway.com/project/14d94e41-bf94-4b23-8f5f-4b2e99b7a429) uses the root Dockerfile with `ASHBAL_SITE=sayyid-alkawnain`. Set `BETTER_AUTH_URL` to https://sayyid-alkawnain.up.railway.app and use the project's own private Postgres and signing secret. Leave the site selector unset for Al-Bouti. Set the same selector on `kawnain-telegram`. The builds consume the selected public profile directly.
 
 Apply migrations to each database before rolling out dependent code. Verify each origin independently with `bun run verify:live -- --sha <sha> --site sayyid-alkawnain` for the second site.
+
+Apply [migration 070](../neon/070-parent-course-visibility.sql) before deploying parent course visibility. Existing courses remain visible. Keep the column on rollback. Older servers expose hidden courses to parents, so restrict guardian access before reverting the web server if any courses are hidden.

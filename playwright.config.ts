@@ -60,6 +60,7 @@ export default defineConfig({
         '**/homework.spec.ts',
         '**/site.spec.ts',
         '**/course-export.spec.ts',
+        '**/course-points-visibility.spec.ts',
         '**/community.spec.ts',
         '**/grouped-roster.spec.ts',
         '**/whatsapp.spec.ts',
