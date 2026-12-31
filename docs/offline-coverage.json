@@ -49,6 +49,20 @@
     ]
   },
   {
+    "reason": "The invitation requires a connected inbox. Disconnecting removes it and reconnecting respects the cooldown without subscribing or replaying a permission request.",
+    "tests": [
+      "message-notifications.spec.ts :: disconnecting hides the notification invitation without replaying it"
+    ],
+    "cases": [
+      "message-notifications.spec.ts :: enable directly from the en inbox",
+      "message-notifications.spec.ts :: enable directly from the ar inbox",
+      "message-notifications.spec.ts :: closing browser permission quietly dismisses the card",
+      "message-notifications.spec.ts :: snooze for a week, then opt out while keeping manual settings",
+      "message-notifications.spec.ts :: skip the invitation for denied permission",
+      "message-notifications.spec.ts :: skip the invitation for granted permission"
+    ]
+  },
+  {
     "reason": "Inbox previews can refresh in place only while connected. The offline switch test checks that disconnecting clears previews immediately and reconnecting fetches the latest title and rooms.",
     "tests": ["messaging.spec.ts :: Students and Messages keep their content on every return"],
     "cases": [

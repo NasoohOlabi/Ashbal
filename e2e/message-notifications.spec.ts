@@ -115,6 +115,22 @@ for (const language of ['en', 'ar'] as const) {
   })
 }
 
+test(
+  'disconnecting hides the notification invitation without replaying it',
+  { tag: '@offline' },
+  async ({ page, context }) => {
+    const actions = await openInbox(page, 'en')
+    const card = page.getByRole('region', { name: 'Want a little nudge?' })
+    await expect(card).toBeVisible()
+    await context.setOffline(true)
+    await expect(card).toHaveCount(0)
+    await context.setOffline(false)
+    await expect(page.getByText('Sample Learner')).toBeVisible()
+    await expect(card).toHaveCount(0)
+    expect(actions).toEqual([])
+  },
+)
+
 test('closing browser permission quietly dismisses the card', async ({ page }) => {
   const actions = await openInbox(page, 'en')
   const enable = page.getByRole('button', { name: 'Enable notifications' })
