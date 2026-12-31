@@ -2492,11 +2492,17 @@ button.student-score:focus-visible {
 .student-counts,
 .student-total {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
   margin-block-end: 1rem;
   font-size: 0.875rem;
   overflow-wrap: anywhere;
+}
+.student-counts {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.student-total {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .student-total:has(> div:nth-child(5)) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
