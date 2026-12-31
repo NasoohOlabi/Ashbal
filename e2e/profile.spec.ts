@@ -105,6 +105,12 @@ for (const role of ['administrator', 'teacher', 'student']) {
         },
       }),
     )
+    if (role === 'student')
+      await page.route('**/api/student/attendance', (route) =>
+        route.fulfill({
+          json: { student: { studentId: userId, name, group: '' }, courses: [], attendance: [] },
+        }),
+      )
     await page.goto('/?page=app&view=profile')
     await expect(page.getByRole('heading', { name: 'Profile settings' })).toBeVisible()
     if (isMobile)

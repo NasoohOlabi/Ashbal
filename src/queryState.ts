@@ -545,7 +545,8 @@ export function useCoursePreference(
     loaded,
     defaultsReady,
     required = false,
-  }: { loaded: boolean; defaultsReady: boolean; required?: boolean },
+    syncQuery = true,
+  }: { loaded: boolean; defaultsReady: boolean; required?: boolean; syncQuery?: boolean },
   courses: { id: string; open: boolean; globalDefault?: boolean; pointsEnabled?: boolean }[],
   {
     view,
@@ -582,6 +583,7 @@ export function useCoursePreference(
   const implicit = !!accountId && view === 'notebook' && courseParam === null
   const needsCourse = required && !selected
   const applyDefault =
+    syncQuery &&
     loaded &&
     (implicit || needsCourse) &&
     (!required || defaultsReady) &&
@@ -589,6 +591,7 @@ export function useCoursePreference(
     !!defaultCourse &&
     !waitingForInvitationCourse
   const invalidCourse =
+    syncQuery &&
     loaded &&
     defaultsReady &&
     !!accountId &&
@@ -599,6 +602,7 @@ export function useCoursePreference(
     courseScope !== 'none' &&
     !selected
   const applyPoints =
+    syncQuery &&
     loaded &&
     !waitingForInvitationCourse &&
     view === 'points' &&

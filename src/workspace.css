@@ -1804,6 +1804,8 @@ button.student-calendar-day {
   }
 
   .workspace-rail nav[data-student='true'][data-homework='true'] :is(button, a) {
+    /* Keep labels on the same lines when the active destination changes. */
+    font-weight: 400;
     padding-inline: 0;
   }
 }
@@ -1817,9 +1819,9 @@ button.student-calendar-day {
     font-size: 10.5px;
   }
 }
-/* Keep staff destinations at the same height with or without a course picker. */
+/* Keep workspace destinations at the same height with or without a course picker. */
 @media (width > 700px) and (height >= 480px) {
-  .workspace-rail:has(nav[data-student='false']) .workspace-brand {
+  .workspace-rail:has(nav[data-guardian='false']) .workspace-brand {
     min-height: calc(4rem + 52px);
     align-content: start;
   }

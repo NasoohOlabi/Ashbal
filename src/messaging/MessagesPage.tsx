@@ -24,12 +24,9 @@ import {
   useCoursePreference,
   useQueryState,
 } from '../queryState'
-import type { AssistantRole } from '../SiteAssistant'
 import { useLanguage } from '../useLanguage'
 import { WorkspaceBackButton } from '../WorkspaceBackButton'
-import { studentAttendanceReplica } from '../roleReplica'
-import { useRoleReplica } from '../useRoleReplica'
-import { WorkspaceNavigation } from '../WorkspaceNavigation'
+import { WorkspaceNavigation, type WorkspaceAudience } from '../WorkspaceNavigation'
 import { WorkspacePageHeader } from '../WorkspacePageHeader'
 import { DirectChat } from './DirectChat'
 import {
@@ -58,42 +55,34 @@ function subscribeOnline(update: () => void) {
 export default function MessagesPage({
   preview,
   returnCourse,
-  accountId,
   userId,
-  role,
   canWrite,
   profile,
   signOut,
   cached,
-}: {
+  ...audience
+}: Exclude<WorkspaceAudience, { workspaceRole: 'guardian' }> & {
   preview: InboxPreview
   returnCourse: string
-  accountId: string
   userId: string
-  role: AssistantRole
   canWrite: boolean
   profile: Profile
   signOut: () => void
   cached?: CachedAccess
 }) {
+  const { workspaceRole: role } = audience
   const { language, t } = useLanguage()
   const assistant = useRef<HTMLDialogElement>(null)
   const labels = messageLabels(language)
   const query = useQueryState()
   const { messagePeer, messageView, q } = query
   const ledger = useContext(StaffLedgerContext)
-  const student = role === 'student'
-  const attendance = useRoleReplica(studentAttendanceReplica, userId, accountId, student)
-  const courses = student
-    ? (attendance.data?.courses?.filter((entry) => entry.enrolled !== false) ?? [])
-    : (ledger?.courses ?? [])
+  const courses = ledger?.courses ?? []
   const { defaultCourse } = useCoursePreference(
-    student || ledger ? userId : undefined,
+    ledger ? userId : undefined,
     {
-      loaded: student ? !!attendance.data : !!ledger?.loaded,
-      defaultsReady: student
-        ? !attendance.initialReadPending
-        : !!ledger?.serverLoaded || !!ledger?.offline,
+      loaded: !!ledger?.loaded,
+      defaultsReady: !!ledger?.serverLoaded || !!ledger?.offline,
     },
     courses,
     query,
@@ -103,8 +92,7 @@ export default function MessagesPage({
     courses.find(({ id }) => id === returnCourse) ??
     (returnCourse === 'all' || returnCourse === 'none'
       ? undefined
-      : (courses.find(({ id }) => id === defaultCourse) ??
-        (student ? (courses.find((entry) => entry.open) ?? courses[0]) : undefined)))
+      : courses.find(({ id }) => id === defaultCourse))
   const connected = online && !cached
   const canStart = canWrite && role !== 'student'
   const picker = messageView === 'new'
@@ -128,10 +116,10 @@ export default function MessagesPage({
           course?.id ??
           (returnCourse === 'all' || returnCourse === 'none' ? returnCourse : undefined)
         }
-        currentCourse={student ? (course?.id ?? returnCourse) : returnCourse}
-        pointsEnabled={(!student || !!course) && course?.pointsEnabled !== false}
-        administrator={role === 'administrator'}
-        student={role === 'student'}
+        currentCourse={returnCourse}
+        {...(audience.workspaceRole === 'student'
+          ? audience
+          : { ...audience, pointsEnabled: course?.pointsEnabled !== false })}
         offline={!connected}
         profile={profile}
         leave={signOut}
