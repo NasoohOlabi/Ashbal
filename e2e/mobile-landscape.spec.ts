@@ -17,6 +17,7 @@ import { verifyStudentTrash } from './studentTrashJourney'
 import { verifyStudentContacts } from './studentContactJourney'
 import { verifyCourseGroups } from './courseGroupJourney'
 import { verifyCoursePointsVisibility } from './coursePointsVisibilityJourney'
+import { verifyStudentPointsNavigation } from './studentPointsNavigationJourney'
 import { verifyOfflinePoints } from './offlinePointsJourney'
 import { verifyTeacherHome } from './teacherHomeJourney'
 import { mockDashboardAbsences, sharedAbsenceNames } from './dashboardAbsencesFixture'
@@ -124,6 +125,9 @@ for (const language of ['en', 'ar'] as const) {
   )
   test(`course Points visibility in ${language}`, { tag: '@landscape' }, async ({ page }, info) =>
     verifyCoursePointsVisibility(page, info, language),
+  )
+  test(`student Points navigation in ${language}`, { tag: '@landscape' }, async ({ page }, info) =>
+    verifyStudentPointsNavigation(page, info, language),
   )
   test(
     `course groups on student pages in ${language}`,

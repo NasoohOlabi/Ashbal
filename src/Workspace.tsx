@@ -36,7 +36,8 @@ import {
 } from './queryState'
 import { useAttendanceDateConfirmation } from './useAttendanceDateConfirmation'
 import { NotebookDashboard } from './NotebookDashboard'
-import { WorkspaceNavigation } from './WorkspaceNavigation'
+import { WorkspaceNavigation, type WorkspaceAudience } from './WorkspaceNavigation'
+import { useStudentWorkspace } from './useStudentWorkspace'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { CopyViewLink } from './CopyViewLink'
 import { SettingsHub } from './SettingsHub'
@@ -157,10 +158,13 @@ type WorkspaceProps = {
 
 export default function Workspace(props: WorkspaceProps) {
   if (props.account.role === 'student' && props.account.guardian)
-    return <FamilyAttendance key={props.userId} {...props} account={props.account} />
+    return <FamilyAttendance key={props.userId} {...props} />
   return (
     <WorkspaceEditsProvider userId={props.userId}>
-      <WorkspaceContent key={props.userId} {...props} />
+      <WorkspaceContent
+        key={`${props.userId}:${props.account.role}:${props.account.id}`}
+        {...props}
+      />
     </WorkspaceEditsProvider>
   )
 }
@@ -262,7 +266,18 @@ function WorkspaceContent({
   }, [backgroundPoints, userId])
   const preview = useInboxPreview(!cached, !!query.messagePeer)
   const [returnCourse, setReturnCourse] = useState('')
-  if (!messages && query.courseScope !== returnCourse) setReturnCourse(query.courseScope)
+  if (account.role !== 'student' && !messages && query.courseScope !== returnCourse)
+    setReturnCourse(query.courseScope)
+  const student = useStudentWorkspace(
+    userId,
+    account.role === 'student' ? account.id : undefined,
+    query,
+    cached,
+  )
+  const audience: Exclude<WorkspaceAudience, { workspaceRole: 'guardian' }> =
+    account.role === 'student'
+      ? { workspaceRole: 'student', studentCourse: student.navigation }
+      : { workspaceRole: account.role }
   const liveOnly =
     query.view === 'profile' ||
     (administrator && ['invitation-message', 'telegram'].includes(query.view))
@@ -282,13 +297,7 @@ function WorkspaceContent({
             : 'Private invitation message'
     return (
       <div className="workspace">
-        <WorkspaceNavigation
-          administrator={administrator}
-          student={account.role === 'student'}
-          offline
-          profile={profile}
-          leave={signOut}
-        />
+        <WorkspaceNavigation {...audience} offline profile={profile} leave={signOut} />
         <main id="main-content" tabIndex={-1} className="workspace-main">
           <RecoveryHeader title={title} retry={cached.offline ? cached.reconnect : undefined} />
           <p role="status">
@@ -322,10 +331,9 @@ function WorkspaceContent({
     <MessagesPage
       preview={preview}
       returnCourse={returnCourse}
-      accountId={account.id}
       key={`${userId}:${account.role}:${account.id}:${account.canWrite}`}
       userId={userId}
-      role={account.role}
+      {...audience}
       canWrite={account.canWrite}
       profile={profile}
       signOut={signOut}
@@ -357,13 +365,13 @@ function WorkspaceContent({
           studentUserId={account.role === 'student' ? userId : undefined}
           profile={profile}
           signOut={signOut}
-          role={account.role}
+          {...audience}
           offline={!!cached}
         />
       ) : account.role === 'student' ? (
         <StudentAttendance
           key={`${userId}:${account.id}`}
-          accountId={account.id}
+          workspace={student}
           userId={userId}
           signOut={signOut}
           profile={profile}
@@ -462,7 +470,7 @@ function AdministratorSettingsHub({
     <div className="workspace">
       <OfflineAdministrationWarning cached={cached} />
       <WorkspaceNavigation
-        administrator
+        workspaceRole="administrator"
         courseName={selectedCourse?.name}
         defaultCourse={ledger.loaded ? preference.defaultCourse : undefined}
         pointsEnabled={selectedCourse?.pointsEnabled !== false}
@@ -1070,7 +1078,7 @@ function Notebook({
       chooseDefault={showCourseSwitcher ? preference.chooseDefault : undefined}
       courseName={selectedCourse?.name}
       pointsEnabled={pointsEnabled}
-      administrator={administrator}
+      workspaceRole={administrator ? 'administrator' : 'teacher'}
       offline={ledger.offline || cached?.offline}
       profile={
         canCacheOffline && ledger.offlinePendingCount > 0

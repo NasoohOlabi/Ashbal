@@ -1252,7 +1252,7 @@ test(
       await expect(page.getByRole('radio')).toHaveCount(0)
       const months = page.locator('.student-calendar-month button')
       await months.first().click()
-      await expect(day('2026-10-13')).toHaveAccessibleName(ar ? /معذور/ : /Excused/)
+      await expect(day('2026-10-13')).toHaveAccessibleName(ar ? /غياب مبرر/ : /Excused/)
       await expect(details).toHaveCount(0)
       await expect(months.first()).toBeDisabled()
       await months.last().click()

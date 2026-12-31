@@ -104,6 +104,10 @@
   .ashbal-site:has(.workspace-rail) {
     --copy-view-bottom: calc(72px + env(safe-area-inset-bottom));
   }
+  /* Student labels can wrap to three lines on narrow phones. */
+  .ashbal-site:has(.workspace-rail nav[data-student='true'][data-guardian='false']) {
+    --copy-view-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
 }
 
 @media (orientation: landscape) and (height < 480px) and (width >= 500px) {

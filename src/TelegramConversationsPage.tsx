@@ -133,7 +133,7 @@ export function TelegramConversationsPage({
   return (
     <div className="workspace">
       <WorkspaceNavigation
-        administrator
+        workspaceRole="administrator"
         profile={profile}
         leave={signOut}
         back={selected ? back : settingsBack}
