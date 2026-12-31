@@ -29,6 +29,7 @@ pub(crate) struct BrowserAccess {
     write: bool,
     expires_at: Option<String>,
     assignments: Vec<String>,
+    internal_courses: Vec<String>,
 }
 
 impl BrowserAccess {
@@ -47,7 +48,12 @@ impl BrowserAccess {
             Role::Student => "student",
         };
         // A versioned encoding of permission values only, independent of login and signing key.
-        let scope = json!([1, role, self.roster_id, self.read, self.write]);
+        let mut scope = json!([1, role, self.roster_id, self.read, self.write]);
+        // A saved answer can contain a course name or attendance totals. Keep existing
+        // chats usable for unaffected accounts, and restore them when access returns.
+        if !self.internal_courses.is_empty() {
+            scope = json!([2, scope, self.internal_courses]);
+        }
         digest(&SHA256, scope.to_string().as_bytes())
             .as_ref()
             .to_vec()
@@ -118,6 +124,20 @@ impl BrowserSession {
         } else {
             Vec::new()
         };
+        let internal_courses = if role == Role::Student {
+            // Former enrollments can also have attendance in earlier conversations.
+            tx.query(
+                "SELECT c.id::text FROM course_enrollments e JOIN courses c ON c.id=e.course_id
+                 WHERE e.student_id=$1::text::uuid AND NOT c.visible_to_parents ORDER BY c.id",
+                &[&grant.id()],
+            )
+            .await?
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect()
+        } else {
+            Vec::new()
+        };
         Ok(Some(BrowserAccess {
             role,
             roster_id: grant.id().to_owned(),
@@ -125,6 +145,7 @@ impl BrowserSession {
             write: grant.can_write(),
             expires_at: grant.expires_at().map(str::to_owned),
             assignments,
+            internal_courses,
         }))
     }
 

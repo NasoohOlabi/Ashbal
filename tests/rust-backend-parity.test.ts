@@ -332,11 +332,11 @@ parity(
       )
       const publicResponse = await fetch(`${rust.origin}/api/public/dawn-attendance`)
       expect(publicResponse.status).toBe(200)
-      expect(publicResponse.headers.get('cache-control')).toBe('public, max-age=30')
+      expect(publicResponse.headers.get('cache-control')).toBe('no-store')
       expect(await publicResponse.json()).toEqual({ attendance: [{ rank: 1, presentDays: 1 }] })
       const trend = await fetch(`${rust.origin}/api/public/dawn-attendance-trend`)
       expect(trend.status).toBe(200)
-      expect(trend.headers.get('cache-control')).toBe('public, max-age=30')
+      expect(trend.headers.get('cache-control')).toBe('no-store')
       expect(await trend.json()).toEqual({ attendance: [{ date, present: 1 }] })
       const requestSignIn = (phone: string, endpoint: string) =>
         fetch(`${endpoint}/api/auth/sign-in/phone`, {
@@ -570,7 +570,7 @@ parity(
       const publicJourneyBody = { dates: latestDates.slice(-5), patterns: { '11111': 2 } }
       const cappedJourney = await fetch(`${publicJourney}?exportDays=30`, { headers: admin })
       expect(cappedJourney.status).toBe(200)
-      expect(cappedJourney.headers.get('cache-control')).toBe('public, max-age=30')
+      expect(cappedJourney.headers.get('cache-control')).toBe('no-store')
       expect(await cappedJourney.json()).toEqual(publicJourneyBody)
       const anonymousJourney = await fetch(publicJourney)
       expect(anonymousJourney.status).toBe(200)
@@ -672,6 +672,32 @@ parity(
       expect(adminMilestones.status).toBe(200)
       expect(await adminMilestones.json()).toEqual(firstMilestones)
       expect((await fetch(publicMilestonesUrl, { method: 'POST' })).status).toBe(405)
+
+      // Publication can be revoked while the public reports are still cached.
+      const publishDawn = (visible: boolean) =>
+        pool.query('UPDATE courses SET visible_to_parents = $2 WHERE id = $1', [
+          publicCourseId,
+          visible,
+        ])
+      await publishDawn(false)
+      const emptyMilestones = { dates: [], students: [] }
+      for (const [url, empty] of [
+        [publicResponse.url, { attendance: [] }],
+        [trend.url, { attendance: [] }],
+        [publicJourney, { dates: [], patterns: {} }],
+        [publicMilestonesUrl, emptyMilestones],
+        [publicPeriods.url, { all: emptyMilestones, periods: [] }],
+      ] as const) {
+        const hidden = await fetch(url)
+        expect(hidden.status).toBe(200)
+        expect(hidden.headers.get('cache-control')).toBe('no-store')
+        expect(await hidden.json()).toEqual(empty)
+      }
+      expect(await (await fetch(dawnMilestones, { headers: admin })).json()).toEqual(
+        firstMilestones,
+      )
+      await publishDawn(true)
+      expect(await (await fetch(publicMilestonesUrl)).json()).toEqual(firstMilestones)
 
       await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [journeyStudents])
       await pool.query('DELETE FROM course_enrollments WHERE student_id = ANY($1::uuid[])', [

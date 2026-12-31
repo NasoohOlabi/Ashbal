@@ -579,6 +579,75 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
         approved["chat"]["revision"].as_i64().unwrap() + 1,
     );
     assert_eq!(event_count().await, 1, "{saved}");
+    let student_chat = ask_for(student_user, "Show my attendance on 2026-12-01");
+    let student_open = || json!({"action":"open","conversationId":student_user});
+    send(
+        &route,
+        request(&student_chat, student_user, student_user),
+        StatusCode::OK,
+    )
+    .await;
+    history(
+        &route,
+        student_open(),
+        student_user,
+        student_user,
+        StatusCode::OK,
+    )
+    .await;
+    let before = student_backend
+        .call("get_my_attendance", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(before["attendance"][0]["course"], "Assistant Alpha");
+    let visibility = "UPDATE courses SET visible_to_parents=$2 WHERE id=$1::text::uuid";
+    db.execute(visibility, &[course, &false]).await.unwrap();
+    assert_eq!(
+        student_backend.revalidate().await,
+        Err(StatusCode::UNAUTHORIZED)
+    );
+    history(
+        &route,
+        student_open(),
+        student_user,
+        student_user,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let filtered = history(&route, list(), student_user, student_user, StatusCode::OK).await;
+    assert_eq!(filtered["chats"], json!([]));
+    let restricted = BrowserSession::authenticate(&pool, student_user.clone(), student_user)
+        .await
+        .unwrap()
+        .unwrap();
+    let current = super::backend::Browser::new(&pool, ORIGIN, &restricted, false);
+    let after = current.call("get_my_attendance", json!({})).await.unwrap();
+    assert_eq!(after["attendance"], json!([]));
+    let mut reader = pool.get().await.unwrap();
+    let tx = reader.transaction().await.unwrap();
+    let portal = crate::api::project_attendance(&tx, student, "Assistant Learner", "Fixture")
+        .await
+        .unwrap();
+    assert_eq!(portal["attendance"], json!([]));
+    assert!(
+        !portal["courses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["id"] == course.as_str())
+    );
+    tx.rollback().await.unwrap();
+    drop(reader);
+    history(&route, open(), teacher, teacher, StatusCode::OK).await;
+    db.execute(visibility, &[course, &true]).await.unwrap();
+    history(
+        &route,
+        student_open(),
+        student_user,
+        student_user,
+        StatusCode::OK,
+    )
+    .await;
     send(
         &route,
         request(&confirm_once, teacher, teacher),

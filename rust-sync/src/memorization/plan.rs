@@ -74,14 +74,21 @@ fn calculate(history: &[(usize, bool, String)], choices: &HashMap<String, bool>)
     Plan { page, pending }
 }
 
-pub(crate) async fn read(tx: &Transaction<'_>, student: &str) -> Result<Plan, Error> {
+pub(crate) async fn read(
+    tx: &Transaction<'_>,
+    student: &str,
+    grant: &Grant,
+) -> Result<Plan, Error> {
     let rows=tx.query("WITH effective AS (
-        SELECT DISTINCT ON ((payload->>'page')::int) id::text, (payload->>'page')::int AS page, payload, sequence
+        SELECT DISTINCT ON ((payload->>'page')::int) id::text, (payload->>'page')::int AS page, payload, sequence, enrollment_id
         FROM events WHERE student_id=$1::text::uuid AND payload->>'kind' IN ('memorization','memorization_correction')
         ORDER BY (payload->>'page')::int, sequence DESC)
         SELECT page, payload->>'partial' IS NOT DISTINCT FROM 'true', id FROM effective
         WHERE page BETWEEN 1 AND 604 AND payload->>'removed' IS DISTINCT FROM 'true'
-        ORDER BY sequence", &[&student]).await?;
+        AND (NOT $2 OR enrollment_id IS NULL OR EXISTS (
+            SELECT FROM course_enrollments e JOIN courses c ON c.id=e.course_id
+            WHERE e.id=effective.enrollment_id AND c.visible_to_parents))
+        ORDER BY sequence", &[&student,&grant.is_student()]).await?;
     let history: Vec<_> = rows
         .iter()
         .map(|r| (r.get::<_, i32>(0) as usize, r.get(1), r.get(2)))

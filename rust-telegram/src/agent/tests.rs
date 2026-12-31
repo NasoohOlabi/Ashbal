@@ -461,6 +461,28 @@ async fn student_tool_scope_and_report_delivery_keep_documents_and_grants_privat
     fake.lock().unwrap().requests.clear();
     auth.store
         .set("student:101", &json!("synthetic-student-grant"), 0)?;
+    let verified = AssistantAccess::verify(&auth, CHAT).await?;
+    let grant = fingerprint(&verified.access);
+    auth.store.set(
+        &key("context", CHAT),
+        &json!({
+            "grant":grant,
+            "context":{
+                "turns":["Show my attendance"],
+                "history":[{"role":"user","content":"Show my attendance"},
+                           {"role":"assistant","content":"Internal class: present"}],
+                "labels":{COURSE:"Internal class"}
+            }
+        }),
+        now()? + CONTEXT_TTL,
+    )?;
+    let resumed = serde_json::to_value(verified.context(&auth, CHAT, &grant)?)?;
+    assert_eq!(
+        resumed["history"],
+        json!([{"role":"user","content":"Show my attendance"}])
+    );
+    assert_eq!(resumed["labels"], json!({}));
+    fake.lock().unwrap().requests.clear();
     let show = turn(&Agent::without_model(), &auth, "Show my attendance").await?;
     assert!(show.text.contains("Excused: 1"));
     assert_eq!(

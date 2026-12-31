@@ -1,5 +1,7 @@
-# Parent course visibility
+# Internal courses
 
-An administrator opens Settings → Courses → Edit course, turns off Show course to parents and saves. On refresh, linked parents still see each child and other attendance. The hidden course, recorded marks and inferred absences disappear from cards and history. Turning the switch back on restores history. Student and staff access stays unchanged.
+In Settings → Courses, an administrator enables **Internal course (staff only)** and saves. Staff keep their existing permissions. The course stays enrolled and its history remains intact.
 
-Run `bun run verify:ui e2e/course-points-visibility.spec.ts e2e/roles.spec.ts` and the Rust visibility tests against disposable PostgreSQL with `cargo test --manifest-path rust-sync/Cargo.toml visibility -- --include-ignored`.
+After a refresh, a student cannot select the course, use a saved link to retrieve its records, or retrieve it through the assistant. Parents still see their linked children and other attendance. The student and guardian projections exclude both recorded marks and inferred absences. Turning the switch off restores normal access. A disconnected device can retain an earlier snapshot until it reconnects.
+
+Run `bun run verify:ui e2e/course-points-visibility.spec.ts e2e/roles.spec.ts`. Against disposable migrated PostgreSQL, run `cargo test --locked --manifest-path rust-sync/Cargo.toml -- --include-ignored` to check assistant history and tool output, attendance, homework, points, and achievements. Run the Rust parity test with the web binary to check public reports after a visibility change.

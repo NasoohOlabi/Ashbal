@@ -863,9 +863,27 @@ integration(
       const studentBody: unknown = await studentResponse.json()
       expect(Object.keys(Object(studentBody)).sort()).toEqual(['attendance', 'courses', 'student'])
       const student = neonStudentAttendanceSchema.parse(studentBody)
+      expect(student.courses?.map(({ id }) => id)).not.toContain(courseIds[0])
       expect(student.attendance).toHaveLength(1)
       expect(student.attendance.map((entry) => entry.status)).toEqual(['absent'])
       expect(student.attendance.map((entry) => entry.course)).toEqual(['Synthetic course 2'])
+      for (const visibleToParents of [false, true]) {
+        expect(
+          (
+            await call('/api/admin/courses', subjects.admin, {
+              id: courseIds[1],
+              name: 'Synthetic course 2',
+              visibleToParents,
+            })
+          ).status,
+        ).toBe(200)
+        const portal = neonStudentAttendanceSchema.parse(
+          await (await call('/api/student/attendance', subjects.student)).json(),
+        )
+        expect(portal.attendance).toHaveLength(visibleToParents ? 1 : 0)
+        expect(portal.courses?.some(({ id }) => id === courseIds[1])).toBe(visibleToParents)
+      }
+      await pool.query('UPDATE courses SET visible_to_parents=true WHERE id=$1', [courseIds[0]])
       expect(
         (
           await call('/api/admin/courses', subjects.teacher, {

@@ -39,7 +39,9 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
     }
     let course = course.ok_or(Error::Invalid)?;
     if student && tx.query_opt(
-        "SELECT 1 FROM course_enrollments WHERE student_id=$1::text::uuid AND course_id=$2::text::uuid AND active",
+        "SELECT 1 FROM course_enrollments e JOIN courses c ON c.id=e.course_id
+         WHERE e.student_id=$1::text::uuid AND e.course_id=$2::text::uuid AND e.active AND c.visible_to_parents
+         FOR SHARE OF c",
         &[&grant.id(), &course],
     ).await?.is_none() {
         return Err(Error::Forbidden);
@@ -101,6 +103,9 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
               FROM origin JOIN events previous
                 ON previous.id=(origin.payload->>'targetId')::uuid AND previous.student_id=e.student_id
               WHERE origin.payload->>'kind'='memorization_correction' AND origin.depth < 1000
+                AND (NOT $7 OR previous.enrollment_id IS NULL OR EXISTS (
+                  SELECT FROM course_enrollments pe JOIN courses pc ON pc.id=pe.course_id
+                  WHERE pe.id=previous.enrollment_id AND pc.visible_to_parents))
             ) SELECT teacher_id FROM origin ORDER BY depth DESC LIMIT 1), e.teacher_id)),
           public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year), s.first_name, s.last_name
         FROM selected e JOIN students s ON s.id=e.student_id
@@ -229,10 +234,11 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         if homework {
             result["summary"]["homework"] = json!(row.get::<_, i64>(3));
         }
-        // The suggestion follows the complete personal memorization history, including
-        // pages credited to courses that do not award points.
-        result["summary"]["suggestedPage"] =
-            json!(crate::memorization::plan::read(tx, grant.id()).await?.page);
+        result["summary"]["suggestedPage"] = json!(
+            crate::memorization::plan::read(tx, grant.id(), grant)
+                .await?
+                .page
+        );
     }
     Ok(result)
 }
@@ -298,4 +304,77 @@ pub(crate) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Resul
         })
         .collect();
     Ok(json!({"students": students}))
+}
+
+#[tokio::test]
+#[ignore = "requires migrated disposable PostgreSQL"]
+async fn internal_courses_do_not_influence_student_achievements_or_suggestions() {
+    let (mut client, connection) =
+        tokio_postgres::connect(&crate::test_support::database_url(), tokio_postgres::NoTls)
+            .await
+            .unwrap();
+    tokio::spawn(connection);
+    let tx = client.transaction().await.unwrap();
+    let student: String = tx.query_one(
+        "INSERT INTO students(id,name) VALUES(gen_random_uuid(),'Synthetic Pupil') RETURNING id::text",
+        &[],
+    ).await.unwrap().get(0);
+    let teacher: String = tx.query_one(
+        "INSERT INTO teachers(id,auth_user_id,name,access_mode)
+         VALUES(gen_random_uuid(),gen_random_uuid()::text,'Synthetic Teacher','read_write') RETURNING id::text",
+        &[],
+    ).await.unwrap().get(0);
+    tx.execute(
+        "INSERT INTO app_accounts(auth_user_id,role,student_id) VALUES($1,'student',$1::text::uuid)",
+        &[&student],
+    ).await.unwrap();
+    let grant = crate::access::load(&tx, &student).await.unwrap().unwrap();
+    let mut courses = Vec::new();
+    for (visible, page) in [(true, 1), (false, 2)] {
+        let course: String = tx
+            .query_one(
+                "INSERT INTO courses(id,name,visible_to_parents)
+             VALUES(gen_random_uuid(),gen_random_uuid()::text,$1) RETURNING id::text",
+                &[&visible],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        let enrollment: String = tx
+            .query_one(
+                "INSERT INTO course_enrollments(id,course_id,student_id)
+             VALUES(gen_random_uuid(),$1::text::uuid,$2::text::uuid) RETURNING id::text",
+                &[&course, &student],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        for payload in [
+            json!({"kind":"memorization","page":page,"memorizedOn":"2026-01-01"}),
+            json!({"kind":"cst","date":"2026-01-01","sabr":course}),
+        ] {
+            tx.execute(
+                "INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload)
+                 VALUES(gen_random_uuid(),$1::text::uuid,$2::text::uuid,$3::text::uuid,'Test',now(),$4)",
+                &[&teacher,&student,&enrollment,&payload],
+            ).await.unwrap();
+        }
+        courses.push(course);
+    }
+    let achievements = crate::memorization::achievements(&tx, &student)
+        .await
+        .unwrap();
+    assert_eq!(achievements["pages"], json!([1]));
+    assert_eq!(
+        achievements["assessments"],
+        json!([{"date":"2026-01-01","mark":"","sabr":courses[0]}])
+    );
+    let request = |course: &str| format!("kind=pages&scope=self&course={course}");
+    let visible = read(&tx, &grant, &request(&courses[0])).await.unwrap();
+    assert_eq!(visible["summary"]["suggestedPage"], 2);
+    assert!(matches!(
+        read(&tx, &grant, &request(&courses[1])).await,
+        Err(Error::Forbidden)
+    ));
+    tx.rollback().await.unwrap();
 }
