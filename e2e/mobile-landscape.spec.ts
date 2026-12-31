@@ -148,6 +148,13 @@ for (const language of ['en', 'ar'] as const) {
       })
       await touchTarget(newChat)
       await touchTarget(history)
+      // The site fixture has no push key. Keep manual settings reachable without a prompt.
+      await touchTarget(
+        page.getByRole('button', { name: t('Message notifications', 'إشعارات الرسائل') }),
+      )
+      await expect(
+        page.getByRole('button', { name: t('Never ask again', 'لا تسألني مرة أخرى') }),
+      ).toHaveCount(0)
       await capture(page, testInfo, `messages-${language}`)
       const attendance = page.getByRole('button', { name: t('Attendance', 'الحضور'), exact: true })
       await attendance.tap()

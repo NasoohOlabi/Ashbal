@@ -53,6 +53,7 @@ export async function mockSiteMessages(
     const request = route.request()
     const { pathname, searchParams } = new URL(request.url())
     const action = pathname.split('/').at(-1) ?? ''
+    if (action === 'push') return route.fulfill({ json: { publicKey: null } })
     directCalls.push(action)
     if (action === 'rooms') return route.fulfill({ json: { rooms: [learner] } })
     if (action === 'contacts') return route.fulfill({ json: { rooms: [learner, teacher] } })
