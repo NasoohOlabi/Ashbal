@@ -568,11 +568,33 @@ async fn context(tx: &Transaction<'_>, candidate: &Candidate, lock: bool) -> Res
             program,
             expected_revision,
             ..
-        }
-        | Candidate::Retire {
+        } => Ok(json!({"previous":program_context(tx,program,*expected_revision,lock).await?})),
+        Candidate::Retire {
             program,
             expected_revision,
-        } => Ok(json!({"previous":program_context(tx,program,*expected_revision,lock).await?})),
+        } => {
+            let previous = program_context(tx, program, *expected_revision, lock).await?;
+            let lock = if lock {
+                " FOR SHARE OF c FOR UPDATE OF a"
+            } else {
+                ""
+            };
+            let courses: Vec<String> = tx
+                .query(
+                    &format!(
+                        "SELECT c.name FROM homework_assignments a
+                         JOIN courses c ON c.id=a.course_id
+                         WHERE a.program_id=$1::text::uuid AND NOT a.retired
+                         ORDER BY c.name, a.id{lock}"
+                    ),
+                    &[&program],
+                )
+                .await?
+                .into_iter()
+                .map(|row| row.get(0))
+                .collect();
+            Ok(json!({"previous": previous, "courses": courses}))
+        }
         Candidate::Publish {
             program,
             expected_revision,
@@ -735,7 +757,14 @@ async fn assignment_context(
     let row = tx
         .query_opt(
             &format!(
-                "SELECT a.revision,a.paused,a.course_id::text,c.name
+                "SELECT a.revision,a.paused,a.course_id::text,c.name,
+                   COALESCE(
+                     (SELECT v.rubric->'label' FROM homework_assignment_versions av
+                      JOIN homework_versions v USING(program_id,version)
+                      WHERE av.assignment_id=a.id
+                      ORDER BY av.effective_on DESC, av.version DESC LIMIT 1),
+                     (SELECT p.draft->'label' FROM homework_programs p WHERE p.id=a.program_id)
+                   ) AS program_label
        FROM homework_assignments a JOIN courses c ON c.id=a.course_id
        WHERE a.id=$1::text::uuid AND c.points_enabled AND NOT a.retired{lock}"
             ),
@@ -747,7 +776,7 @@ async fn assignment_context(
         return Err(Error::Conflict);
     }
     Ok(
-        json!({"paused":row.get::<_,bool>(1),"course":row.get::<_,String>(2),"courseName":row.get::<_,String>(3)}),
+        json!({"paused":row.get::<_,bool>(1),"course":row.get::<_,String>(2),"courseName":row.get::<_,String>(3),"programLabel":row.get::<_,Option<Value>>(4)}),
     )
 }
 

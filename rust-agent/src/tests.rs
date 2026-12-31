@@ -1986,3 +1986,200 @@ async fn arabic_profile_finishes_after_authorized_read() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn arabic_write_intent_and_course_listing_intent() {
+    for text in [
+        "أزله حذف الحضور",
+        "حذف الحضور هذا اليوم",
+        "إزالة الحضور",
+        "امسح العلامة",
+        "أرشف البرنامج",
+        "undo attendance",
+        "retire homework",
+        "rename the homework",
+    ] {
+        assert!(requests_write(text), "expected write intent for {text:?}");
+    }
+    for text in [
+        "مين الغائب اليوم؟",
+        "عرض المحذوفات",
+        "أرني سجل حضوري",
+        "دورة الشتاء حضورها السبت فقط هل يوجد أيام أخرى مثل الخميس",
+    ] {
+        assert!(
+            !requests_write(text),
+            "unexpected write intent for {text:?}"
+        );
+    }
+    let mut recorder = observation::Recorder::new();
+    recorder.request(
+        "اعرض الدورات",
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+        &Context::default(),
+    );
+    let observed = recorder.finish(&Reply::Answer("ok".into()));
+    assert_eq!(observed.intent, "courses");
+}
+
+#[tokio::test]
+async fn large_session_reversal_survives_truncation_and_full_context_labels() -> Result<()> {
+    const MARKED_EVENT: &str = "10000000-0000-4000-8000-000000000999";
+    const MARKED_STUDENT: &str = "10000000-0000-4000-8000-000000000110";
+    const MARKED_ENROLLMENT: &str = "20000000-0000-4000-8000-000000000110";
+    const WRONG_DAY: &str = "2026-10-08";
+
+    struct LargeCourseBackend;
+    impl Backend for LargeCourseBackend {
+        fn current(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn catalog(&self) -> Result<Vec<Tool>> {
+            let cat = catalog();
+            Ok([
+                "list_courses",
+                "get_course_attendance_view",
+                "get_notebook_history",
+                "append_events",
+            ]
+            .iter()
+            .map(|name| serde_json::from_value(cat[name].clone()).unwrap())
+            .collect())
+        }
+        async fn call(&self, name: &str, args: Value) -> Result<Value> {
+            match name {
+                "list_courses" => Ok(json!([{"id":COURSE,"name":"Synthetic Winter","open":true}])),
+                "get_course_attendance_view" => {
+                    let mut rows = Vec::with_capacity(115);
+                    for i in 1..=115u32 {
+                        let student_id = format!("10000000-0000-4000-8000-{i:012}");
+                        let enrollment_id = format!("20000000-0000-4000-8000-{i:012}");
+                        let is_marked = i == 110;
+                        rows.push(json!({
+                            "studentId": student_id,
+                            "name": format!("Synthetic Student {i:03}"),
+                            "enrollmentId": enrollment_id,
+                            "level": "Group A",
+                            "status": if is_marked { "present" } else { "unmarked" },
+                            "savedStatus": if is_marked { "present" } else { "unmarked" },
+                            "effectiveStatus": if is_marked { "present" } else { "absent" },
+                            "eventId": if is_marked { json!(MARKED_EVENT) } else { Value::Null },
+                        }));
+                    }
+                    Ok(json!({
+                        "course": {"id": COURSE, "name": "Synthetic Winter", "open": true},
+                        "date": args["date"].as_str().unwrap_or(WRONG_DAY),
+                        "sessionCounts": {"marked": 1, "unmarked": 114},
+                        "session": rows,
+                    }))
+                }
+                "get_notebook_history" => Ok(json!({
+                    "total": 1,
+                    "offset": 0,
+                    "records": [{
+                        "event": {
+                            "id": MARKED_EVENT,
+                            "payload": {
+                                "kind": "attendance",
+                                "studentId": MARKED_STUDENT,
+                                "enrollmentId": MARKED_ENROLLMENT,
+                                "date": WRONG_DAY,
+                                "status": "present"
+                            }
+                        },
+                        "undone": false,
+                        "target": null
+                    }]
+                })),
+                _ => panic!("unexpected call: {name}"),
+            }
+        }
+    }
+
+    // First verify reversal from a 115-student session when context.labels is already at MAX_LABELS.
+    let (agent, _requests, server) = model_fixture(|step, request| match step {
+        0 => proposal(
+            "get_course_attendance_view",
+            json!({"courseId": COURSE, "date": WRONG_DAY, "view": "session"}),
+        ),
+        _ => {
+            let serialized = request.to_string();
+            assert!(
+                serialized.contains(MARKED_EVENT),
+                "marked row at index 110 must survive session truncation"
+            );
+            assert!(serialized.contains("Synthetic Student 110"));
+            proposal(
+                "append_events",
+                json!({"events": [{"payload": {"kind": "reversal", "targetId": MARKED_EVENT, "reason": "Recorded on wrong day"}}]}),
+            )
+        }
+    })
+    .await?;
+
+    let mut context = Context::default();
+    for i in 1..=MAX_LABELS {
+        context.labels.insert(
+            format!("90000000-0000-4000-8000-{i:012}"),
+            format!("Prior Student {i}"),
+        );
+    }
+    assert_eq!(context.labels.len(), MAX_LABELS);
+
+    let outcome = agent
+        .turn(
+            &LargeCourseBackend,
+            TurnInput::Question("أزله حذف الحضور"),
+            Language::Ar,
+            &mut context,
+        )
+        .await?;
+    server.abort();
+
+    assert_eq!(outcome.observation.intent, "attendance_write");
+    assert_eq!(outcome.observation.signal, "ok");
+    let Reply::Approval { text, .. } = outcome.reply else {
+        panic!("expected reversal approval preview");
+    };
+    assert!(text.contains("التراجع عن سجل المتابعة"), "{text}");
+    assert!(text.contains("Synthetic Student 110"), "{text}");
+    assert!(text.contains(WRONG_DAY), "{text}");
+    assert!(context.labels.contains_key(MARKED_EVENT));
+
+    // Also verify an unread targetId triggers a recoverable hint rather than crashing the turn.
+    let (agent, _requests, server) = model_fixture(|step, request| match step {
+        0 => proposal(
+            "append_events",
+            json!({"events": [{"payload": {"kind": "reversal", "targetId": MARKED_EVENT, "reason": "Mistake"}}]}),
+        ),
+        1 => {
+            assert!(request.to_string().contains("Read the target record first"));
+            proposal(
+                "get_notebook_history",
+                json!({"courseId": COURSE, "kind": "attendance", "from": WRONG_DAY, "to": WRONG_DAY}),
+            )
+        }
+        _ => proposal(
+            "append_events",
+            json!({"events": [{"payload": {"kind": "reversal", "targetId": MARKED_EVENT, "reason": "Mistake"}}]}),
+        ),
+    })
+    .await?;
+
+    let outcome = agent
+        .turn(
+            &LargeCourseBackend,
+            TurnInput::Question("Delete the attendance recorded on 2026-10-08"),
+            Language::En,
+            &mut Context::default(),
+        )
+        .await?;
+    server.abort();
+
+    let Reply::Approval { text, .. } = outcome.reply else {
+        panic!("expected reversal approval after recoverable hint");
+    };
+    assert!(text.contains("Reverse notebook entry"), "{text}");
+    assert!(text.contains(WRONG_DAY), "{text}");
+    Ok(())
+}

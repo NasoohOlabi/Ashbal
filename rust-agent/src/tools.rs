@@ -10,6 +10,7 @@ use crate::{Result, Tool};
 use super::{Language, MAX_LABELS, bounded, has_private_input, matches, schema};
 
 pub(super) type Labels = BTreeMap<String, String>;
+pub(super) const MAX_TURN_LABELS: usize = 4096;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -818,6 +819,16 @@ pub(super) fn safe_result(raw: &Value) -> Option<Value> {
     (raw.is_object() || raw.is_array()).then(|| visit(raw, 0, ""))
 }
 
+fn row_is_marked(row: &Value) -> bool {
+    row["eventId"].as_str().is_some_and(schema::uuid)
+        || row["savedStatus"]
+            .as_str()
+            .is_some_and(|status| status != "unmarked")
+        || row["status"]
+            .as_str()
+            .is_some_and(|status| status != "unmarked")
+}
+
 pub(super) fn serialize_for_model(value: &Value) -> String {
     const LIMIT: usize = 24 * 1024;
     let raw = value.to_string();
@@ -825,7 +836,21 @@ pub(super) fn serialize_for_model(value: &Value) -> String {
         return raw;
     }
     // Trim large top-level arrays gracefully so the model still receives valid JSON.
+    // Put marked session rows ahead of unmarked rows so large sparse sessions stay visible.
     let mut trimmed = value.clone();
+    if let Some(session) = trimmed.get_mut("session").and_then(Value::as_array_mut) {
+        let mut marked = Vec::new();
+        let mut unmarked = Vec::new();
+        for row in session.drain(..) {
+            if row_is_marked(&row) {
+                marked.push(row);
+            } else {
+                unmarked.push(row);
+            }
+        }
+        marked.extend(unmarked);
+        *session = marked;
+    }
     for cap in [60usize, 30, 15, 8] {
         if let Some(array) = trimmed.as_array_mut() {
             array.truncate(cap);
@@ -837,7 +862,7 @@ pub(super) fn serialize_for_model(value: &Value) -> String {
                 "records",
                 "students",
                 "totals",
-                "breakdown",
+                "followUp",
                 "notes",
             ] {
                 if let Some(array) = object.get_mut(field).and_then(Value::as_array_mut)
@@ -848,7 +873,16 @@ pub(super) fn serialize_for_model(value: &Value) -> String {
                 }
             }
         }
-        let candidate = trimmed.to_string();
+        let mut candidate = trimmed.to_string();
+        if candidate.len() > LIMIT
+            && let Some(object) = trimmed.as_object_mut()
+            && let Some(array) = object.get_mut("breakdown").and_then(Value::as_array_mut)
+            && array.len() > cap
+        {
+            array.truncate(cap);
+            object.insert("truncated".into(), json!(true));
+            candidate = trimmed.to_string();
+        }
         if candidate.len() <= LIMIT {
             return candidate;
         }
@@ -863,12 +897,30 @@ pub(super) fn collect_labels(
     depth: usize,
     parent_course: &str,
 ) {
-    if depth > 8 || labels.len() >= MAX_LABELS {
+    collect_labels_bounded(value, labels, depth, parent_course, "", MAX_LABELS);
+}
+
+pub(super) fn collect_labels_bounded(
+    value: &Value,
+    labels: &mut Labels,
+    depth: usize,
+    parent_course: &str,
+    parent_date: &str,
+    max_labels: usize,
+) {
+    if depth > 8 || labels.len() >= max_labels {
         return;
     }
     if let Some(items) = value.as_array() {
         for item in items {
-            collect_labels(item, labels, depth + 1, parent_course);
+            collect_labels_bounded(
+                item,
+                labels,
+                depth + 1,
+                parent_course,
+                parent_date,
+                max_labels,
+            );
         }
     }
     if let Some(items) = value.as_object() {
@@ -876,6 +928,16 @@ pub(super) fn collect_labels(
             .as_str()
             .or_else(|| value["course"]["name"].as_str())
             .unwrap_or(parent_course);
+        let date = value["date"]
+            .as_str()
+            .filter(|date| schema::date(date))
+            .unwrap_or(parent_date);
+        // Visit primary entities before child arrays so event labels can resolve student names.
+        for priority in ["course", "student"] {
+            if let Some(item) = items.get(priority) {
+                collect_labels_bounded(item, labels, depth + 1, course, date, max_labels);
+            }
+        }
         let full_name = [value["firstName"].as_str(), value["lastName"].as_str()]
             .into_iter()
             .flatten()
@@ -892,12 +954,11 @@ pub(super) fn collect_labels(
         .flatten()
         .find(|name| !name.trim().is_empty() && !name.contains(char::is_control));
         if let Some(name) = name {
-            for key in ["id", "studentId", "enrollmentId", "courseId", "eventId"] {
-                if labels.len() >= MAX_LABELS {
+            for key in ["id", "studentId", "enrollmentId", "courseId"] {
+                if labels.len() >= max_labels {
                     break;
                 }
                 if key == "courseId" && course.is_empty()
-                    || key == "eventId" && !value["kind"].is_string()
                     || matches!(key, "studentId" | "enrollmentId") && name == course
                 {
                     continue;
@@ -912,7 +973,7 @@ pub(super) fn collect_labels(
                     });
                 }
             }
-            if labels.len() < MAX_LABELS
+            if labels.len() < max_labels
                 && let Some(id) = value["enrollment"]["id"]
                     .as_str()
                     .filter(|id| schema::uuid(id))
@@ -926,7 +987,7 @@ pub(super) fn collect_labels(
                 });
             }
         }
-        if labels.len() < MAX_LABELS
+        if labels.len() < max_labels
             && let (Some(id), Some(name)) =
                 (value["teacherId"].as_str(), value["teacherName"].as_str())
             && schema::uuid(id)
@@ -938,20 +999,24 @@ pub(super) fn collect_labels(
                 .or_insert_with(|| bounded(name, 200));
         }
         let payload = value.get("payload").unwrap_or(value);
-        if labels.len() < MAX_LABELS
+        if labels.len() < max_labels
             && value["undone"] != true
-            && let (Some(id), Some(kind), Some(date)) = (
+            && let (Some(id), Some(kind), Some(event_date)) = (
                 value["id"].as_str().or_else(|| value["eventId"].as_str()),
                 payload["kind"].as_str(),
                 payload["date"].as_str(),
             )
             && schema::uuid(id)
-            && schema::date(date)
+            && schema::date(event_date)
             && matches!(kind, "attendance" | "note")
         {
-            let student = payload["studentId"].as_str().and_then(|id| labels.get(id));
+            let student = payload["studentId"]
+                .as_str()
+                .and_then(|id| labels.get(id).map(String::as_str))
+                .or_else(|| value["studentName"].as_str())
+                .or_else(|| value["name"].as_str().filter(|n| *n != course));
             let label = bounded(
-                &[Some(kind), student.map(String::as_str), Some(date)]
+                &[Some(kind), student, Some(event_date)]
                     .into_iter()
                     .flatten()
                     .collect::<Vec<_>>()
@@ -959,11 +1024,45 @@ pub(super) fn collect_labels(
                 200,
             );
             labels.entry(id.into()).or_insert(label);
+        } else if labels.len() < max_labels
+            && let Some(id) = value["eventId"].as_str().filter(|id| schema::uuid(id))
+            && let Some(student) = value["name"]
+                .as_str()
+                .or_else(|| value["studentName"].as_str())
+                .filter(|student| safe_label(student) && *student != course)
+        {
+            let label = bounded(
+                &[
+                    Some("attendance"),
+                    Some(student),
+                    (!date.is_empty()).then_some(date),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · "),
+                200,
+            );
+            labels.entry(id.into()).or_insert(label);
         }
         for (key, item) in items {
-            if key != "target" && (key != "event" || value["undone"] != true) {
-                collect_labels(item, labels, depth + 1, course);
+            if matches!(key.as_str(), "course" | "student" | "target")
+                || (key == "event" && value["undone"] == true)
+            {
+                continue;
             }
+            if key == "session"
+                && let Some(rows) = item.as_array()
+            {
+                for row in rows.iter().filter(|row| row_is_marked(row)) {
+                    collect_labels_bounded(row, labels, depth + 1, course, date, max_labels);
+                }
+                for row in rows.iter().filter(|row| !row_is_marked(row)) {
+                    collect_labels_bounded(row, labels, depth + 1, course, date, max_labels);
+                }
+                continue;
+            }
+            collect_labels_bounded(item, labels, depth + 1, course, date, max_labels);
         }
     }
 }
@@ -1086,7 +1185,17 @@ pub(super) fn preview(name: Name, args: &Value, lang: Language, labels: &Labels)
         }
         Ok(())
     }
-    let title = name.title(lang);
+    let title = if name == Name::AppendEvents
+        && args["events"].as_array().is_some_and(|events| {
+            !events.is_empty()
+                && events
+                    .iter()
+                    .all(|event| event["payload"]["kind"] == "reversal")
+        }) {
+        lang.text("Reverse notebook entry", "التراجع عن سجل المتابعة")
+    } else {
+        name.title(lang)
+    };
     let mut lines = Vec::new();
     visit(args, "", "", labels, &mut lines, lang)?;
     if title.is_empty() || lines.is_empty() {
