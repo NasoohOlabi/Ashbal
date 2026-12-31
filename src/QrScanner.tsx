@@ -341,7 +341,6 @@ function Scanner({
       setResult(next)
       vibrateSavedPresent(next.outcome)
       // Time is read only after a scan response, never while rendering.
-      // oxlint-disable-next-line react/purity
       nextAllowed.current = Date.now() + 1200
       const deadline = nextAllowed.current
       window.setTimeout(() => {

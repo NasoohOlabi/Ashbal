@@ -45,7 +45,7 @@ test('directory matches Arabic names and limits details to scoped records', asyn
     arguments: { query: 'ابرا', courseId },
   })
   expect(JSON.stringify(find)).toContain(studentId)
-  expect(JSON.stringify(find)).toContain('level\\\":\\\"')
+  expect(JSON.stringify(find)).toContain('level\\":\\"')
   const none = await client.callTool({
     name: 'find_students',
     arguments: { query: 'unrelated name' },
