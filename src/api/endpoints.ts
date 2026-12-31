@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { achievements } from '../studentAchievementsSchema'
 import * as neon from '../../shared/neon'
 import * as invitations from '../../shared/invitations'
 import {
@@ -107,6 +108,7 @@ export const getEndpoints = {
   ),
   admin: defineGetEndpoint('/api/admin', neon.neonAdminBoardSchema),
   groups: defineGetEndpoint('/api/groups', rosterGroupCatalogSchema, course.optional()),
+  studentAchievements: defineGetEndpoint('/api/student/achievements', achievements),
   studentAttendance: defineGetEndpoint(
     '/api/student/attendance',
     z.union([

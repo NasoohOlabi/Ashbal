@@ -354,6 +354,7 @@ function WorkspaceContent({
       ) : query.view === 'profile' ? (
         <ProfileSettings
           key={userId}
+          studentUserId={account.role === 'student' ? userId : undefined}
           profile={profile}
           signOut={signOut}
           role={account.role}

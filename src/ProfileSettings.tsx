@@ -1,3 +1,4 @@
+import { StudentAchievements } from './StudentAchievements'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { useEffect, useRef, useState } from 'react'
 import { Camera, ImagePlus, Pencil, Trash2, UserRound } from 'lucide-react'
@@ -30,11 +31,13 @@ export function ProfileSettings({
   profile,
   signOut,
   role,
+  studentUserId,
   guardian = false,
   offline = false,
 }: {
   profile: Profile
   signOut: () => void
+  studentUserId?: string
   guardian?: boolean
   offline?: boolean
   role: 'administrator' | 'teacher' | 'student'
@@ -263,6 +266,9 @@ export function ProfileSettings({
           {busy || preparing ? t('Please wait…') : t('Save changes')}
         </button>
       </form>
+      {studentUserId && (
+        <StudentAchievements key={studentUserId} userId={studentUserId} offline={offline} />
+      )}
       {profile.invitation && profile.updateInvitation && (
         <InvitationProfileForm invitation={profile.invitation} update={profile.updateInvitation} />
       )}
