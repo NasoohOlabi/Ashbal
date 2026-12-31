@@ -425,6 +425,40 @@ async fn guardian_invites_are_explicit_scoped_and_revocable() {
     .await;
     assert_eq!(own["student"]["studentId"], other);
     assert!(own.get("children").is_none());
+    let path = "/api/student/achievements";
+    assert_eq!(
+        get(path, admin, None).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    for (id, payload) in [
+        (student, json!({"kind":"memorization","page":4})),
+        (&other, json!({"kind":"memorization","page":1})),
+        (&other, json!({"kind":"memorization","page":2})),
+        (
+            &other,
+            json!({"kind":"memorization_correction","page":2,"removed":true}),
+        ),
+        (
+            &other,
+            json!({"kind":"memorization","page":3,"partial":true}),
+        ),
+        (
+            &other,
+            json!({"kind":"cst","date":"2026-03-05","sabr":"Part 1","mark":"95","request":{"private":true}}),
+        ),
+    ] {
+        db.execute(
+            "INSERT INTO events(id,teacher_id,student_id,actor,client_time,payload)
+            VALUES(gen_random_uuid(),$1::text::uuid,$2::text::uuid,$1,now(),$3)",
+            &[&admin, &id, &payload],
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(
+        ok(get(path, &other_user, None).await.unwrap()).await,
+        json!({"pages":[1],"assessments":[{"date":"2026-03-05","sabr":"Part 1","mark":"95"}]})
+    );
     let code = issued["code"].as_str().unwrap();
     let SignInOutcome::SignedIn(session) =
         redeem_invitation(&mut db, code, "", "", &[]).await.unwrap()
@@ -448,6 +482,7 @@ async fn guardian_invites_are_explicit_scoped_and_revocable() {
         ok(fetch("/api/me").await.unwrap()).await["account"]["guardian"],
         true
     );
+    assert_eq!(fetch(path).await.unwrap().status(), StatusCode::FORBIDDEN);
     let read = ok(fetch("/api/student/attendance").await.unwrap()).await;
     assert_eq!(read["children"].as_array().unwrap().len(), 2);
     assert!(read["children"][0].get("events").is_none());

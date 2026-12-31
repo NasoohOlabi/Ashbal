@@ -70,6 +70,11 @@ export async function verifyStudentAttendanceCalendar(
   const offline = await offlineCheckpoint(page)
   await day(selectedDate).click()
   await expect(absent).toBeChecked()
+  await group.scrollIntoViewIfNeeded()
+  await info.attach(`staff-calendar-${language}`, {
+    body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+    contentType: 'image/png',
+  })
   for (const radio of [present, absent, excused]) {
     const bounds = await radio.locator('..').boundingBox()
     expect(bounds?.width).toBeGreaterThanOrEqual(44)

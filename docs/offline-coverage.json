@@ -49,6 +49,20 @@
     ]
   },
   {
+    "reason": "The invitation requires a connected inbox. Disconnecting removes it and reconnecting respects the cooldown without subscribing or replaying a permission request.",
+    "tests": [
+      "message-notifications.spec.ts :: disconnecting hides the notification invitation without replaying it"
+    ],
+    "cases": [
+      "message-notifications.spec.ts :: enable directly from the en inbox",
+      "message-notifications.spec.ts :: enable directly from the ar inbox",
+      "message-notifications.spec.ts :: closing browser permission quietly dismisses the card",
+      "message-notifications.spec.ts :: snooze for a week, then opt out while keeping manual settings",
+      "message-notifications.spec.ts :: skip the invitation for denied permission",
+      "message-notifications.spec.ts :: skip the invitation for granted permission"
+    ]
+  },
+  {
     "reason": "Inbox previews can refresh in place only while connected. The offline switch test checks that disconnecting clears previews immediately and reconnecting fetches the latest title and rooms.",
     "tests": ["messaging.spec.ts :: Students and Messages keep their content on every return"],
     "cases": [
@@ -173,6 +187,7 @@
       "invitations.spec.ts :: teacher invitation opens and saves the chosen course in en",
       "invitations.spec.ts :: teacher invitation opens and saves the chosen course in ar",
       "invitations.spec.ts :: student invitations request the missing name details before creating an account",
+      "student-names.spec.ts :: near-match review keeps the draft before invitation saves",
       "profile.spec.ts :: administrator can update their own profile and preferences",
       "profile.spec.ts :: teacher can update their own profile and preferences",
       "profile.spec.ts :: student can update their own profile and preferences"
@@ -591,6 +606,17 @@
     ]
   },
   {
+    "reason": "Live enrollment updates and assignment reads need a connection. After an offline restart, the saved enrollment keeps Homework and Points visible together for an enabled course on Attendance, Messages and Profile. Changing accounts clears both tabs until the new enrollment resolves.",
+    "tests": [
+      "role-replica.spec.ts :: warm attendance is scoped to the last grant and disappears on confirmed withdrawal"
+    ],
+    "cases": [
+      "course-points-visibility.spec.ts :: student Points navigation in en",
+      "course-points-visibility.spec.ts :: student Points navigation in ar",
+      "course-points-visibility.spec.ts :: student Points navigation waits for an enrolled course"
+    ]
+  },
+  {
     "reason": "A prepared student can read their own cached attendance. Opening points from a cold start requires a connection. Loaded lists remain in memory during a disconnect and are cleared on course or account change. The access replica removes the visible data following confirmed withdrawal.",
     "tests": [
       "table-pages.spec.ts :: student portal calendar shows read-only attendance by month and day",
@@ -644,8 +670,36 @@
       "roster-crud.spec.ts :: teachers can view student photos without editing them",
       "roster-crud.spec.ts :: groups belong to their course (en)",
       "roster-crud.spec.ts :: groups belong to their course (ar)",
+      "student-names.spec.ts :: administrators review possible duplicates in the roster (en) @landscape",
+      "student-names.spec.ts :: administrators review possible duplicates in the roster (ar) @landscape",
+      "student-names.spec.ts :: teachers ignore the possible duplicates filter in a shared URL",
       "student-names.spec.ts :: student names follow Syrian order across the notebook (en) @landscape",
-      "student-names.spec.ts :: student names follow Syrian order across the notebook (ar) @landscape"
+      "student-names.spec.ts :: student names follow Syrian order across the notebook (ar) @landscape",
+      "student-names.spec.ts :: near-match review keeps the draft before add saves",
+      "student-names.spec.ts :: near-match review keeps the draft before edit saves",
+      "student-names.spec.ts :: near-match review keeps the draft before course saves"
+    ]
+  },
+  {
+    "reason": "A prepared device queues profile saves while the server is unreachable. The offline check holds both name lookup and sync, while the online teacher cases verify the warning choices and late duplicate review.",
+    "tests": [
+      "offline-attendance.spec.ts :: the full roster, attendance, notes and profile edits survive a cold offline restart and reconcile"
+    ],
+    "benchmark": ["student-contact"],
+    "cases": [
+      "student-names.spec.ts :: teacher rename holds a duplicate for explicit review after sync",
+      "student-names.spec.ts :: near-match review keeps the draft before teacher saves"
+    ]
+  },
+  {
+    "reason": "The online attendance form can preview an inactive namesake. The shared attendance case covers the same local add and mark while disconnected.",
+    "tests": [
+      "quick-attendance.spec.ts :: add a student and mark Present from attendance in en",
+      "quick-attendance.spec.ts :: add a student and mark Present from attendance in ar"
+    ],
+    "benchmark": ["attendance-add-student-present"],
+    "cases": [
+      "student-names.spec.ts :: inactive-only matches are visible before attendance adds and marks a student"
     ]
   },
   {

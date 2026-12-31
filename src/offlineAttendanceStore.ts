@@ -774,6 +774,53 @@ export async function queueStudentOperation(userId: string, operation: StudentOp
   })
   notifyQueueChanged()
 }
+
+export async function resolveStudentDuplicate(
+  userId: string,
+  id: string,
+  choice: 'confirm' | 'discard' | z.infer<typeof offlineProfileOperationSchema>,
+) {
+  const cacheKey = snapshotKey(userId)
+  const lease = writableQueue(userId, cacheKey)
+  await transaction<void>('studentPending', 'readwrite', (store, done) => {
+    const request = store.get(lease.slot)
+    request.onsuccess = () => {
+      const queue = z.array(pendingStudentSchema).parse(request.result ?? [])
+      const item = queue.find(({ operation }) => studentOperationId(operation) === id)
+      if (
+        !lease.current() ||
+        snapshotKey(userId) !== cacheKey ||
+        item?.operation.kind !== 'profile-v1' ||
+        item.outcome?.kind !== 'duplicate'
+      ) {
+        store.transaction.abort()
+        return
+      }
+      const operation =
+        choice === 'confirm'
+          ? {
+              ...item.operation,
+              id: crypto.randomUUID(),
+              allowDuplicate: true,
+            }
+          : choice === 'discard'
+            ? undefined
+            : choice
+      if (operation && operation.studentId !== item.operation.studentId) {
+        store.transaction.abort()
+        return
+      }
+      store.put(
+        queue.flatMap((entry) =>
+          entry === item ? (operation ? [{ operation, outcome: null }] : []) : [entry],
+        ),
+        lease.slot,
+      )
+      done()
+    }
+  })
+  notifyQueueChanged()
+}
 export async function recordStudentOutcome(
   userId: string,
   outcome: StudentOutcome,
@@ -869,7 +916,7 @@ export async function resolveStudentConflict(
             (entry) =>
               studentOperationId(entry.operation) === id && entry.outcome?.kind === 'conflict',
           )
-          if (!item || item.operation.kind === 'note' || !item.outcome) {
+          if (!item || item.operation.kind === 'note' || item.outcome?.kind !== 'conflict') {
             tx.abort()
             return
           }
@@ -931,6 +978,10 @@ export async function resolveStudentConflict(
                       editTime: new Date().toISOString(),
                       expected,
                       changes,
+                      allowDuplicate:
+                        choice === 'server' && (field === 'firstName' || field === 'lastName')
+                          ? undefined
+                          : item.operation.allowDuplicate,
                     }),
                     outcome: remainingConflicts.length
                       ? { ...item.outcome, id: replacementId, profileConflicts: remainingConflicts }

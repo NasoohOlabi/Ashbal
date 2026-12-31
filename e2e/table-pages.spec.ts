@@ -186,7 +186,7 @@ async function syntheticTables(
     if (path === '/api/student/attendance')
       return route.fulfill({
         json: {
-          courses: [{ id: courseId, name: 'Alpha course', open: true }],
+          courses: [{ id: courseId, name: 'Alpha course', open: true, pointsEnabled: false }],
           student: {
             studentId: studentIds[0],
             name: 'Synthetic student',
@@ -1226,40 +1226,53 @@ test(
 
 test(
   'student portal calendar shows read-only attendance by month and day',
-  { tag: '@offline' },
-  async ({ page }) => {
+  { tag: ['@offline', '@landscape'] },
+  async ({ page }, info) => {
     const { writes } = await syntheticTables(page, 'student')
     await page.goto('/?page=app')
-    await expect(
-      page
-        .locator('dl div')
-        .filter({ has: page.locator('dt', { hasText: /^Group name$/ }) })
-        .locator('dd'),
-    ).toHaveText('Assigned A')
+    await expect(page.locator('.student-welcome p')).toHaveText('Group Assigned A')
     await offlineCheckpoint(page, 'signed-in')
 
+    const viewport = page.viewportSize()!
+    if (info.project.name === 'mobile') viewport.width = 320
     const table = page.locator('.student-calendar-grid')
     for (const ar of [false, true]) {
+      await page.setViewportSize(viewport)
       if (ar) await clickAccountAction(page, 'العربية')
       const title = page.getByRole('heading', { name: ar ? 'حضوري' : 'My attendance' })
       const refresh = page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true })
       const details = page.locator('.student-calendar-details')
-      await expect(details.locator('time')).toHaveAttribute('datetime', '2026-11-14')
-      await table.locator('time[datetime="2026-11-12"]').click()
-      await expect(details.locator('[data-status="present"]')).toBeVisible()
+      const day = (date: string) =>
+        table.getByRole('cell').filter({ has: page.locator(`time[datetime="${date}"]`) })
+      await expect(day('2026-11-14')).toHaveAccessibleName(ar ? /غائب/ : /Absent/)
+      await expect(day('2026-11-12')).toHaveAccessibleName(ar ? /حاضر/ : /Present/)
+      await expect(day('2026-11-12').locator('[data-status="present"]')).toBeVisible()
+      await expect(table.getByRole('button')).toHaveCount(0)
+      await expect(details).toHaveCount(0)
       await expect(page.getByRole('radio')).toHaveCount(0)
       const months = page.locator('.student-calendar-month button')
       await months.first().click()
-      await expect(details.locator('time')).toHaveAttribute('datetime', '2026-10-13')
+      await expect(day('2026-10-13')).toHaveAccessibleName(ar ? /غياب مبرر/ : /Excused/)
+      await expect(details).toHaveCount(0)
       await expect(months.first()).toBeDisabled()
       await months.last().click()
       await expect(months.last()).toBeDisabled()
+      const language = ar ? 'ar' : 'en'
+      await title.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+      await info.attach(`student-calendar-${language}-top`, {
+        body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+        contentType: 'image/png',
+      })
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await info.attach(`student-calendar-${language}-bottom`, {
+        body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+        contentType: 'image/png',
+      })
       for (const width of [320, 360, 390, 1280]) {
         await page.setViewportSize({ width, height: 844 })
-        const heading = await title.boundingBox()
-        const button = await refresh.boundingBox()
-        if (!heading || !button) throw new Error('Student portal heading or refresh is hidden')
-        expect(button.y + button.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0)
+        await expect(title).toBeVisible()
+        await expect(refresh).toHaveCount(0)
+        await expect(title.locator('bdi')).toHaveText('Synthetic student')
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           width,
         )

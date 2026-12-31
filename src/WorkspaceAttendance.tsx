@@ -198,7 +198,7 @@ export function AttendanceView({
     searchReady,
   )
   const attendanceTable = useDataTable('attendance', matches, [
-    { id: 'student', label: t('Student'), value: studentDisplayName },
+    { id: 'student', filterMode: 'studentName', label: t('Student'), value: studentDisplayName },
     ...(showGroupName
       ? [
           {

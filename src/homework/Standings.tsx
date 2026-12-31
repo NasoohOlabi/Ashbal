@@ -13,15 +13,7 @@ const metrics = [
 ] as const
 const groupsSchema = z.object({ groups: z.array(z.object({ id: z.uuid(), name: z.string() })) })
 
-export function Standings({
-  userId,
-  course,
-  student = false,
-}: {
-  userId: string
-  course: string
-  student?: boolean
-}) {
+export function Standings({ userId, course }: { userId: string; course: string }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
   const query = useQueryState()
@@ -30,7 +22,7 @@ export function Standings({
     `/api/groups?courseId=${encodeURIComponent(course)}`,
     userId,
     groupsSchema,
-    !student && !!course,
+    !!course,
   )
   const group = query.homeworkGroup || groups.data?.groups[0]?.id || ''
   const metric = metrics.find((item) => item.value === query.homeworkMetric) ?? metrics[0]
@@ -42,7 +34,7 @@ export function Standings({
   const standings = useHomework(
     homeworkPath('standings', {
       course,
-      group: student ? '' : group,
+      group,
       metric: metric.value,
       range,
       from: custom ? query.homeworkFrom : '',
@@ -50,7 +42,7 @@ export function Standings({
     }),
     userId,
     standingsSchema,
-    !!course && (student || !!group) && valid,
+    !!course && !!group && valid,
   )
   const rows = standings.data?.rows ?? []
   const leaders = rows.filter((row) => row.rank !== null).slice(0, 3)
@@ -73,22 +65,20 @@ export function Standings({
     <section className="homework-standings">
       <h2>{ar ? 'ترتيب المجموعة' : 'Group standings'}</h2>
       <div className="homework-controls">
-        {!student && (
-          <label className="homework-field">
-            {ar ? 'المجموعة' : 'Group'}
-            <select
-              value={group}
-              onChange={(event) => setQuery({ homeworkGroup: event.currentTarget.value })}
-            >
-              <option value="">{ar ? 'اختر مجموعة' : 'Choose group'}</option>
-              {groups.data?.groups.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        <label className="homework-field">
+          {ar ? 'المجموعة' : 'Group'}
+          <select
+            value={group}
+            onChange={(event) => setQuery({ homeworkGroup: event.currentTarget.value })}
+          >
+            <option value="">{ar ? 'اختر مجموعة' : 'Choose group'}</option>
+            {groups.data?.groups.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="homework-field">
           {ar ? 'المقياس' : 'Metric'}
           <select

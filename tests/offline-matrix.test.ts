@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { test } from 'vitest-runner'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, test } from 'vitest-runner'
 import {
+  awaitOfflineWorkers,
   compareFailures,
   gateShard,
   gateSummary,
@@ -11,6 +15,26 @@ import {
 
 const scenarios = ['course-list', 'note', 'profile', 'settings'].map((id) => ({ id }))
 const cases = partitionCases(scenarios, 1, /./).parallel[0]
+
+test('parallel browsers wait for all nonempty workers and fail closed on missing setup', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ashbal-ready-'))
+  try {
+    const { parallel } = partitionCases(scenarios, 3, /^(course-list|note)\//)
+    const active = parallel.filter((group) => group.length).length
+    assert.equal(active, 2)
+    let launched = false
+    const first = awaitOfflineWorkers(dir, '0', active).then(() => {
+      launched = true
+    })
+    await expect.poll(() => readdir(dir)).toEqual(['0'])
+    assert.equal(launched, false)
+    await Promise.all([first, awaitOfflineWorkers(dir, '1', active)])
+    assert.equal(launched, true)
+    await assert.rejects(awaitOfflineWorkers(dir, '2', 4, 0), /Timed out/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 test('completed workers release the next shard even with a lingering handle and keep their exit code', () => {
   for (const [held, status] of [

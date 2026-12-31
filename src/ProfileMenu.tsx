@@ -40,11 +40,13 @@ export type Profile = {
 
 export function ProfileMenu({
   profile,
+  studentCourseId,
   offline = false,
   leave,
   disabled = false,
 }: {
   profile?: Profile
+  studentCourseId?: string | undefined
   offline?: boolean
   leave: () => void
   disabled?: boolean
@@ -122,7 +124,10 @@ export function ProfileMenu({
                 disabled={offline && !profile.localName}
                 onClick={() => {
                   setOpen(false)
-                  openChildView({ view: 'profile' })
+                  openChildView({
+                    view: 'profile',
+                    ...(studentCourseId ? { course: studentCourseId } : {}),
+                  })
                 }}
               >
                 <UserRound size={18} aria-hidden="true" />{' '}

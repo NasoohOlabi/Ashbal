@@ -19,6 +19,10 @@ const peerId = crypto.randomUUID()
 const qrBatchPeerId = crypto.randomUUID()
 const courseId = crypto.randomUUID()
 const enrollmentId = crypto.randomUUID()
+const duplicateStudentIds = [crypto.randomUUID(), crypto.randomUUID()]
+const duplicateEnrollmentId = crypto.randomUUID()
+const finderStudentIds: string[] = Array.from({ length: 6 }, () => crypto.randomUUID()).sort()
+const finderEnrollmentId = crypto.randomUUID()
 const invitationRequestId = crypto.randomUUID()
 const expiredRequestId = crypto.randomUUID()
 const peerTeacherId = crypto.randomUUID()
@@ -199,6 +203,127 @@ async function checkQrCards(client: Client, pool: Pool, origin: string, cookie: 
   return downloadUrl
 }
 
+async function checkStudentDuplicates(client: Client, db: Pool) {
+  const tool = 'find_student_duplicates'
+  const [first, sameFather, otherFather, unknownFather, nearName, archived] = finderStudentIds
+  const family = `الاختباري ${crypto.randomUUID()}`
+  const name = `إبراهيم ${family}`
+  await db.query(
+    `INSERT INTO students (id, name, first_name, last_name, father_name, teacher_id, group_name, active)
+     VALUES ($1, $7, 'إبراهيم', $8, 'أَحْمَد', $9, 'Legacy finder group', true),
+            ($2, 'Legacy fixture', 'ابرا هيم', $8, 'احمد', NULL, '', true),
+            ($3, $7, NULL, NULL, 'خالد', NULL, '', true),
+            ($4, 'ابراهيم ' || $8, NULL, NULL, NULL, NULL, '', true),
+            ($5, $7 || '2', NULL, NULL, 'أحمد', NULL, '', true),
+            ($6, $7, NULL, NULL, 'أحمد', NULL, '', false)`,
+    [first, sameFather, otherFather, unknownFather, nearName, archived, name, family, teacherId],
+  )
+  await db.query(
+    "UPDATE groups SET name = 'Finder group' WHERE id = (SELECT group_id FROM students WHERE id = $1)",
+    [first],
+  )
+  await db.query('INSERT INTO course_enrollments (id, course_id, student_id) VALUES ($1, $2, $3)', [
+    finderEnrollmentId,
+    courseId,
+    first,
+  ])
+  const mark = (date: string, status: 'present' | 'excused' | null) => ({
+    id: crypto.randomUUID(),
+    clientTime: new Date().toISOString(),
+    payload: {
+      kind: 'attendance',
+      studentId: first,
+      enrollmentId: finderEnrollmentId,
+      date,
+      status,
+    },
+  })
+  const clear = mark('2026-11-18', null)
+  const append = (events: unknown[]) =>
+    client.callTool({ name: 'append_events', arguments: { events } })
+  expect(
+    (
+      await append([
+        mark('2026-11-18', 'present'),
+        mark('2026-11-18', 'excused'),
+        clear,
+        mark('2026-11-19', 'present'),
+        mark('2026-11-19', null),
+      ])
+    ).isError,
+  ).not.toBe(true)
+  expect(
+    (
+      await append([
+        {
+          id: crypto.randomUUID(),
+          clientTime: new Date().toISOString(),
+          payload: { kind: 'reversal', targetId: clear.id, reason: 'Undo synthetic clear' },
+        },
+      ])
+    ).isError,
+  ).not.toBe(true)
+  await db.query('UPDATE course_enrollments SET active = false WHERE id = $1', [finderEnrollmentId])
+
+  const resultSchema = z.object({
+    pairs: z.array(
+      z.tuple([z.looseObject({ studentId: z.string() }), z.looseObject({ studentId: z.string() })]),
+    ),
+    hasMore: z.boolean(),
+  })
+  const call = (arguments_: Record<string, unknown>) =>
+    client.callTool({ name: tool, arguments: arguments_ })
+  const read = async (limit: number, offset = 0) => {
+    const reply = await call({ limit, offset })
+    expect(reply.isError).not.toBe(true)
+    const { content } = z
+      .object({ content: z.tuple([z.object({ text: z.string() })]) })
+      .parse(reply)
+    return resultSchema.parse(JSON.parse(content[0].text))
+  }
+  await db.query("UPDATE teachers SET access_mode = 'read_only' WHERE id = $1", [teacherId])
+  try {
+    const tools = (await client.listTools()).tools
+    expect(tools.find(({ name }) => name === tool)?.annotations?.readOnlyHint).toBe(true)
+    expect((await call({ limit: 0 })).isError).toBe(true)
+    const initial = await read(1)
+    expect(initial.hasMore).toBe(true)
+    const firstPage = await read(100)
+    expect(initial.pairs).toEqual(firstPage.pairs.slice(0, 1))
+    expect((await read(1, 1)).pairs).toEqual(firstPage.pairs.slice(1, 2))
+    const pairs = [...firstPage.pairs]
+    for (let offset = 100, page = firstPage; page.hasMore; offset += 100) {
+      page = await read(100, offset)
+      pairs.push(...page.pairs)
+    }
+    const fixturePairs = pairs.filter((pair) =>
+      pair.some(({ studentId }) => finderStudentIds.includes(studentId)),
+    )
+    expect(fixturePairs.map((pair) => pair.map(({ studentId }) => studentId))).toEqual([
+      [first, sameFather],
+      [first, unknownFather],
+      [sameFather, unknownFather],
+      [otherFather, unknownFather],
+    ])
+    expect(fixturePairs[0][0]).toMatchObject({
+      name,
+      group: 'Finder group',
+      teacher: 'Synthetic teacher',
+      enrollmentCount: 1,
+      attendanceCount: 1,
+    })
+    expect(fixturePairs[1][1]).toMatchObject({
+      group: null,
+      teacher: null,
+      active: true,
+      enrollmentCount: 0,
+      attendanceCount: 0,
+    })
+  } finally {
+    await db.query("UPDATE teachers SET access_mode = 'read_write' WHERE id = $1", [teacherId])
+  }
+}
+
 async function checkStudentFlags(client: Client) {
   expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(
     expect.arrayContaining(studentFlagTools),
@@ -257,8 +382,14 @@ afterAll(async () => {
   ])
     await pool.query(`DELETE FROM neon_auth."${table}" WHERE "clientId" = $1`, [clientId])
   await pool.query('DELETE FROM neon_auth."oauthClient" WHERE "clientId" = $1', [clientId])
-  await pool.query('DELETE FROM events WHERE student_id = $1', [studentId])
-  await pool.query('DELETE FROM course_enrollments WHERE id = $1', [enrollmentId])
+  await pool.query('DELETE FROM events WHERE student_id = ANY($1::uuid[])', [
+    [studentId, ...duplicateStudentIds, ...finderStudentIds],
+  ])
+  await pool.query('DELETE FROM course_enrollments WHERE id IN ($1, $2, $3)', [
+    enrollmentId,
+    duplicateEnrollmentId,
+    finderEnrollmentId,
+  ])
   await pool.query('DELETE FROM courses WHERE id = $1', [courseId])
   const invited = await pool.query(
     'DELETE FROM app_accounts WHERE invitation_request_id IN ($1, $2) RETURNING auth_user_id, teacher_id',
@@ -279,10 +410,14 @@ afterAll(async () => {
   if (peerUserId) await pool.query('DELETE FROM app_accounts WHERE auth_user_id = $1', [peerUserId])
   if (peerUserId) await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [peerUserId])
   await pool.query('DELETE FROM app_accounts WHERE auth_user_id = $1', [userId])
-  await pool.query('DELETE FROM students WHERE id IN ($1, $2, $3)', [
-    studentId,
-    peerId,
-    qrBatchPeerId,
+  await pool.query(
+    `WITH removed AS (
+      DELETE FROM app_accounts WHERE roster_provisioned AND student_id = ANY($1::uuid[]) RETURNING auth_user_id
+    ) DELETE FROM neon_auth."user" WHERE id::text IN (SELECT auth_user_id FROM removed)`,
+    [duplicateStudentIds],
+  )
+  await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [
+    [studentId, peerId, qrBatchPeerId, ...duplicateStudentIds, ...finderStudentIds],
   ])
   await pool.query('DELETE FROM groups WHERE teacher_id IN ($1, $2)', [teacherId, peerTeacherId])
   await pool.query('DELETE FROM teachers WHERE id IN ($1, $2)', [teacherId, peerTeacherId])
@@ -475,6 +610,8 @@ integration(
       expect(tools).not.toContain('save_course')
       expect(tools).not.toContain('get_notebook_history')
       expect(tools).not.toContain('verify_account_phone')
+      expect(tools).not.toContain('find_student_duplicates')
+      expect((await client.callTool({ name: 'find_student_duplicates' })).isError).toBe(true)
       for (const tool of [...studentFlagTools, ...qrCardTools]) expect(tools).not.toContain(tool)
       expect((await client.callTool({ name: 'list_student_flags' })).isError).toBe(true)
       const matches = await client.callTool({
@@ -608,6 +745,7 @@ integration(
         await pool.query('UPDATE students SET active = false WHERE id = $1', [peerId])
         await checkEnrollmentMode(client)
         await checkStudentFlags(client)
+        await checkStudentDuplicates(client, pool)
         const downloadSignin = await browserPost('/api/auth/sign-in/phone', {
           phone,
           password: updatedPassword,
@@ -706,6 +844,107 @@ integration(
         [enrollmentId],
       )
       expect(savedEnrollment.rows[0]).toEqual({ level: '3', teacher_id: teacherId })
+
+      if (process.env.TEST_RUST_WEB_BINARY) {
+        const [existingId, combinedId] = duplicateStudentIds
+        const student = {
+          studentId: existingId,
+          firstName: 'إبراهيم',
+          lastName: 'الاختباري',
+          teacherId: null,
+          group: 'Synthetic group',
+          active: true,
+        }
+        const saved = await client.callTool({ name: 'save_student', arguments: { input: student } })
+        expect(saved.isError).not.toBe(true)
+        const duplicate = {
+          ...student,
+          studentId: combinedId,
+          firstName: 'ابراهيم',
+          group: 'Other group',
+        }
+        const create = (allowDuplicate?: boolean) =>
+          client.callTool({
+            name: 'create_student_in_course',
+            arguments: {
+              input: {
+                student: { ...duplicate, allowDuplicate },
+                enrollment: { id: duplicateEnrollmentId, courseId, level: '' },
+              },
+            },
+          })
+        const warning = await create()
+        expect(warning.isError).toBe(true)
+        expect(warning.structuredContent).toMatchObject({
+          duplicateCandidates: [
+            expect.objectContaining({
+              studentId: existingId,
+              name: 'إبراهيم الاختباري',
+              group: 'Synthetic group',
+              active: true,
+            }),
+          ],
+        })
+        expect((await create(true)).isError).not.toBe(true)
+        const matches = await client.callTool({
+          name: 'find_students',
+          arguments: { query: 'ابراهيم' },
+        })
+        expect(JSON.stringify(matches.content)).toContain(existingId)
+        expect(JSON.stringify(matches.content)).toContain(combinedId)
+
+        const previous = {
+          firstName: 'ابراهيم',
+          lastName: 'الاختباري',
+          group: 'Other group',
+          whatsapp: null,
+          location: null,
+          birthYear: null,
+        }
+        const update = await client.callTool({
+          name: 'update_student',
+          arguments: {
+            ...previous,
+            studentId: combinedId,
+            firstName: 'mcp',
+            lastName: 'UPDATED',
+            expected: previous,
+          },
+        })
+        expect(update.isError).toBe(true)
+        // The QR test created an inactive, space-free spelling of the same name.
+        const duplicateCandidates = [
+          expect.objectContaining({ studentId, name: 'MCP Updated', active: true }),
+          expect.objectContaining({ studentId: peerId, name: 'MCPUpdated', active: false }),
+        ]
+        expect(update.structuredContent).toMatchObject({
+          error: 'student_name_duplicate',
+          duplicateCandidates,
+        })
+
+        const operation = {
+          kind: 'profile-v1',
+          id: crypto.randomUUID(),
+          studentId: combinedId,
+          clientTime: new Date().toISOString(),
+          expected: { firstName: 'ابراهيم', lastName: 'الاختباري' },
+          changes: { firstName: 'mcp', lastName: 'UPDATED' },
+        }
+        const sync = (allowDuplicate?: boolean) =>
+          client.callTool({
+            name: 'sync_student',
+            arguments: { operation: { ...operation, allowDuplicate } },
+          })
+        expect((await sync()).structuredContent).toMatchObject({ duplicateCandidates })
+        expect(
+          (await pool.query('SELECT id FROM events WHERE id = $1', [operation.id])).rowCount,
+        ).toBe(0)
+        for (let attempt = 0; attempt < 2; attempt++)
+          expect((await sync(true)).isError).not.toBe(true)
+        expect(
+          (await pool.query('SELECT name FROM students WHERE id = $1', [combinedId])).rows,
+        ).toEqual([{ name: 'mcp UPDATED' }])
+      }
 
       const inviteTool = (await client.listTools()).tools.find(
         ({ name }) => name === 'invite_accounts',

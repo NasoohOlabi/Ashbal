@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
       - name: Test visual review requirements
         run: bash scripts/test-ui-review.sh
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -115,7 +115,7 @@ jobs:
             fi
           fi
           printf 'image=%s\ntests=%s\n' "$image" "$tests" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.telegram.outputs.tests == 'true'
         with:
           node-version: 24
@@ -175,7 +175,7 @@ jobs:
           persist-credentials: false
       - name: Install the web image's Rust toolchain
         run: rustup toolchain install 1.95.0 --profile minimal --component rustfmt --component clippy
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2
         with:
           tool: cargo-audit@0.23.0
       - name: Check each Rust lockfile against RustSec
@@ -318,7 +318,7 @@ jobs:
           done
           curl -fsS "$BETTER_AUTH_URL/api/auth/get-session" | jq -e '. == null'
           curl -fsS "$BETTER_AUTH_URL/.well-known/oauth-protected-resource/mcp" | jq -e --arg resource "$BETTER_AUTH_URL/mcp" '.resource == $resource'
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -360,7 +360,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -376,17 +376,20 @@ jobs:
           bun x --no-install playwright install --with-deps --only-shell chromium ${RECOVERY_ENGINE:+"$RECOVERY_ENGINE"}
       - run: bun run verify:offline:coverage
         if: matrix.shard == 1
+      - name: Build browser preview
+        id: preview
+        run: bun x --no-install vite build --mode verification
       - name: Run Playwright shard
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: bun run verify:ui --shard="$SHARD" --trace=retain-on-failure
+        run: bun x --no-install playwright test --shard="$SHARD" --trace=retain-on-failure
       - name: Run offline Playwright shard
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.preview.outcome == 'success' }}
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: bun x --no-install playwright test --config playwright.offline.config.ts --shard="$SHARD"
       - name: Check socket loss and recovery on ${{ matrix.recovery }}
-        if: ${{ !cancelled() && matrix.recovery }}
+        if: ${{ !cancelled() && steps.preview.outcome == 'success' && matrix.recovery }}
         env:
           RECOVERY_ENGINE: ${{ matrix.recovery }}
         run: bun x --no-install playwright test --config playwright.recovery.config.ts --project="${RECOVERY_ENGINE}*"
@@ -415,7 +418,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -450,6 +453,8 @@ jobs:
 
   verify:
     name: Verify
+    permissions:
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 2
     needs: [core, telegram, whatsapp, browser, web-image, rust-lint, native-checks, strict-offline]
@@ -478,3 +483,35 @@ jobs:
           test "$WEB_IMAGE_RESULT" = success
           test "$RUST_LINT_RESULT" = success
           test "$NATIVE_CHECKS_RESULT" = success
+      - name: Report job wait and run times
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --max-time 10 -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+          python3 -c '
+          import datetime, json, sys
+          def time(value):
+              return datetime.datetime.fromisoformat(value)
+          def duration(job):
+              if not job.get("completed_at") or not job.get("started_at"):
+                  return "-"
+              return int((time(job["completed_at"]) - time(job["started_at"])).total_seconds())
+          jobs = json.load(sys.stdin)["jobs"]
+          ready = max((time(j["completed_at"]) for j in jobs if j.get("completed_at")), default=None)
+          print("### Job timing (seconds)")
+          print("Wait includes dependencies. Verify wait begins after the last prerequisite finished.\n")
+          print("| Job | Wait | Run | Preview build |")
+          print("| --- | ---: | ---: | ---: |")
+          for job in jobs:
+              if not job.get("started_at"):
+                  continue
+              start = time(job["started_at"])
+              created = ready if job["name"] == "Verify" and ready else time(job["created_at"])
+              wait = max(0, int((start - created).total_seconds()))
+              build = next((duration(step) for step in job["steps"] if step["name"] == "Build browser preview"), "-")
+              print("|", job["name"], "|", wait, "|", duration(job), "|", build, "|")
+          ' >> "$GITHUB_STEP_SUMMARY"

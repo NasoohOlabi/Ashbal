@@ -18,6 +18,7 @@ import {
   syncResponseSchema,
   type AttendanceOutcome,
   type PendingAttendance,
+  type StudentOutcome,
 } from './offlineAttendanceStore'
 
 // Match the record limit in ledger_writes.rs and the JSON body limit in api.rs.
@@ -154,14 +155,31 @@ export async function syncOfflineStudent(
         blocked.add(key)
         continue
       }
-      const result = await sendQueuedOperation(
-        '/api/student/sync',
-        userId,
-        { accountId: userId, operation },
-        isCurrent,
-      )
-      if (!isCurrent()) break
-      const outcome = offlineStudentOutcomeSchema.parse(result)
+      const requestOutcome = async (): Promise<StudentOutcome | undefined> => {
+        try {
+          const result = await sendQueuedOperation(
+            '/api/student/sync',
+            userId,
+            {
+              accountId: userId,
+              operation,
+            },
+            isCurrent,
+          )
+          if (!isCurrent()) return undefined
+          return offlineStudentOutcomeSchema.parse(result)
+        } catch (cause) {
+          if (
+            operation.kind !== 'profile-v1' ||
+            !(cause instanceof NeonRequestError) ||
+            !cause.studentNameIssue
+          )
+            throw cause
+          return { id: operation.id, kind: 'duplicate', issue: cause.studentNameIssue }
+        }
+      }
+      const outcome = await requestOutcome()
+      if (!outcome || !isCurrent()) break
       if (outcome.id !== studentOperationId(operation))
         throw new Error('The student sync response did not match the queued record.')
       if (

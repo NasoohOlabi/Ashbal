@@ -37,6 +37,7 @@ import {
   settingsSectionSchema,
   studentModeSchema,
   studentScopeSchema,
+  rosterStudentStatusSchema,
   studentStatusSchema,
   tabSchema,
   uuidSchema,
@@ -49,6 +50,7 @@ import {
 
 export {
   memoViewSchema,
+  rosterStudentStatusSchema,
   studentStatusSchema,
   type RosterGroupView,
   type RosterTeacherView,
@@ -113,7 +115,7 @@ export function useQueryState() {
     rosterTeacherView:
       rosterTeacherViewSchema.safeParse(query.get('rosterTeacherView')).data ?? 'list',
     rosterStudentStatus:
-      studentStatusSchema.safeParse(query.get('rosterStudentStatus')).data ?? 'active',
+      rosterStudentStatusSchema.safeParse(query.get('rosterStudentStatus')).data ?? 'active',
     tab: view === 'add-attendance-student' ? 'attendance' : (explicitTab ?? 'dashboard'),
     explicitTab,
     date: explicitDate ?? attendanceToday(),
@@ -352,6 +354,10 @@ export function currentViewLink() {
   return viewLinkFrom(new URL(window.location.href))
 }
 
+export function studentRecordView(studentId: string) {
+  return { view: 'student', student: studentId, course: 'all', courseView: '', tab: 'roster' }
+}
+
 export function queryHref(values: Record<string, string>) {
   return buildQueryHref(new URL(window.location.href), values, searchPolicy)
 }
@@ -545,7 +551,8 @@ export function useCoursePreference(
     loaded,
     defaultsReady,
     required = false,
-  }: { loaded: boolean; defaultsReady: boolean; required?: boolean },
+    syncQuery = true,
+  }: { loaded: boolean; defaultsReady: boolean; required?: boolean; syncQuery?: boolean },
   courses: { id: string; open: boolean; globalDefault?: boolean; pointsEnabled?: boolean }[],
   {
     view,
@@ -582,6 +589,7 @@ export function useCoursePreference(
   const implicit = !!accountId && view === 'notebook' && courseParam === null
   const needsCourse = required && !selected
   const applyDefault =
+    syncQuery &&
     loaded &&
     (implicit || needsCourse) &&
     (!required || defaultsReady) &&
@@ -589,6 +597,7 @@ export function useCoursePreference(
     !!defaultCourse &&
     !waitingForInvitationCourse
   const invalidCourse =
+    syncQuery &&
     loaded &&
     defaultsReady &&
     !!accountId &&
@@ -599,6 +608,7 @@ export function useCoursePreference(
     courseScope !== 'none' &&
     !selected
   const applyPoints =
+    syncQuery &&
     loaded &&
     !waitingForInvitationCourse &&
     view === 'points' &&

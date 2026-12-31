@@ -1,3 +1,6 @@
+import { StudentDuplicateWarning } from './StudentDuplicateWarning'
+import { useStudentNameSuggestions } from './StudentNameSuggestions'
+import { hasActiveDuplicate, studentNameErrorMessage } from './studentNameErrors'
 import { StudentQrCard } from './StudentQrCard'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { bilingual, isNumericValueInRange, NumericField } from './ui'
@@ -256,6 +259,8 @@ export function StudentDetails({
         )}
         {userId && editing && (
           <TeacherStudentForm
+            userId={userId}
+            offline={offline}
             key={student.studentId}
             student={student}
             disabled={!canWrite}
@@ -589,6 +594,7 @@ export function StudentDetails({
                 records={detailRecords}
                 courses={courses}
                 memberships={memberships}
+                showDayDetails
                 onEdit={
                   canEditAttendance && student.active && !student.deleted
                     ? (value, status) => save([{ ...value, status }])
@@ -652,10 +658,14 @@ const maximumBirthYear = new Date().getFullYear()
 
 function TeacherStudentForm({
   student,
+  userId,
+  offline,
   disabled,
   saveStudentProfile,
   cancel,
 }: {
+  userId: string
+  offline: boolean
   student: NeonRosterStudent
   disabled: boolean
   saveStudentProfile: SaveStudentProfile
@@ -686,81 +696,113 @@ function TeacherStudentForm({
   const [contactPhones, setContactPhones] = useState(() => studentPhoneDraft(student))
   const [location, setLocation] = useState(student.location ?? '')
   const [birthYear, setBirthYear] = useState(student.birthYear?.toString() ?? '')
-  const [busy, setBusy] = useState(false)
+  const firstNameField = useRef<HTMLInputElement>(null)
+  const suggestions = useStudentNameSuggestions(userId, firstNameField, 250)
+  const [saving, setSaving] = useState(false)
+  const busy = saving || suggestions.checking
   const [error, setError] = useState('')
+  const [duplicate, setDuplicate] =
+    useState<Exclude<Awaited<ReturnType<SaveStudentProfile>>, boolean>>()
+  const [reviewedName, setReviewedName] = useState('')
+  const name = JSON.stringify([firstName.trim(), lastName.trim()])
+  const changedName =
+    firstName.trim() !== expected.firstName || lastName.trim() !== expected.lastName
+  const candidates =
+    (reviewedName === name ? duplicate?.issue.duplicateCandidates : undefined) ?? []
+  const saveError = ar ? 'تعذّر الحفظ. حاول مجدداً.' : 'Could not save. Please try again.'
+  function submit(allowDuplicate = false) {
+    if (disabled || busy) return
+    const trimmedBirthYear = birthYear.trim()
+    if (
+      !isNumericValueInRange(trimmedBirthYear, {
+        mode: 'integer',
+        min: 1900,
+        max: maximumBirthYear,
+      })
+    ) {
+      setError(birthYearRangeError)
+      birthYearInput.current?.focus()
+      return
+    }
+    const input = teacherStudentUpdateSchema.safeParse({
+      studentId: student.studentId,
+      firstName,
+      lastName,
+      group,
+      whatsapp: studentPrimaryPhone(contactPhones, primaryPhone),
+      ...studentPhoneSaveValues(contactPhones, primaryPhone, student),
+      location: location.trim() || null,
+      birthYear: trimmedBirthYear ? Number(trimmedBirthYear) : null,
+      expected,
+      allowDuplicate: allowDuplicate || undefined,
+    })
+    if (!input.success) {
+      setError(ar ? 'تحقق من المعلومات' : 'Check the entered information')
+      return
+    }
+    setError('')
+    const { studentId, firstName: first, lastName: last } = input.data
+    void suggestions.check(
+      !offline && changedName && !allowDuplicate && { studentId, firstName: first, lastName: last },
+      () => {
+        setSaving(true)
+        void saveStudentProfile(input.data, duplicate?.id)
+          .then((result) => {
+            if (typeof result === 'object') {
+              setDuplicate(result)
+              setReviewedName(name)
+              setError(studentNameErrorMessage(result.issue.error, ar))
+            } else if (result) cancel()
+            else setError(saveError)
+          })
+          .catch(() => setError(saveError))
+          .finally(() => setSaving(false))
+      },
+    )
+  }
+  function cancelEdit() {
+    if (!duplicate) {
+      cancel()
+      return
+    }
+    setSaving(true)
+    void saveStudentProfile(
+      teacherStudentUpdateSchema.parse({ ...expected, studentId: student.studentId, expected }),
+      duplicate.id,
+    )
+      .then((result) => {
+        if (result === true) cancel()
+        else setError(saveError)
+      })
+      .catch(() => setError(saveError))
+      .finally(() => setSaving(false))
+  }
   return (
     <form
       className="role-editor teacher-student-form"
       onSubmit={(event) => {
         event.preventDefault()
-        if (disabled || busy) return
-        const trimmedBirthYear = birthYear.trim()
-        if (
-          !isNumericValueInRange(trimmedBirthYear, {
-            mode: 'integer',
-            min: 1900,
-            max: maximumBirthYear,
-          })
-        ) {
-          setError(birthYearRangeError)
-          birthYearInput.current?.focus()
-          return
-        }
-        const input = teacherStudentUpdateSchema.safeParse({
-          studentId: student.studentId,
-          firstName,
-          lastName,
-          group,
-          whatsapp: studentPrimaryPhone(contactPhones, primaryPhone),
-          ...studentPhoneSaveValues(contactPhones, primaryPhone, student),
-          location: location.trim() || null,
-          birthYear: trimmedBirthYear ? Number(trimmedBirthYear) : null,
-          expected,
-        })
-        if (!input.success) {
-          setError(
-            ar
-              ? '\u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062a'
-              : 'Check the entered information',
-          )
-          return
-        }
-        setBusy(true)
-        void saveStudentProfile(input.data)
-          .then((success) => {
-            if (success) cancel()
-            else
-              setError(
-                ar
-                  ? '\u062a\u0639\u0630\u0631 \u0627\u0644\u062d\u0641\u0638'
-                  : 'Could not save. Please try again.',
-              )
-          })
-          .catch(() =>
-            setError(
-              ar
-                ? '\u062a\u0639\u0630\u0631 \u0627\u0644\u062d\u0641\u0638'
-                : 'Could not save. Please try again.',
-            ),
-          )
-          .finally(() => setBusy(false))
+        submit()
       }}
     >
       <div className="role-fields">
         <label>
           {ar ? '\u0627\u0644\u0627\u0633\u0645 \u0627\u0644\u0623\u0648\u0644' : 'First name'}
           <input
+            readOnly={busy}
             placeholder={ar ? 'أدخل الاسم الأول' : 'Enter first name'}
             required
             maxLength={200}
             dir="auto"
             value={firstName}
+            ref={firstNameField}
             onChange={(e) => setFirstName(e.target.value)}
           />
         </label>
         <label>
           {ar ? '\u0627\u0633\u0645 \u0627\u0644\u0639\u0627\u0626\u0644\u0629' : 'Last name'}
           <input
+            readOnly={busy}
             placeholder={ar ? 'أدخل اسم العائلة' : 'Enter last name'}
             maxLength={200}
             dir="auto"
@@ -771,6 +813,7 @@ function TeacherStudentForm({
         <label>
           {ar ? '\u0627\u0644\u0645\u0646\u0637\u0642\u0629' : 'Location'}
           <input
+            readOnly={busy}
             placeholder={ar ? 'المدينة أو الحي' : 'City or neighborhood'}
             maxLength={200}
             dir="auto"
@@ -779,6 +822,7 @@ function TeacherStudentForm({
           />
         </label>
         <NumericField
+          readOnly={busy}
           ref={birthYearInput}
           label={bilingual(language, { en: 'Birth year', ar: 'سنة الميلاد' })}
           placeholder="2012"
@@ -798,12 +842,23 @@ function TeacherStudentForm({
         readOnly={disabled || busy}
       />
       {error && <p role="alert">{error}</p>}
+      <StudentDuplicateWarning
+        candidates={candidates}
+        confirm={
+          reviewedName === name && hasActiveDuplicate(duplicate?.issue)
+            ? () => submit(true)
+            : undefined
+        }
+        disabled={disabled || busy}
+        rename
+      />
       <button className="primary" disabled={disabled || busy}>
         {ar ? '\u062d\u0641\u0638' : 'Save'}
       </button>{' '}
-      <button className="secondary" type="button" disabled={busy} onClick={cancel}>
+      <button className="secondary" type="button" disabled={busy} onClick={cancelEdit}>
         {ar ? '\u0625\u0644\u063a\u0627\u0621' : 'Cancel'}
       </button>
+      {suggestions.dialog}
     </form>
   )
 }

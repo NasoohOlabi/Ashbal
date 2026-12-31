@@ -104,14 +104,7 @@ export function RosterView({
     () => window.matchMedia(compactRows).matches,
   )
   const showStatus = courseSelected || query.rosterStudentStatus === 'all'
-  const candidates = useMemo(
-    () =>
-      !administrator || courseSelected || query.rosterStudentStatus === 'all'
-        ? students
-        : students.filter((student) => student.active === (query.rosterStudentStatus === 'active')),
-    [students, administrator, courseSelected, query.rosterStudentStatus],
-  )
-  const rank = useMemo(() => createStudentSearch(candidates, { roster: true }), [candidates])
+  const rank = useMemo(() => createStudentSearch(students, { roster: true }), [students])
   const contacts = useMemo(
     () => (selectedCourse ? courseContacts(exportStudents) : []),
     [selectedCourse, exportStudents],
@@ -175,11 +168,13 @@ export function RosterView({
     {
       id: 'first',
       label: ar ? 'الاسم الأول' : 'First name',
+      filterMode: 'studentName',
       value: (s) => studentNameColumns(s).first,
     },
     {
       id: 'last',
       label: ar ? 'اسم العائلة' : 'Last name',
+      filterMode: 'studentName',
       value: (s) => studentNameColumns(s).last,
     },
     {
@@ -269,7 +264,7 @@ export function RosterView({
               },
             ]}
           />
-          {count}
+          {administrator && count}
         </div>
       )}
       <TableToolbar
@@ -332,9 +327,9 @@ export function RosterView({
                 </p>
               </div>
             </>
-          ) : (
+          ) : administrator ? (
             count
-          )
+          ) : undefined
         }
       >
         <h1 className="title">{t('Your students')}</h1>

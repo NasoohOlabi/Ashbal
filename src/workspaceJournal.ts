@@ -7,7 +7,7 @@ import {
   type PendingEdit,
 } from '@nasooholabi/sanad-core/journal'
 import { z } from 'zod'
-import { studentNameErrorSchema } from '../shared/neon'
+import { studentNameErrorSchema, studentNameIssueSchema } from '../shared/neon'
 import { workspaceChangeSchema, type WorkspaceChange } from '../shared/workspaceEdits'
 import { newEditVersion } from './accountRequest'
 import { localGrant } from './offlineAccess'
@@ -31,7 +31,11 @@ const entrySchema = z.strictObject({
   revision: revision.optional(),
   remaining: z.array(z.string()),
   failure: z
-    .object({ status: z.number(), studentNameError: studentNameErrorSchema.optional() })
+    .object({
+      status: z.number(),
+      studentNameError: studentNameErrorSchema.optional(),
+      studentNameIssue: studentNameIssueSchema.optional(),
+    })
     .optional(),
 })
 const storedRows = z.array(z.object({ sequence: z.number().int().positive(), entry: entrySchema }))

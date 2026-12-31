@@ -56,6 +56,7 @@ mod roster_admin;
 mod roster_photos;
 mod session_identity;
 mod staff_reads;
+mod student_duplicates;
 mod student_flags;
 mod student_names;
 mod student_search;

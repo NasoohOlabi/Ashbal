@@ -33,9 +33,23 @@ for (const language of ['en', 'ar'] as const) {
       const courseName = 'رجال الفجر'
       const notebook = await mockSyntheticNotebook(page, {
         courses: [{ id: courseId, name: courseName, open: true }],
+        names: [label('Mina Synthetic', 'مينا تجريبي'), 'Omar'],
       })
       type QuickAttendance = z.infer<typeof quickAttendance>
       const saves: QuickAttendance[] = []
+      let lookups = 0
+      await page.route('**/api/student/name-suggestions', (route) => {
+        lookups++
+        if (lookups > 1) return route.fulfill({ status: 503 })
+        const [candidate] = notebook.students
+        return route.fulfill({
+          json: {
+            suggestions: [
+              { studentId: candidate.studentId, name: candidate.name, group: candidate.groupName },
+            ],
+          },
+        })
+      })
       const attempts: { id: string; time: string }[] = []
       await page.route('**/api/admin/students/attendance', async (route) => {
         const body = quickAttendance.parse(route.request().postDataJSON())
@@ -117,6 +131,14 @@ for (const language of ['en', 'ar'] as const) {
         exact: true,
       })
       await save.click()
+      const popup = page.getByRole('alertdialog', {
+        name: label('Is this name a typo?', 'هل يوجد خطأ إملائي في الاسم؟'),
+      })
+      await expect(popup).toBeVisible()
+      expect(saves).toHaveLength(0)
+      await popup
+        .getByRole('button', { name: label('No, it’s a different person', 'لا، هذا طالب آخر') })
+        .click()
       await expect(add).toBeVisible()
       await expect(firstName).toHaveCount(0)
       await expect.poll(() => saves.length).toBe(2)

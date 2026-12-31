@@ -20,12 +20,10 @@ type Child = z.infer<typeof neonStudentAttendanceSchema>
 
 export function FamilyAttendance({
   userId,
-  account,
   profile,
   signOut,
   cached,
 }: {
-  account: { role: 'student' }
   userId: string
   profile: Profile
   signOut: () => void
@@ -91,13 +89,11 @@ export function FamilyAttendance({
     </button>
   )
   if (query.view === 'profile' && !cached)
-    return <ProfileSettings guardian role={account.role} profile={profile} signOut={signOut} />
+    return <ProfileSettings workspaceRole="guardian" profile={profile} signOut={signOut} />
   return (
     <div className="workspace">
       <WorkspaceNavigation
-        administrator={false}
-        student
-        guardian
+        workspaceRole="guardian"
         profile={profile}
         offline={!!cached}
         leave={signOut}

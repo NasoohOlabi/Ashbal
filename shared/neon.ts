@@ -94,6 +94,7 @@ export const teacherStudentUpdateSchema = teacherStudentFieldsSchema
     ...studentContactPhoneSchema.shape,
     studentId: studentIdSchema,
     expected: studentProfileVersionSchema,
+    allowDuplicate: z.boolean().optional(),
   })
   .refine(validStudentName)
   .refine((value) =>
@@ -308,6 +309,7 @@ const studentFields = {
   teacherId: z.uuid().nullable(),
   group: z.string().trim().max(100),
   active: z.boolean(),
+  allowDuplicate: z.boolean().optional(),
   whatsapp: z.string().trim().max(40).nullable().optional(),
   location: z.string().trim().max(200).nullable().optional(),
   birthYear: z.number().int().min(1900).max(new Date().getFullYear()).nullable().optional(),
@@ -319,6 +321,37 @@ export const studentNameErrorSchema = z.enum([
   'student_name_duplicate',
 ])
 export type StudentNameError = z.infer<typeof studentNameErrorSchema>
+export const studentDuplicateCandidateSchema = z.object({
+  studentId: z.uuid(),
+  name: z.string(),
+  group: z.string().nullable(),
+  teacher: z.string().nullable(),
+  active: z.boolean(),
+  fatherName: z.string().nullable(),
+  birthYear: z.number().int().nullable(),
+  enrollments: z.array(z.object({ courseId: z.uuid(), name: z.string(), active: z.boolean() })),
+  recentAttendance: z.array(z.object({ date: z.iso.date(), status: statusSchema })),
+})
+export type StudentDuplicateCandidate = z.infer<typeof studentDuplicateCandidateSchema>
+export const studentNameIssueSchema = z.object({
+  error: studentNameErrorSchema,
+  duplicateCandidates: z.array(studentDuplicateCandidateSchema).optional(),
+})
+export type StudentNameIssue = z.infer<typeof studentNameIssueSchema>
+export const studentNameSuggestionsPath = '/api/student/name-suggestions'
+export const studentNameSuggestionsRequest = z
+  .strictObject({
+    studentId: z.uuid().optional(),
+    firstName: z.string().trim().min(1).max(200),
+    lastName: z.string().trim().max(200),
+    fatherName: z.string().trim().max(200).nullable().optional(),
+  })
+  .refine(validStudentName)
+export const studentNameSuggestionsResponse = z.object({
+  suggestions: z.array(
+    studentDuplicateCandidateSchema.pick({ studentId: true, name: true, group: true }),
+  ),
+})
 const fullNameField = { name: z.string().trim().min(1).max(200) }
 const splitNameFields = {
   firstName: z.string().trim().min(1).max(200),

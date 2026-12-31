@@ -1,6 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { appendFile, readFile, writeFile, rm } from 'node:fs/promises'
+import { appendFile, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { scenarios } from './offline-scenarios.mjs'
 import {
   compareFailures,
@@ -70,7 +71,7 @@ try {
   await writeFile(marker, token, { flag: 'wx' })
 }
 const run = hash.update(token).digest('hex')
-async function runWorker(cases, index) {
+async function runWorker(cases, index, readyDirectory) {
   if (!cases.length) return []
   const worker = label + '-' + index
   const base = Number(port) + 2 * (index === 'isolated' ? 0 : index)
@@ -110,6 +111,7 @@ async function runWorker(cases, index) {
           ASHBAL_PERF_OFFLINE_FILTER: selection.source,
           ASHBAL_PERF_SHARD: String(index),
           ASHBAL_PERF_WORKERS: workers,
+          ASHBAL_PERF_READY_DIR: readyDirectory,
         },
       },
     )
@@ -125,7 +127,10 @@ async function runWorker(cases, index) {
 // Keep all cases and the original budgets. Reuse the first port pair only
 // after PowerShell has removed the isolated worker's app and database.
 const first = await runWorker(isolated, 'isolated')
-const shards = await Promise.allSettled(parallel.map(runWorker))
+const readyDirectory = await mkdtemp(resolve(root + '-ready-'))
+const shards = await Promise.allSettled(
+  parallel.map((cases, index) => runWorker(cases, index, readyDirectory)),
+).finally(() => rm(readyDirectory, { recursive: true, force: true }))
 const errors = shards.filter((shard) => shard.status === 'rejected')
 if (errors.length)
   throw new AggregateError(

@@ -76,7 +76,7 @@ export const Summary = memo(function Summary({
     students.some((student) => count(student, 'present') > 0) &&
     students.some((student) => count(student, 'present') === 0)
   const summaryTable = useDataTable('summary', orderedStudents, [
-    { id: 'student', label: t('Student'), value: studentDisplayName },
+    { id: 'student', filterMode: 'studentName', label: t('Student'), value: studentDisplayName },
     ...statuses.map((status) => ({
       id: status,
       label: t(status),

@@ -43,9 +43,13 @@ pub(crate) async fn attendance_profile(
 
 const STUDENT_NAME_QUALIFIER: &str = "public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)";
 const DUPLICATE_STUDENT_NAMES: &str = "LEFT JOIN (
-    SELECT id FROM (
-        SELECT id, count(*) OVER (PARTITION BY public.ashbal_student_name_key(name, first_name, last_name)) AS name_count
-        FROM students
+    SELECT DISTINCT id FROM (
+        SELECT id, count(*) OVER (PARTITION BY key) AS name_count
+        FROM (
+            SELECT id, name_key AS key FROM students WHERE name_key IS NOT NULL AND deleted_at IS NULL
+            UNION
+            SELECT id, split_name_key FROM students WHERE split_name_key IS NOT NULL AND deleted_at IS NULL
+        ) keys
     ) names WHERE name_count > 1
 ) duplicates ON duplicates.id=s.id";
 const NOTEBOOK_DELETED_FIELD: &str =

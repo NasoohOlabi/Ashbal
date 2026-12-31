@@ -1,3 +1,4 @@
+import { StudentAchievements } from './StudentAchievements'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { useEffect, useRef, useState } from 'react'
 import { Camera, ImagePlus, Pencil, Trash2, UserRound } from 'lucide-react'
@@ -5,7 +6,7 @@ import type { ChangeEvent } from 'react'
 import { useLanguage } from './useLanguage'
 import { returnToParent } from './queryState'
 import type { Profile } from './ProfileMenu'
-import { WorkspaceNavigation } from './WorkspaceNavigation'
+import { WorkspaceNavigation, type WorkspaceAudience } from './WorkspaceNavigation'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { InvitationProfileForm } from './InvitationProfile'
 import { ProfilePhotoEditor } from './ProfilePhotoEditor'
@@ -29,16 +30,17 @@ async function decodeCurrentPhoto(url: string, signal: AbortSignal) {
 export function ProfileSettings({
   profile,
   signOut,
-  role,
-  guardian = false,
+  studentUserId,
   offline = false,
-}: {
+  ...audience
+}: WorkspaceAudience & {
   profile: Profile
   signOut: () => void
-  guardian?: boolean
+  studentUserId?: string
   offline?: boolean
-  role: 'administrator' | 'teacher' | 'student'
 }) {
+  const { workspaceRole: role } = audience
+  const student = role === 'student' || role === 'guardian'
   const { language, t } = useLanguage()
   const ar = language === 'ar'
   const [nameDraft, setName] = useState<{ value: string; previousName: string }>()
@@ -160,7 +162,7 @@ export function ProfileSettings({
                 title={ar ? 'اختيار صورة' : 'Choose photo'}
               >
                 <ImagePlus size={20} aria-hidden="true" />
-                {role === 'student' && <span>{ar ? 'اختيار صورة' : 'Choose photo'}</span>}
+                {student && <span>{ar ? 'اختيار صورة' : 'Choose photo'}</span>}
                 <input
                   aria-label={ar ? 'اختيار صورة' : 'Choose photo'}
                   disabled={busy}
@@ -171,7 +173,7 @@ export function ProfileSettings({
               </label>
               <label className="secondary profile-upload" title={ar ? 'التقاط صورة' : 'Take photo'}>
                 <Camera size={20} aria-hidden="true" />
-                {role === 'student' && <span>{ar ? 'التقاط صورة' : 'Take photo'}</span>}
+                {student && <span>{ar ? 'التقاط صورة' : 'Take photo'}</span>}
                 <input
                   aria-label={ar ? 'التقاط صورة' : 'Take photo'}
                   disabled={busy}
@@ -263,31 +265,33 @@ export function ProfileSettings({
           {busy || preparing ? t('Please wait…') : t('Save changes')}
         </button>
       </form>
+      {studentUserId && (
+        <StudentAchievements key={studentUserId} userId={studentUserId} offline={offline} />
+      )}
       {profile.invitation && profile.updateInvitation && (
         <InvitationProfileForm invitation={profile.invitation} update={profile.updateInvitation} />
       )}
     </div>
   )
   const back = {
-    label: guardian
-      ? ar
-        ? 'العودة إلى أبنائي'
-        : 'Back to my children'
-      : role === 'student'
+    label:
+      role === 'guardian'
         ? ar
-          ? 'العودة إلى حضوري'
-          : 'Back to my attendance'
-        : ar
-          ? 'العودة إلى مساحة العمل'
-          : 'Back to workspace',
+          ? 'العودة إلى أبنائي'
+          : 'Back to my children'
+        : role === 'student'
+          ? ar
+            ? 'العودة إلى حضوري'
+            : 'Back to my attendance'
+          : ar
+            ? 'العودة إلى مساحة العمل'
+            : 'Back to workspace',
     onClick: () => returnToParent({ view: 'notebook' }),
   }
   return (
     <div className="workspace">
       <WorkspaceNavigation
-        administrator={role === 'administrator'}
-        guardian={guardian}
-        student={role === 'student'}
+        {...audience}
         profile={profile}
         offline={offline}
         leave={signOut}

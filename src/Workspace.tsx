@@ -1,6 +1,6 @@
 import { courseNameAr, courseNameEn } from './brand/names'
 import { WorkspaceSections } from './WorkspaceSections'
-import { matchesText, studentDisplayName } from './studentSearch'
+import { matchesStudentName, studentDisplayName } from './studentSearch'
 import { RefreshCw } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import {
@@ -13,8 +13,10 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { projectEvents } from '../shared/ledger'
+import { possibleDuplicateStudents } from './possibleDuplicateStudents'
 import { recentAttendance } from './workspaceStudentSearch'
 import { effectiveAttendance } from '../shared/effectiveAttendance'
 import {
@@ -28,14 +30,15 @@ import {
   replaceWorkspaceView,
   returnToParent,
   setQuery,
-  studentStatusSchema,
+  rosterStudentStatusSchema,
   useCoursePreference,
   useQueryState,
   type InvitedCoursePreference,
 } from './queryState'
 import { useAttendanceDateConfirmation } from './useAttendanceDateConfirmation'
 import { NotebookDashboard } from './NotebookDashboard'
-import { WorkspaceNavigation } from './WorkspaceNavigation'
+import { WorkspaceNavigation, type WorkspaceAudience } from './WorkspaceNavigation'
+import { useStudentWorkspace } from './useStudentWorkspace'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { CopyViewLink } from './CopyViewLink'
 import { SettingsHub } from './SettingsHub'
@@ -66,7 +69,7 @@ import type { NeonAccount, NeonTeacher } from '../shared/neon'
 import { OfflineAttendance } from './OfflineAttendance'
 import { TelegramConversationsPage } from './TelegramConversationsPage'
 import { StudentMemorization } from './Memorization'
-import { TeacherStudentScope } from './TeacherStudentScope'
+import { StudentScopeRow, TeacherStudentScope } from './TeacherStudentScope'
 import { AttendanceView } from './WorkspaceAttendance'
 import { StudentDetails } from './WorkspaceStudentDetails'
 import { RosterView } from './WorkspaceRoster'
@@ -94,6 +97,14 @@ const QrScanner = lazy(() =>
     () => ({ default: ScannerUnavailable }),
   ),
 )
+
+const compactRosterFilters = '(max-width: 480px)'
+
+function subscribeToRosterFilterWidth(update: () => void) {
+  const media = window.matchMedia(compactRosterFilters)
+  media.addEventListener('change', update)
+  return () => media.removeEventListener('change', update)
+}
 
 function isAdminStudentEdit(query: ReturnType<typeof useQueryState>) {
   return (
@@ -148,10 +159,13 @@ type WorkspaceProps = {
 
 export default function Workspace(props: WorkspaceProps) {
   if (props.account.role === 'student' && props.account.guardian)
-    return <FamilyAttendance key={props.userId} {...props} account={props.account} />
+    return <FamilyAttendance key={props.userId} {...props} />
   return (
     <WorkspaceEditsProvider userId={props.userId}>
-      <WorkspaceContent key={props.userId} {...props} />
+      <WorkspaceContent
+        key={`${props.userId}:${props.account.role}:${props.account.id}`}
+        {...props}
+      />
     </WorkspaceEditsProvider>
   )
 }
@@ -253,7 +267,18 @@ function WorkspaceContent({
   }, [backgroundPoints, userId])
   const preview = useInboxPreview(!cached, !!query.messagePeer)
   const [returnCourse, setReturnCourse] = useState('')
-  if (!messages && query.courseScope !== returnCourse) setReturnCourse(query.courseScope)
+  if (account.role !== 'student' && !messages && query.courseScope !== returnCourse)
+    setReturnCourse(query.courseScope)
+  const student = useStudentWorkspace(
+    userId,
+    account.role === 'student' ? account.id : undefined,
+    query,
+    cached,
+  )
+  const audience: Exclude<WorkspaceAudience, { workspaceRole: 'guardian' }> =
+    account.role === 'student'
+      ? { workspaceRole: 'student', studentCourse: student.navigation }
+      : { workspaceRole: account.role }
   const liveOnly =
     query.view === 'profile' ||
     (administrator && ['invitation-message', 'telegram'].includes(query.view))
@@ -273,13 +298,7 @@ function WorkspaceContent({
             : 'Private invitation message'
     return (
       <div className="workspace">
-        <WorkspaceNavigation
-          administrator={administrator}
-          student={account.role === 'student'}
-          offline
-          profile={profile}
-          leave={signOut}
-        />
+        <WorkspaceNavigation {...audience} offline profile={profile} leave={signOut} />
         <main id="main-content" tabIndex={-1} className="workspace-main">
           <RecoveryHeader title={title} retry={cached.offline ? cached.reconnect : undefined} />
           <p role="status">
@@ -313,10 +332,9 @@ function WorkspaceContent({
     <MessagesPage
       preview={preview}
       returnCourse={returnCourse}
-      accountId={account.id}
       key={`${userId}:${account.role}:${account.id}:${account.canWrite}`}
       userId={userId}
-      role={account.role}
+      {...audience}
       canWrite={account.canWrite}
       profile={profile}
       signOut={signOut}
@@ -345,15 +363,16 @@ function WorkspaceContent({
       ) : query.view === 'profile' ? (
         <ProfileSettings
           key={userId}
+          studentUserId={account.role === 'student' ? userId : undefined}
           profile={profile}
           signOut={signOut}
-          role={account.role}
+          {...audience}
           offline={!!cached}
         />
       ) : account.role === 'student' ? (
         <StudentAttendance
           key={`${userId}:${account.id}`}
-          accountId={account.id}
+          workspace={student}
           userId={userId}
           signOut={signOut}
           profile={profile}
@@ -452,7 +471,7 @@ function AdministratorSettingsHub({
     <div className="workspace">
       <OfflineAdministrationWarning cached={cached} />
       <WorkspaceNavigation
-        administrator
+        workspaceRole="administrator"
         courseName={selectedCourse?.name}
         defaultCourse={ledger.loaded ? preference.defaultCourse : undefined}
         pointsEnabled={selectedCourse?.pointsEnabled !== false}
@@ -537,6 +556,10 @@ function Notebook({
   const qrAttendance = query.view === 'qr-scanner'
   const tab = history ? 'history' : qrAttendance ? 'attendance' : query.tab
   const attendancePage = tab === 'attendance' || tab === 'summary'
+  const compactFilters = useSyncExternalStore(
+    subscribeToRosterFilterWidth,
+    () => window.matchMedia(compactRosterFilters).matches,
+  )
   useEffect(() => {
     if (query.view === 'history') {
       if (!administrator) setQuery({ view: 'notebook', tab: '' })
@@ -835,17 +858,20 @@ function Notebook({
     students: projectedStudents,
     effectiveAttendance: attendance,
   }
-  const rosterStudentCount =
-    administrator && tab === 'roster' && !query.course && query.rosterStudentStatus !== 'all'
-      ? scopedStudents.filter(
-          (student) => student.active === (query.rosterStudentStatus === 'active'),
-        ).length
-      : scopedStudents.length
+  const rosterStudents = useMemo(() => {
+    if (!administrator || tab !== 'roster' || query.course || query.rosterStudentStatus === 'all')
+      return scopedStudents
+    if (query.rosterStudentStatus === 'duplicates') return possibleDuplicateStudents(scopedStudents)
+    return scopedStudents.filter(
+      (student) => student.active === (query.rosterStudentStatus === 'active'),
+    )
+  }, [administrator, tab, query.course, query.rosterStudentStatus, scopedStudents])
+  const rosterStudentCount = rosterStudents.length
   const scopePicker = !administrator && query.view === 'notebook' && (
     <TeacherStudentScope
       value={query.studentScope}
       includeInactive={tab === 'roster'}
-      studentCount={tab === 'dashboard' ? rosterStudentCount : undefined}
+      studentCount={rosterStudentCount}
       onChange={(studentScope) =>
         setQuery({
           studentScope,
@@ -865,16 +891,23 @@ function Notebook({
     tab === 'attendance' || (tab === 'roster' && query.view === 'student') ? '' : query.student
   const listGroup = tab === 'attendance' ? '' : query.group
   const listText = tab === 'attendance' || tab === 'roster' ? '' : query.q
+  const listStudents = tab === 'roster' && administrator ? rosterStudents : projectedStudents
   const students = useMemo(
     () =>
-      projectedStudents.filter(
+      listStudents.filter(
         (student) =>
           (includeInactive || query.all || student.active) &&
           (!listStudent || student.studentId === listStudent) &&
           (!listGroup || student.groupName === listGroup) &&
-          (!listText || matchesText(studentDisplayName(student), listText)),
+          (!listText ||
+            matchesStudentName(
+              studentDisplayName(student),
+              listText,
+              student.firstName,
+              student.lastName,
+            )),
       ),
-    [projectedStudents, includeInactive, query.all, listStudent, listGroup, listText],
+    [listStudents, includeInactive, query.all, listStudent, listGroup, listText],
   )
   const searchScope = JSON.stringify([userId, access.id, access.role, tab, query.course])
   const searchReady = ledger.loaded && !ledger.invalidSnapshot && !ledger.offlineExpired
@@ -1056,7 +1089,7 @@ function Notebook({
       chooseDefault={showCourseSwitcher ? preference.chooseDefault : undefined}
       courseName={selectedCourse?.name}
       pointsEnabled={pointsEnabled}
-      administrator={administrator}
+      workspaceRole={administrator ? 'administrator' : 'teacher'}
       offline={ledger.offline || cached?.offline}
       profile={
         canCacheOffline && ledger.offlinePendingCount > 0
@@ -1285,7 +1318,8 @@ function Notebook({
             query.view === 'student'
           }
         >
-          <div className="flex min-w-0 grow basis-64 items-end gap-3">
+          {tab === 'roster' && language === 'en' && scopePicker}
+          <div className="workspace-course-filter-fields flex min-w-0 grow basis-64 items-end gap-3">
             <label className="flex-1">
               <span className={tab === 'roster' ? 'sr-only' : undefined}>
                 {t('Find a student')}
@@ -1305,6 +1339,7 @@ function Notebook({
                 }
               />
             </label>
+            {tab === 'roster' && language === 'ar' && compactFilters && scopePicker}
             <label className="max-w-[45%]">
               <span className={tab === 'roster' ? 'sr-only' : undefined}>{t('Group')}</span>
               <select
@@ -1332,14 +1367,14 @@ function Notebook({
               <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
             </button>
           </div>
-          {tab === 'roster' && scopePicker}
+          {tab === 'roster' && language === 'ar' && !compactFilters && scopePicker}
           {administrator && query.view === 'notebook' && tab === 'roster' && !query.course && (
             <label>
               {language === 'ar' ? 'حالة الطلاب' : 'Student status'}
               <select
                 value={query.rosterStudentStatus}
                 onChange={(event) => {
-                  const status = studentStatusSchema.parse(event.target.value)
+                  const status = rosterStudentStatusSchema.parse(event.target.value)
                   setQuery({ rosterStudentStatus: status === 'active' ? '' : status })
                 }}
               >
@@ -1350,6 +1385,9 @@ function Notebook({
                   {language === 'ar' ? 'الطلاب غير النشطين' : 'Inactive students'}
                 </option>
                 <option value="all">{language === 'ar' ? 'جميع الطلاب' : 'All students'}</option>
+                <option value="duplicates">
+                  {language === 'ar' ? 'تكرار محتمل' : 'Possible duplicates'}
+                </option>
               </select>
             </label>
           )}
@@ -1359,7 +1397,6 @@ function Notebook({
             </button>
           )}
         </div>
-        {attendancePage && scopePicker && <div className="mb-3">{scopePicker}</div>}
         {ledger.storageBlocked && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
             {errorMessage(ledger.storageBlocked)}
@@ -1429,6 +1466,7 @@ function Notebook({
         )}
         {query.view === 'student' && (
           <StudentDetails
+            key={query.student}
             student={ledger.roster.find((student) => student.studentId === query.student)}
             projected={baseProjection}
             allAttendance={attendance}
@@ -1488,6 +1526,59 @@ function Notebook({
           }
           className={tab === 'attendance' && !qrAttendance ? 'workspace-content' : ''}
         >
+          {attendancePage && (
+            <StudentScopeRow scope={scopePicker}>
+              <WorkspaceSections
+                className="attendance-sections"
+                label={
+                  language === 'ar'
+                    ? '\u0635\u0641\u062d\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'
+                    : 'Attendance pages'
+                }
+              >
+                <button
+                  type="button"
+                  aria-current={tab === 'attendance' && !qrAttendance ? 'page' : undefined}
+                  onClick={() => {
+                    if (tab !== 'attendance' || qrAttendance)
+                      returnToParent({ view: 'notebook', tab: 'attendance' })
+                  }}
+                >
+                  {language === 'ar' ? '\u0627\u0644\u062c\u0644\u0633\u0629' : 'Session'}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('Summary')}
+                  aria-current={tab === 'summary' ? 'page' : undefined}
+                  onClick={() => {
+                    if (qrAttendance) replaceWorkspaceView({ view: 'notebook', tab: 'summary' })
+                    else if (tab !== 'summary') openChildView({ view: 'notebook', tab: 'summary' })
+                  }}
+                >
+                  <span className="attendance-summary-full">
+                    {language === 'ar' ? 'ملخص الدورة' : 'Course summary'}
+                  </span>
+                  <span className="attendance-summary-short">{t('Summary')}</span>
+                </button>
+                {!disabled && !ledger.offline && (
+                  <a
+                    href={queryHref({ view: 'qr-scanner', tab: 'attendance' })}
+                    aria-current={qrAttendance ? 'page' : undefined}
+                    onClick={(event) => {
+                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+                      event.preventDefault()
+                      if (tab === 'summary')
+                        replaceWorkspaceView({ view: 'qr-scanner', tab: 'attendance' })
+                      else if (!qrAttendance)
+                        openChildView({ view: 'qr-scanner', tab: 'attendance' })
+                    }}
+                  >
+                    QR
+                  </a>
+                )}
+              </WorkspaceSections>
+            </StudentScopeRow>
+          )}
           <fieldset
             disabled={disabled && (tab === 'roster' || tab === 'history')}
             className="min-w-0"
@@ -1527,56 +1618,6 @@ function Notebook({
                   openChildView({ view: 'add-student', course: '', courseView: '', student: '' })
                 }
               />
-            )}
-            {attendancePage && (
-              <WorkspaceSections
-                className="attendance-sections mb-3"
-                label={
-                  language === 'ar'
-                    ? '\u0635\u0641\u062d\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'
-                    : 'Attendance pages'
-                }
-              >
-                <button
-                  type="button"
-                  aria-current={tab === 'attendance' && !qrAttendance ? 'page' : undefined}
-                  onClick={() => {
-                    if (tab !== 'attendance' || qrAttendance)
-                      returnToParent({ view: 'notebook', tab: 'attendance' })
-                  }}
-                >
-                  {language === 'ar' ? '\u0627\u0644\u062c\u0644\u0633\u0629' : 'Session'}
-                </button>
-                <button
-                  type="button"
-                  aria-label={t('Summary')}
-                  aria-current={tab === 'summary' ? 'page' : undefined}
-                  onClick={() => {
-                    if (qrAttendance) replaceWorkspaceView({ view: 'notebook', tab: 'summary' })
-                    else if (tab !== 'summary') openChildView({ view: 'notebook', tab: 'summary' })
-                  }}
-                >
-                  {language === 'ar'
-                    ? '\u0645\u0644\u062e\u0635 \u0627\u0644\u062f\u0648\u0631\u0629'
-                    : 'Course summary'}
-                </button>
-                {!disabled && !ledger.offline && (
-                  <a
-                    href={queryHref({ view: 'qr-scanner', tab: 'attendance' })}
-                    aria-current={qrAttendance ? 'page' : undefined}
-                    onClick={(event) => {
-                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-                      event.preventDefault()
-                      if (tab === 'summary')
-                        replaceWorkspaceView({ view: 'qr-scanner', tab: 'attendance' })
-                      else if (!qrAttendance)
-                        openChildView({ view: 'qr-scanner', tab: 'attendance' })
-                    }}
-                  >
-                    QR
-                  </a>
-                )}
-              </WorkspaceSections>
             )}
             {qrAttendance &&
               selectedCourse?.open &&

@@ -2,7 +2,8 @@ use crate::{
     access::Grant,
     ledger::{js_trim, valid_uuid},
     ledger_writes::{lock_event_ids, lock_students},
-    writes::Error,
+    roster_admin::{StudentName, allow_duplicate, check_student_name},
+    writes::{Error, with_duplicate_candidates},
 };
 use serde_json::{Value, json};
 use tokio_postgres::{Row, Transaction};
@@ -67,7 +68,7 @@ async fn active_profile_row(
         .query_opt(
             "SELECT COALESCE(first_name, name) AS first_name, COALESCE(last_name, '') AS last_name,
                 group_name, whatsapp, location, birth_year,
-                personal_phone, father_phone, mother_phone, other_phone, other_phone_label, unspecified_phone
+                personal_phone, father_phone, mother_phone, other_phone, other_phone_label, unspecified_phone, father_name
          FROM students WHERE id = $1::text::uuid AND active
            AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE",
             &[&id, &grant.all_students(), &grant.id()],
@@ -132,8 +133,8 @@ fn profile(value: &Value, update: bool, year: i32) -> Result<Value, Error> {
 pub(crate) async fn apply(
     tx: &Transaction<'_>,
     path: &str,
-    _subject: &str,
     grant: &Grant,
+    reveal: bool,
     input: Value,
 ) -> Result<Value, Error> {
     if path != "/api/student/update" {
@@ -146,10 +147,11 @@ pub(crate) async fn apply(
     };
     if obj
         .keys()
-        .any(|k| !is_profile_key(k) && k != "studentId" && k != "expected")
+        .any(|k| !is_profile_key(k) && k != "studentId" && k != "expected" && k != "allowDuplicate")
     {
         return Err(Error::Invalid);
     }
+    let override_duplicate = allow_duplicate(&input)?;
     let id = input["studentId"]
         .as_str()
         .filter(|s| valid_uuid(s))
@@ -203,10 +205,31 @@ pub(crate) async fn apply(
     let whatsapp = next["whatsapp"].as_str();
     let location = next["location"].as_str();
     let birth_year = next["birthYear"].as_i64().map(|n| n as i32);
+    let name_changed =
+        next["firstName"] != current["firstName"] || next["lastName"] != current["lastName"];
+    let candidates = if name_changed {
+        check_student_name(
+            tx,
+            StudentName {
+                id: Some(id),
+                name: &name,
+                first: Some(first),
+                last: Some(last),
+                father: row.get("father_name"),
+                year: birth_year,
+                allow_duplicate: override_duplicate,
+            },
+            Some(grant),
+            reveal,
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
     tx.execute(
         &format!(
             "WITH patch AS (SELECT $2::jsonb AS contacts)
-                  UPDATE students SET first_name = $3, last_name = $4, name = $5,
+                  UPDATE students SET first_name = CASE WHEN $9 THEN $3 ELSE first_name END, last_name = CASE WHEN $9 THEN $4 ELSE last_name END, name = CASE WHEN $9 THEN $5 ELSE name END,
                     whatsapp = $6, location = $7, birth_year = $8, {CONTACT_UPDATES}
                   FROM patch WHERE id = $1::text::uuid"
         ),
@@ -218,11 +241,11 @@ pub(crate) async fn apply(
             &name,
             &whatsapp,
             &location,
-            &birth_year,
+            &birth_year, &name_changed,
         ],
     )
     .await?;
-    Ok(json!({"saved":true}))
+    Ok(with_duplicate_candidates(json!({"saved":true}), candidates))
 }
 
 pub(crate) async fn sync_note(
@@ -498,12 +521,14 @@ fn profile_input(subject: &str, op: &Value, year: i32) -> Result<(Value, Value, 
         "expected",
         "changes",
     ];
-    if (o.len() != keys.len() && !(o.len() == keys.len() + 1 && o.contains_key("editTime")))
-        || keys.iter().any(|k| !o.contains_key(*k))
+    if o.keys().any(|key| {
+        !keys.contains(&key.as_str()) && !matches!(key.as_str(), "editTime" | "allowDuplicate")
+    }) || keys.iter().any(|k| !o.contains_key(*k))
         || op["kind"] != "profile-v1"
     {
         return Err(Error::Invalid);
     }
+    allow_duplicate(op)?;
     validate_operation_identity(op)?;
     if let Some(edit_time) = o.get("editTime")
         && !edit_time.as_str().is_some_and(crate::ledger::iso_datetime)
@@ -519,10 +544,13 @@ fn profile_input(subject: &str, op: &Value, year: i32) -> Result<(Value, Value, 
     }
     let encode = |v: &Value| serde_json::to_string(v).unwrap();
     let serialized = format!(
-        "{{\"subject\":{},\"operation\":{{\"kind\":\"profile-v1\",{}\"id\":{},\"studentId\":{},\"clientTime\":{},\"expected\":{{{}}},\"changes\":{{{}}}}}}}",
+        "{{\"subject\":{},\"operation\":{{\"kind\":\"profile-v1\",{}{}\"id\":{},\"studentId\":{},\"clientTime\":{},\"expected\":{{{}}},\"changes\":{{{}}}}}}}",
         encode(&json!(subject)),
         o.get("editTime")
             .map(|v| format!("\"editTime\":{},", encode(v)))
+            .unwrap_or_default(),
+        o.get("allowDuplicate")
+            .map(|v| format!("\"allowDuplicate\":{},", encode(v)))
             .unwrap_or_default(),
         encode(&op["id"]),
         encode(&op["studentId"]),
@@ -629,6 +657,25 @@ pub(crate) async fn sync_profile(
     let phone = next["whatsapp"].as_str();
     let location = next["location"].as_str();
     let birth = next["birthYear"].as_i64().map(|n| n as i32);
+    let candidates = if first_changed || last_changed {
+        check_student_name(
+            tx,
+            StudentName {
+                id: Some(student_id),
+                name: &name,
+                first: Some(first),
+                last: Some(last),
+                father: row.get("father_name"),
+                year: birth,
+                allow_duplicate: allow_duplicate(op)?,
+            },
+            Some(grant),
+            grant.can_read(),
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
     if first_changed
         || last_changed
         || phone_changed
@@ -671,9 +718,10 @@ pub(crate) async fn sync_profile(
     next["whatsapp"] = json!(saved_row.get::<_, Option<String>>("whatsapp"));
     include_contact_fields(&mut next, &saved_row, grant);
     tx.execute("INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id) VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5::text::timestamptz, $6::jsonb, NULL)", &[&id, &grant.id(), &student_id, &grant.name(), &time, &payload]).await?;
-    Ok(Some(
+    Ok(Some(with_duplicate_candidates(
         json!({"id":id,"kind":"saved","currentWhatsapp":next["whatsapp"],"profile":next}),
-    ))
+        candidates,
+    )))
 }
 
 #[cfg(test)]

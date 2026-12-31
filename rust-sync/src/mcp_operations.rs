@@ -2,7 +2,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use deadpool_postgres::Pool;
 use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
-use tokio_postgres::Transaction;
+use tokio_postgres::{IsolationLevel, Transaction};
 
 use crate::{
     access::{self, Grant},
@@ -10,7 +10,7 @@ use crate::{
     ledger_writes,
     mcp_tools::{Access, Operation, ResponseMapping, Role, map_failure, map_success},
     memorization, oauth, qr_card_download, roster_admin, session_identity, staff_reads,
-    student_flags, student_writes, telegram_teacher,
+    student_duplicates, student_flags, student_writes, telegram_teacher,
     writes::Error,
 };
 
@@ -170,14 +170,14 @@ impl Identity<'_> {
         matches!(self, Self::Telegram(_))
     }
 
-    async fn authorize(&self, tx: &Transaction<'_>) -> Result<Option<Grant>, Error> {
+    async fn authorize(&self, tx: &Transaction<'_>, lock: bool) -> Result<Option<Grant>, Error> {
         match self {
             Self::Telegram(credential) => Ok(telegram_teacher::authorize(tx, credential).await?),
             Self::OAuth(credential) => {
                 if !credential.still_active(tx).await? {
                     return Ok(None);
                 }
-                Ok(access::load(tx, self.subject()).await?)
+                Ok(access::load_with_lock(tx, self.subject(), lock).await?)
             }
             Self::Browser(session) => session.authorize(tx).await,
         }
@@ -217,7 +217,7 @@ pub(crate) async fn open(
         .await
         .map_err(|error| Error::Other(error.into()))?;
     let tx = db.transaction().await?;
-    let Some(grant) = identity.authorize(&tx).await? else {
+    let Some(grant) = identity.authorize(&tx, true).await? else {
         return Ok(None);
     };
     let year = tx
@@ -268,9 +268,13 @@ pub(crate) async fn call(
                 ResponseMapping::QrCardPdf { ar } => {
                     return qr_card_pdf_result(&value, *ar, origin, identity).await;
                 }
-                mapping => {
-                    map_success(mapping, value, origin).map(|value| text(&value.to_string(), false))
-                }
+                mapping => map_success(mapping, value, origin).map(|value| {
+                    let mut response = text(&value.to_string(), false);
+                    if value.get("duplicateCandidates").is_some() {
+                        response["structuredContent"] = value;
+                    }
+                    response
+                }),
             };
             result.unwrap_or_else(|message| text(message, true))
         }
@@ -313,6 +317,12 @@ pub(crate) async fn call(
                 }
                 Error::TooLarge => "Request too large",
                 Error::StudentName(problem) => return text(problem.message(), true),
+                Error::StudentDuplicate(problem, candidates) => {
+                    let warning = crate::writes::duplicate_warning(problem, candidates);
+                    let mut response = text(&warning.to_string(), true);
+                    response["structuredContent"] = warning;
+                    return response;
+                }
                 Error::Other(problem) if problem.is::<ledger::InvalidData>() => "Invalid request",
                 Error::NotFound | Error::Other(_) => "Server error",
             };
@@ -397,6 +407,14 @@ fn invitation_result(value: Value, origin: &str) -> Value {
         return text("Invitation link unavailable", true);
     };
     let mut result = text(&format!("Open the private invitation: {url}"), false);
+    if let Some(candidates) = value.get("duplicateCandidates") {
+        result["content"]
+            .as_array_mut()
+            .expect("MCP text content")
+            .push(
+                json!({"type":"text","text":json!({"duplicateCandidates":candidates}).to_string()}),
+            );
+    }
     result["structuredContent"] = json!({"requestId":request_id,"url":url});
     result
 }
@@ -416,16 +434,21 @@ async fn execute(
     // as well can abort the read if an unrelated course changes during the scan.
     // Browser tools revalidate the session and assignments again after dispatch.
     let browser_read = matches!(identity, Identity::Browser(_)) && operation.method == "GET";
-    let tx = if browser_read || operation.edit.as_ref().is_some_and(|e| e.base.is_some()) {
+    let subject = identity.subject();
+    let path = operation.path;
+    let snapshot_read = path == student_duplicates::PATH && !identity.telegram();
+    let tx = if snapshot_read
+        || browser_read
+        || operation.edit.as_ref().is_some_and(|e| e.base.is_some())
+    {
         db.build_transaction()
-            .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+            .isolation_level(IsolationLevel::RepeatableRead)
+            .read_only(snapshot_read && matches!(identity, Identity::OAuth(_)))
             .start()
             .await?
     } else {
         db.transaction().await?
     };
-    let subject = identity.subject();
-    let path = operation.path;
     if path == "/api/me/invitation-profile" {
         tx.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))",
@@ -436,7 +459,10 @@ async fn execute(
     if admin_accounts::PATHS.contains(&path) {
         admin_accounts::lock_auth(&tx, path).await?;
     }
-    let grant = identity.authorize(&tx).await?.ok_or(Error::Forbidden)?;
+    let grant = identity
+        .authorize(&tx, !snapshot_read)
+        .await?
+        .ok_or(Error::Forbidden)?;
     let profile_pending = grant.requires_setup() && !identity.telegram();
     let staff = !grant.is_student() && !profile_pending;
     let classroom =
@@ -534,6 +560,18 @@ async fn execute(
         ("GET", "/api/admin") if admin => staff_reads::admin_board(&tx, false)
             .await
             .map_err(Error::Other)?,
+        ("GET", student_duplicates::PATH)
+            if !identity.telegram()
+                && staff
+                && grant.is_admin()
+                && grant.can_read()
+                && identity.has_scope("mcp:read") =>
+        {
+            let ResponseMapping::StudentDuplicates(page) = &operation.response else {
+                return Err(Error::Invalid);
+            };
+            student_duplicates::find(&tx, page).await?
+        }
         ("GET", "/mcp/course-workflow" | "/mcp/course-report") if admin => {
             let snapshot = staff_reads::snapshot_with_locks(&tx, &grant, true, !browser_read)
                 .await
@@ -544,7 +582,14 @@ async fn execute(
             json!({"notebook":snapshot,"admin":board})
         }
         ("POST", "/api/student/update") if staff && grant.can_write() => {
-            student_writes::apply(&tx, path, subject, &grant, input()?.clone()).await?
+            student_writes::apply(
+                &tx,
+                path,
+                &grant,
+                grant.can_read() && identity.has_scope("mcp:read"),
+                input()?.clone(),
+            )
+            .await?
         }
         ("POST", "/api/student/sync") if staff && grant.can_read() && grant.can_write() => {
             sync_student(&tx, subject, &grant, input()?).await?

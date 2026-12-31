@@ -121,6 +121,10 @@ test(
         return route.fulfill({
           json: route.request().method() === 'GET' ? { hints: [] } : { accepted: true },
         })
+      if (path === '/api/student/name-suggestions') {
+        if (holdProfileWrite) await profileWrite
+        return route.fulfill({ json: { suggestions: [] } })
+      }
       if (path === '/api/notebook') {
         await notebookGate?.()
         return route.fulfill({
@@ -503,18 +507,23 @@ test(
         `/?page=app&view=student&course=${otherCourseId}&student=${otherCourseStudentId}`,
       )
       await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
+      const firstName = offlinePage.getByRole('textbox', { name: 'First name', exact: true })
       const location = offlinePage.getByRole('textbox', { name: 'Location', exact: true })
+      await firstName.fill('Slow link')
       await location.fill('Slow link location')
       holdProfileWrite = true
       try {
         await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
-        await expect(location).toHaveCount(0)
+        await expect(location).toHaveCount(0, { timeout: 1000 })
+        await expect(offlinePage.locator('.student-detail-name')).toHaveText('Slow link Student')
         await expect(offlinePage.getByText(/Slow link location/)).toBeVisible()
+        expect(serverProfile.firstName).toBe('Updated')
         expect(serverProfile.location).toBe('Other synthetic location')
       } finally {
         holdProfileWrite = false
         releaseProfileWrite()
       }
+      await expect.poll(() => serverProfile.firstName).toBe('Slow link')
       await expect.poll(() => serverProfile.location).toBe('Slow link location')
     })
 

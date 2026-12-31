@@ -204,13 +204,14 @@ test('offline profile overlays, conflict checks and confirmed clears retain the 
 
   const queued = overlayNotebook(snapshot, [], [{ operation: changes, outcome: null }])
   expect(queued.students[0]).toMatchObject({ ...contact, personalPhone: null, ...profile })
-  const { profile: confirmed } = offlineStudentOutcomeSchema.parse({
+  const outcome = offlineStudentOutcomeSchema.parse({
     id: operation.id,
     kind: 'saved',
     currentWhatsapp: profile.whatsapp,
     profile: { ...profile, ...contact, otherPhone: null, otherPhoneLabel: null },
   })
-  expect(applyStudentProfile(snapshot.students[0], confirmed ?? {})).toMatchObject({
+  if (outcome.kind !== 'saved') throw new Error('Expected a saved profile')
+  expect(applyStudentProfile(snapshot.students[0], outcome.profile ?? {})).toMatchObject({
     whatsapp: profile.whatsapp,
     otherPhone: null,
     otherPhoneLabel: null,

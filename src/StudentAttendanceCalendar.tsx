@@ -5,7 +5,7 @@ import { attendanceScopeKey, statuses, type Attendance, type Status } from '../s
 import type { Course, Enrollment } from '../shared/neon'
 import { useLanguage } from './useLanguage'
 
-type AttendanceRecord = { value: Attendance; courseName?: string }
+type AttendanceRecord = { value: Attendance }
 type CalendarSelection = { kind: 'month'; month: string } | { kind: 'day'; date: string }
 
 const markIcons = { present: Check, absent: X, excused: Minus }
@@ -33,14 +33,18 @@ function utcDate(date: string) {
 
 export function StudentAttendanceCalendar({
   records,
+  excusedLabel,
   courses = [],
   memberships = [],
+  showDayDetails = false,
   onEdit,
   editDisabled,
 }: {
   records: AttendanceRecord[]
+  excusedLabel?: string
   courses?: Course[]
   memberships?: Enrollment[]
+  showDayDetails?: boolean
   onEdit?: (value: Attendance, status: Status) => Promise<boolean>
   editDisabled?: boolean
 }) {
@@ -111,7 +115,7 @@ export function StudentAttendanceCalendar({
   const labels = {
     present: ar ? t('present') : 'Present',
     absent: ar ? t('absent') : 'Absent',
-    excused: ar ? t('excused') : 'Excused',
+    excused: excusedLabel ?? (ar ? t('excused') : 'Excused'),
   }
   const previousMonth = ar ? 'الشهر السابق' : 'Previous month'
   const nextMonth = ar ? 'الشهر التالي' : 'Next month'
@@ -187,21 +191,34 @@ export function StudentAttendanceCalendar({
                   )
                 const dayStatuses = new Set(dayRecords.map(({ value }) => value.status))
                 const marks = statuses.filter((status) => dayStatuses.has(status))
+                const statusText = markList.format(marks.map((status) => labels[status]))
+                const dateAndMarks = (
+                  <>
+                    <time dateTime={date}>{numberFormatter.format(day)}</time>
+                    <span className="student-calendar-indicators">
+                      {marks.map((status) => (
+                        <AttendanceMark key={status} status={status} />
+                      ))}
+                    </span>
+                  </>
+                )
                 return (
                   <td key={day}>
-                    <Button
-                      className="student-calendar-day"
-                      aria-label={`${dayFormatter.format(utcDate(date))}${ar ? '،' : ','} ${markList.format(marks.map((status) => labels[status]))}`}
-                      aria-pressed={selectedDate === date}
-                      onClick={() => setSelection({ kind: 'day', date })}
-                    >
-                      <time dateTime={date}>{numberFormatter.format(day)}</time>
-                      <span className="student-calendar-indicators">
-                        {marks.map((status) => (
-                          <AttendanceMark key={status} status={status} />
-                        ))}
+                    {showDayDetails ? (
+                      <Button
+                        className="student-calendar-day"
+                        aria-label={`${dayFormatter.format(utcDate(date))}${ar ? '،' : ','} ${statusText}`}
+                        aria-pressed={selectedDate === date}
+                        onClick={() => setSelection({ kind: 'day', date })}
+                      >
+                        {dateAndMarks}
+                      </Button>
+                    ) : (
+                      <span className="student-calendar-day">
+                        {dateAndMarks}
+                        <span className="sr-only">{statusText}</span>
                       </span>
-                    </Button>
+                    )}
                   </td>
                 )
               })}
@@ -220,66 +237,65 @@ export function StudentAttendanceCalendar({
           </li>
         ))}
       </ul>
-      <div>
-        {selectedDate && selectedRecords ? (
-          <section className="student-calendar-details" aria-labelledby={dayId}>
-            <h4 id={dayId} aria-live="polite">
-              <time dateTime={selectedDate}>{dayFormatter.format(utcDate(selectedDate))}</time>
-            </h4>
-            <ul>
-              {selectedRecords.map(({ value, courseName: projectedName }) => {
-                const key = attendanceScopeKey(value)
-                const membership = membershipsById.get(value.enrollmentId ?? '')
-                const course = membership && coursesById.get(membership.courseId)
-                const courseName = projectedName ?? course?.name ?? (ar ? 'بلا دورة' : 'No course')
-                return (
-                  <li key={key}>
-                    <bdi>{courseName}</bdi>
-                    {onEdit && membership?.active && course?.open ? (
-                      <div
-                        className="student-calendar-options"
-                        role="radiogroup"
-                        aria-label={courseName}
-                        aria-describedby={dayId}
-                        aria-disabled={editDisabled || saving}
-                      >
-                        {statuses.map((status) => (
-                          <label key={status}>
-                            <input
-                              type="radio"
-                              name={`${dayId}-${key}`}
-                              checked={value.status === status}
-                              disabled={editDisabled}
-                              onChange={() => void editAttendance(value, status)}
-                            />
-                            {labels[status]}
-                          </label>
-                        ))}
-                      </div>
-                    ) : (
-                      <span>
-                        <AttendanceMark status={value.status} />
-                        {labels[value.status]}
-                      </span>
-                    )}
-                    {failedEdit === key && (
-                      <p role="alert" className="student-calendar-edit-error">
-                        {ar
-                          ? 'تعذّر حفظ الحضور. حاول مرة أخرى.'
-                          : 'Could not save attendance. Try again.'}
-                      </p>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        ) : (
-          <p className="muted" aria-live="polite">
-            {ar ? 'لا توجد سجلات حضور في هذا الشهر' : 'No attendance records this month'}
-          </p>
-        )}
-      </div>
+      {showDayDetails && selectedDate && selectedRecords && (
+        <section className="student-calendar-details" aria-labelledby={dayId}>
+          <h4 id={dayId} aria-live="polite">
+            <time dateTime={selectedDate}>{dayFormatter.format(utcDate(selectedDate))}</time>
+          </h4>
+          <ul>
+            {selectedRecords.map(({ value }) => {
+              const key = attendanceScopeKey(value)
+              const membership = membershipsById.get(value.enrollmentId ?? '')
+              const course = membership && coursesById.get(membership.courseId)
+              const courseName = course?.name ?? (ar ? 'بلا دورة' : 'No course')
+              return (
+                <li key={key}>
+                  <bdi>{courseName}</bdi>
+                  {onEdit && membership?.active && course?.open ? (
+                    <div
+                      className="student-calendar-options"
+                      role="radiogroup"
+                      aria-label={courseName}
+                      aria-describedby={dayId}
+                      aria-disabled={editDisabled || saving}
+                    >
+                      {statuses.map((status) => (
+                        <label key={status}>
+                          <input
+                            type="radio"
+                            name={`${dayId}-${key}`}
+                            checked={value.status === status}
+                            disabled={editDisabled}
+                            onChange={() => void editAttendance(value, status)}
+                          />
+                          {labels[status]}
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <span>
+                      <AttendanceMark status={value.status} />
+                      {labels[value.status]}
+                    </span>
+                  )}
+                  {failedEdit === key && (
+                    <p role="alert" className="student-calendar-edit-error">
+                      {ar
+                        ? 'تعذّر حفظ الحضور. حاول مرة أخرى.'
+                        : 'Could not save attendance. Try again.'}
+                    </p>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+      {!selectedRecords && (
+        <p className="muted" aria-live="polite">
+          {ar ? 'لا توجد سجلات حضور في هذا الشهر' : 'No attendance records this month'}
+        </p>
+      )}
     </div>
   )
 }
