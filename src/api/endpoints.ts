@@ -360,6 +360,16 @@ export const postEndpoints = {
     memorization.shape.body,
     ok,
   ),
+  memorizationDirection: definePostEndpoint(
+    '/api/memorization/direction',
+    z.strictObject({
+      id: z.uuid(),
+      studentId: z.uuid(),
+      anchor: z.uuid(),
+      direction: z.enum(['ascending', 'descending']),
+    }),
+    ok,
+  ),
   correctMemorization: definePostEndpoint('/api/memorization/correct', correctMemorization, ok),
   family: definePostEndpoint(
     '/api/admin/accounts/family',

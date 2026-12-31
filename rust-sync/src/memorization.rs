@@ -14,6 +14,7 @@ pub(crate) const AWQAF: &str = "/mcp/awqaf-assessments";
 const DEFAULT_POINTS_PER_PAGE: u32 = 10;
 
 mod coverage;
+pub(crate) mod plan;
 
 #[cfg(test)]
 mod coverage_tests;
@@ -393,6 +394,7 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
     match params[0].0.as_ref() {
         "studentId" => {
             scope(tx, grant, id, false).await?;
+            let suggestion = plan::read(tx, id).await?;
             let rows = tx.query(EFFECTIVE, &[&id]).await?;
             let (partials, pages): (Vec<_>, Vec<_>) = rows
                 .iter()
@@ -405,7 +407,7 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                 .partition(|r| r["partial"] == true);
             let rows=tx.query("SELECT e.id::text,c.id::text,c.name,e.active,c.open FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1::text::uuid UNION ALL SELECT ashbal_provisional_enrollment(c.id,s.id)::text,c.id::text,c.name,true,c.open FROM courses c JOIN students s ON s.id=$1::text::uuid WHERE s.active AND c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id=s.id AND e.course_id=c.id) ORDER BY 3,2", &[&id]).await?;
             Ok(
-                json!({"pages":pages,"partials":partials,"enrollments":rows.iter().map(|r| json!({"id":r.get::<_,String>(0),"courseId":r.get::<_,String>(1),"name":r.get::<_,String>(2),"active":r.get::<_,bool>(3),"open":r.get::<_,bool>(4)})).collect::<Vec<_>>()}),
+                json!({"suggestedPage":suggestion.page,"directionPrompt":suggestion.pending,"pages":pages,"partials":partials,"enrollments":rows.iter().map(|r| json!({"id":r.get::<_,String>(0),"courseId":r.get::<_,String>(1),"name":r.get::<_,String>(2),"active":r.get::<_,bool>(3),"open":r.get::<_,bool>(4)})).collect::<Vec<_>>()}),
             )
         }
         "courseId" if grant.is_admin() => {
@@ -484,6 +486,20 @@ pub(crate) async fn write(
             return Ok(json!({"ok":true}));
         }
         return Err(Error::Conflict);
+    }
+    if path == "/api/memorization/direction" {
+        strict(v, &["id", "studentId", "anchor", "direction"])?;
+        let anchor = uuid(v, "anchor")?;
+        if !matches!(v["direction"].as_str(), Some("ascending" | "descending")) {
+            return Err(Error::Invalid);
+        }
+        let current = plan::read(tx, student).await?;
+        if current.pending.as_ref().and_then(|p| p["anchor"].as_str()) != Some(anchor) {
+            return Err(Error::Conflict);
+        }
+        let payload = json!({"kind":"memorization_direction","anchor":anchor,"direction":v["direction"],"request":v});
+        tx.execute("INSERT INTO events(id,teacher_id,student_id,actor,client_time,payload) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),$5)", &[&id,&grant.id(),&student,&actor,&payload]).await?;
+        return Ok(json!({"ok":true}));
     }
     if path.ends_with("/record") {
         let has_teacher = v.get("teacherId").is_some();

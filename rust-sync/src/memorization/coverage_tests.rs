@@ -102,4 +102,16 @@ async fn individual_surahs_share_a_page_without_double_counting() {
         history().await.unwrap()["partials"][1]["parts"][0]["surah"],
         88
     );
+
+    record(&json!({"id":ids[11],"studentId":student,"fromPage":82,"toPage":84,"enrollmentId":enrollment,"memorizedOn":"2026-10-11"})).await.unwrap();
+    let result = history().await.unwrap();
+    assert_eq!(result["suggestedPage"], 85);
+    assert_eq!(result["directionPrompt"]["juz"], 5);
+    let choice = json!({"id":ids[12],"studentId":student,"anchor":result["directionPrompt"]["anchor"],"direction":"ascending"});
+    for _ in 0..2 {
+        write(&tx, "/api/memorization/direction", teacher, &grant, &choice)
+            .await
+            .unwrap();
+    }
+    assert!(history().await.unwrap()["directionPrompt"].is_null());
 }

@@ -32,10 +32,25 @@ async function openPageEntry(page: Page, testInfo: TestInfo, language: 'en' | 'a
     }),
   )
   const writes: unknown[] = []
+  let directionPrompt: { juz: number; anchor: string } | null = {
+    juz: 5,
+    anchor: crypto.randomUUID(),
+  }
+  await page.route('**/api/memorization/direction', (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      studentId: students[0].studentId,
+      anchor: directionPrompt?.anchor,
+      direction: 'ascending',
+    })
+    directionPrompt = null
+    return route.fulfill({ json: { ok: true } })
+  })
   await page.route('**/api/memorization?*', (route) => {
     const id = new URL(route.request().url()).searchParams.get('studentId')
     return route.fulfill({
       json: {
+        suggestedPage: id === students[0].studentId ? 2 : 604,
+        directionPrompt: id === students[0].studentId ? directionPrompt : null,
         pages:
           id === students[0].studentId
             ? [
@@ -47,6 +62,7 @@ async function openPageEntry(page: Page, testInfo: TestInfo, language: 'en' | 'a
     })
   })
   await page.route('**/api/memorization/record', (route) => {
+    directionPrompt = { juz: 5, anchor: crypto.randomUUID() }
     writes.push(route.request().postDataJSON())
     return route.fulfill({ json: { ok: true } })
   })
@@ -137,9 +153,13 @@ export async function verifyPageEntry(page: Page, testInfo: TestInfo, language: 
     0,
   )
   const suggestion = summary.getByRole('button', { name: /2/ })
-  await expect(suggestion).toBeVisible()
+  await expect(summary.getByRole('button', { name: /6$/ })).toBeVisible()
   await expect(from).toHaveValue('')
   await capture('next-page')
+  const up = summary.getByRole('button', { name: /6$/ })
+  await activate(up)
+  await expect(up).toHaveCount(0)
+  await expect(suggestion).toBeVisible()
   await activate(suggestion)
   await expect(from).toHaveValue('2')
   expect(writes).toHaveLength(0)
@@ -167,7 +187,13 @@ export async function verifyPageEntry(page: Page, testInfo: TestInfo, language: 
   expect(writes).toHaveLength(0)
   await to.clear()
   await activate(save)
-  await expect(student).toBeFocused()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(page.locator('[data-workspace-toast]:visible')).toHaveCount(0, { timeout: 15000 })
+  await capture('saved-direction')
+  await activate(dialog.getByRole('button', { name: /6$/ }))
+  await expect(dialog).toHaveCount(0)
+  await activate(student)
   expect(writes).toEqual([
     expect.objectContaining({
       studentId: students[0].studentId,
