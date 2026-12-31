@@ -7,7 +7,6 @@ import { mkdir } from 'node:fs/promises'
 import { compactHeader } from './headerLayout'
 import { verifyRosterAccounts } from './rosterAccountJourney'
 import { mockSyntheticNotebook } from './syntheticNotebook'
-import { offlineCheckpoint } from './offlineCheckpoint'
 
 test.use({ trace: 'off' })
 let auth = ''
