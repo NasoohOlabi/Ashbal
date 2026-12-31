@@ -148,6 +148,7 @@ impl Api {
             .route("/api/dawn-report", any(handle))
             .route("/api/admin/dawn-attendance-journey", any(handle))
             .route("/api/admin/student-flags", any(handle))
+            .route("/api/student/achievements", any(handle))
             .route("/api/student/attendance", any(handle))
             .route("/api/student-search", any(handle))
             .route(roster_photos::READ_PATH, any(handle))
@@ -304,6 +305,7 @@ enum Route {
     DawnReport,
     AdminDawnJourney,
     AdminStudentFlags,
+    StudentAchievements,
     StudentAttendance,
     StudentSearch,
     RosterPhotos,
@@ -385,6 +387,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/dawn-report" => Route::DawnReport,
             "/api/admin/dawn-attendance-journey" => Route::AdminDawnJourney,
             "/api/admin/student-flags" => Route::AdminStudentFlags,
+            "/api/student/achievements" => Route::StudentAchievements,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/student-search" => Route::StudentSearch,
             roster_photos::READ_PATH => Route::RosterPhotos,
@@ -775,6 +778,7 @@ async fn authorized(
             | Route::AdminDawnJourney
             | Route::AdminStudentFlags
             | Route::Admin
+            | Route::StudentAchievements
             | Route::StudentAttendance
             | Route::Groups
             | Route::RosterPhotos
@@ -1115,6 +1119,9 @@ async fn authorized(
             } else {
                 student_trash::apply(&tx, &bounded_body(body, 2 * 1024 * 1024).await?).await?
             }
+        }
+        Route::StudentAchievements if grant.is_student() => {
+            memorization::achievements(&tx, grant.id()).await?
         }
         Route::StudentAttendance => {
             let Some((name, group)) = grant.student_name_and_group() else {

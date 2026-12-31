@@ -1570,3 +1570,85 @@ for (const language of ['en', 'ar']) {
     },
   )
 }
+for (const language of ['en', 'ar']) {
+  test(
+    'student lifetime achievements in ' + language,
+    { tag: '@landscape' },
+    async ({ page }, info) => {
+      await mockAuth(page, studentUserId)
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      await page.route('**/api/me', (r) =>
+        r.fulfill({
+          json: {
+            account: {
+              invitationProfile: {
+                verifiedPhone: '+12025550101',
+                phone: null,
+                requiresSetup: false,
+                hasPassword: false,
+              },
+              role: 'student',
+              id: studentId,
+              name: 'Synthetic Student',
+              canRead: true,
+              canWrite: false,
+              expiresAt: null,
+            },
+          },
+        }),
+      )
+      await page.route('**/api/student/achievements', (r) =>
+        r.fulfill({
+          json: {
+            pages: [1, 2, 3, 590],
+            assessments: [{ date: '2026-03-05', sabr: 'الجزء الأول', mark: '95' }],
+          },
+        }),
+      )
+      await page.goto('/?page=app&view=profile')
+      await expect(page.locator('#profile-appearance-title')).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      const shot = async (label: string) =>
+        page.screenshot({
+          path: `.artifacts/verification/achievements/${label}-${info.project.name}-${language}.png`,
+          scale: 'css',
+        })
+      const region = page.locator('.achievements')
+      const buttons = region.getByRole('button')
+      await expect(buttons).toHaveCount(2)
+      await shot('after')
+      await page
+        .locator('#profile-appearance-title')
+        .evaluate((el) =>
+          el.closest('form')?.nextElementSibling?.scrollIntoView({ block: 'center' }),
+        )
+      await shot('card')
+      await expect(buttons.first()).toContainText(language === 'ar' ? '٤' : '4')
+      await buttons.first().locator('svg').first().click()
+      await expect(region.getByRole('listitem')).toHaveCount(2)
+      await expect(region).toContainText(language === 'ar' ? 'من ١ إلى ٣' : '1–3')
+      await expect(region).toContainText(language === 'ar' ? '٥٩٠' : '590')
+      await region.getByRole('list').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await shot('pages')
+      await buttons.last().focus()
+      await page.keyboard.press('Enter')
+      await expect(region.getByRole('list')).toContainText('95')
+      await region.getByRole('list').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await shot('awqaf')
+      await buttons.last().click({ position: { x: 6, y: 6 } })
+      await expect(region.getByRole('list')).toHaveCount(0)
+      await page.route('**/api/student/achievements', (r) =>
+        r.fulfill({ json: { pages: [], assessments: [] } }),
+      )
+      await page.reload()
+      await expect(region.locator('strong')).toHaveCount(2)
+      await expect(buttons).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+    },
+  )
+}

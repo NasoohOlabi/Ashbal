@@ -79,6 +79,29 @@ const EFFECTIVE: &str = r#"
     WHERE student_id=$1::text::uuid AND payload->>'kind' IN ('memorization','memorization_correction')
     ORDER BY (payload->>'page')::int, sequence DESC"#;
 
+pub(crate) async fn achievements(tx: &Transaction<'_>, student: &str) -> Result<Value, Error> {
+    let pages: Vec<i32> = tx
+        .query(EFFECTIVE, &[&student])
+        .await?
+        .iter()
+        .filter(|row| !row.get::<_, bool>(4) && !row.get::<_, bool>(6))
+        .map(|row| row.get(1))
+        .collect();
+    let assessments: Vec<Value> = tx
+        .query(
+            "SELECT jsonb_build_object('date', payload->>'date', 'sabr', payload->>'sabr',
+                                   'mark', COALESCE(payload->>'mark', ''))
+         FROM events WHERE student_id=$1::text::uuid AND payload->>'kind'='cst'
+         ORDER BY payload->>'date' DESC, sequence DESC",
+            &[&student],
+        )
+        .await?
+        .iter()
+        .map(|row| row.get(0))
+        .collect();
+    Ok(json!({"pages": pages, "assessments": assessments}))
+}
+
 pub(crate) async fn telegram_status(
     tx: &Transaction<'_>,
     grant: &Grant,
