@@ -50,7 +50,7 @@ import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
-import { TeacherStudentScope } from './TeacherStudentScope'
+import { StudentScopeRow, TeacherStudentScope } from './TeacherStudentScope'
 import './points.css'
 
 const optionsSchema = z.object({
@@ -808,16 +808,20 @@ export function Points({
             ) : undefined
           }
         >
-          <PointsTabList ar={language === 'ar'} label={tr('Points forms', 'نماذج النقاط')} />
+          <StudentScopeRow
+            scope={
+              teacherId &&
+              pointsView !== 'homework' && (
+                <TeacherStudentScope
+                  value={studentScope}
+                  onChange={(scope) => setQuery({ studentScope: scope })}
+                />
+              )
+            }
+          >
+            <PointsTabList ar={language === 'ar'} label={tr('Points forms', 'نماذج النقاط')} />
+          </StudentScopeRow>
         </WorkspacePageHeader>
-        {teacherId && pointsView !== 'homework' && (
-          <div className="mb-4">
-            <TeacherStudentScope
-              value={studentScope}
-              onChange={(scope) => setQuery({ studentScope: scope })}
-            />
-          </div>
-        )}
         {canWrite && (!queue || queue.length > 0) && (
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <p role="status">
