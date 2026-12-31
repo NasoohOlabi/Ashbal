@@ -299,7 +299,9 @@ for (const language of ['en', 'ar'] as const) {
       const failure = page.getByText(ar ? /تعذّر تحميل الواجبات/ : /Could not load homework/)
       await expect(failure).toBeVisible()
       availability = 'empty'
-      await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
+      await page
+        .getByRole('button', { name: ar ? 'حاول مرة أخرى' : 'Try again', exact: true })
+        .click()
       await expect(failure).toBeHidden()
       const homeworkTab = page
         .locator('nav[data-student="true"]')
@@ -307,7 +309,7 @@ for (const language of ['en', 'ar'] as const) {
       await expect(homeworkTab).toBeDisabled()
       await expect(page.locator('.student-homework-empty')).toBeVisible()
       availability = 'due'
-      await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
       await switcher.click()
       await page
         .locator('.workspace-course-menu')

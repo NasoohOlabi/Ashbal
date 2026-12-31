@@ -496,13 +496,19 @@ test(
     await page.reload()
     await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
     attendanceUnavailable = true
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(
       page.getByRole('status').filter({ hasText: 'Showing attendance saved' }),
     ).toBeVisible()
     await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
     await expect(page.getByRole('main')).not.toContainText('synthetic-private-note')
     attendanceUnavailable = false
+    await page
+      .locator('.student-retry')
+      .filter({ hasText: 'Showing attendance saved' })
+      .getByRole('button', { name: 'Try again' })
+      .click()
+    await expect(page.getByText('Showing attendance saved', { exact: false })).toHaveCount(0)
     connected = false
     await context.setOffline(true)
     await page.reload()

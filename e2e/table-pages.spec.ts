@@ -1230,12 +1230,7 @@ test(
   async ({ page }) => {
     const { writes } = await syntheticTables(page, 'student')
     await page.goto('/?page=app')
-    await expect(
-      page
-        .locator('dl div')
-        .filter({ has: page.locator('dt', { hasText: /^Group name$/ }) })
-        .locator('dd'),
-    ).toHaveText('Assigned A')
+    await expect(page.locator('.student-welcome p')).toHaveText('Group Assigned A')
     await offlineCheckpoint(page, 'signed-in')
 
     const table = page.locator('.student-calendar-grid')
@@ -1256,10 +1251,9 @@ test(
       await expect(months.last()).toBeDisabled()
       for (const width of [320, 360, 390, 1280]) {
         await page.setViewportSize({ width, height: 844 })
-        const heading = await title.boundingBox()
-        const button = await refresh.boundingBox()
-        if (!heading || !button) throw new Error('Student portal heading or refresh is hidden')
-        expect(button.y + button.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0)
+        await expect(title).toBeVisible()
+        await expect(refresh).toHaveCount(0)
+        await expect(title.locator('bdi')).toHaveText('Synthetic student')
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           width,
         )
