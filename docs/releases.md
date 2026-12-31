@@ -1,6 +1,6 @@
 # Development releases on main
 
-The current release is **v0.1.0**, a 0.x development release. All features, fixes and documentation merge into `main` through reviewed PRs and CI. Run `npm run verify:release` before publication. Railway deploys verified `main` with **Wait for CI** enabled. Check health and the actual site after deployment. Report proof and limitations in the delivery summary.
+The current release is **v0.1.0**, a 0.x development release. All features, fixes and documentation merge into `main` through reviewed PRs and CI. The release owner runs `bun run verify:release` (using pinned Bun 1.4.5) once per stable promotion candidate and repeats it only after candidate changes or a failed gate. Railway deploys verified `main` with **Wait for CI** enabled. Verify readiness with `bun run verify:live -- --sha <main-sha> --wait 300` (or `bun run verify:live -- --site <slug> --sha <main-sha> --wait 300` for all configured services), check health and the actual site, and report the final revision, checks, results and limitations in the delivery summary.
 
 Nightly builds and deployments are disabled. The scheduled candidate workflow has been removed, and validation runs on main and PRs targeting main. The historical Git `nightly` branch is retained inactive; it has no Railway deployment. Create or enable a nightly build/deployment only after the owner explicitly requests it. Required validation and security checks remain enabled.
 

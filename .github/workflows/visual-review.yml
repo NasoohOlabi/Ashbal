@@ -18,6 +18,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check that the proposed merge changes main
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-merge.mjs "$BASE_SHA" "$HEAD_SHA"
       - name: Require visual review for UI changes
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
