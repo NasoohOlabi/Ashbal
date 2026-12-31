@@ -92,11 +92,11 @@ export async function verifyCoursePointsVisibility(
   ).toEqual([])
   await openCourseSettings(page, ar)
   await edit()
-  const parents = page.getByRole('switch', {
-    name: ar ? 'إظهار الدورة لأولياء الأمور' : 'Show course to parents',
+  const internalCourse = page.getByRole('switch', {
+    name: ar ? 'دورة داخلية (للكادر فقط)' : 'Internal course (staff only)',
   })
-  await expect(parents).toBeChecked()
-  await parents.click()
+  await expect(internalCourse).not.toBeChecked()
+  await internalCourse.click()
   await expect(toggle).toBeChecked()
   await toggle.click()
   await expect(toggle).not.toBeChecked()
@@ -183,8 +183,8 @@ export async function verifyCoursePointsVisibility(
   await expect(points).toHaveAttribute('aria-current', 'page')
 
   await page.goto(`${settingsLink}&courseView=edit`)
-  await expect(parents).not.toBeChecked()
-  await parents.click()
+  await expect(internalCourse).toBeChecked()
+  await internalCourse.click()
   await expect(toggle).not.toBeChecked()
   await toggle.click()
   await save.click()

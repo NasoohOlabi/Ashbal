@@ -440,6 +440,7 @@ pub(crate) struct Cache {
 }
 
 struct CacheEntry {
+    course: (String, Option<i64>),
     valid_until: Instant,
     body: Option<Value>,
 }
@@ -472,7 +473,10 @@ pub(crate) async fn journey(pool: &Pool, cache: &Cache) -> Response {
         &cache.journey,
         journey_query,
         &[&JOURNEY_DAYS],
-        |rows| rows[0].get(0),
+        |rows| {
+            rows.first()
+                .map_or_else(|| json!({"dates":[],"patterns":{}}), |row| row.get(0))
+        },
     )
     .await
 }
@@ -483,12 +487,18 @@ pub(crate) async fn milestones(pool: &Pool, cache: &Cache, periods: bool) -> Res
     } else {
         (&cache.milestones, milestones_query)
     };
-    let mut response = cached_response(pool, entry, query, &[], |rows| rows[0].get(0)).await;
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
-    response
+    cached_response(pool, entry, query, &[], |rows| {
+        if let Some(row) = rows.first() {
+            return row.get(0);
+        }
+        let empty = json!({"dates":[],"students":[]});
+        if periods {
+            json!({"all":empty,"periods":[]})
+        } else {
+            empty
+        }
+    })
+    .await
 }
 
 async fn cached_response(
@@ -496,36 +506,39 @@ async fn cached_response(
     cache: &Mutex<Option<CacheEntry>>,
     query: fn() -> String,
     params: &[&(dyn ToSql + Sync)],
-    project: fn(&[Row]) -> Value,
+    project: impl Fn(&[Row]) -> Value,
 ) -> Response {
-    // ponytail: one refresh lock per public view; use a refresh worker if contention matters.
-    let mut cache = cache.lock().await;
-    if cache
-        .as_ref()
-        .is_none_or(|entry| entry.valid_until <= Instant::now())
-    {
-        let result = tokio::time::timeout(Duration::from_secs(5), async {
-            let mut client = pool.get().await.map_err(|_| ())?;
-            let tx = client.transaction().await.map_err(|_| ())?;
-            tx.batch_execute("SET LOCAL statement_timeout = '4s'")
-                .await
-                .map_err(|_| ())?;
-            let rows = tx.query(&query(), params).await.map_err(|_| ())?;
-            tx.commit().await.map_err(|_| ())?;
-            Ok::<_, ()>(project(&rows))
-        })
-        .await
-        .ok()
-        .and_then(Result::ok);
+    // Cache the expensive report only. Check publication on every request, in
+    // the same snapshot as the report, including on a warm cache or a rename.
+    let result = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut client = pool.get().await.ok()?;
+        let tx = client.build_transaction()
+            .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+            .read_only(true).start().await.ok()?;
+        tx.batch_execute("SET LOCAL statement_timeout = '4s'").await.ok()?;
+        let visible = format!("SELECT id::text, edit_xid FROM courses WHERE id IN ({DAWN_COURSE}) AND visible_to_parents");
+        let Some(row) = tx.query_opt(&visible, &[]).await.ok()? else {
+            return Some(project(&[]));
+        };
+        let course = (row.get(0), row.get(1));
+        let mut cache = cache.lock().await;
+        if let Some(entry) = cache.as_ref()
+            && entry.course == course && entry.valid_until > Instant::now()
+        {
+            return entry.body.clone();
+        }
+        let result = tx.query(&query(), params).await.ok().map(|rows| project(&rows));
         let ttl = if result.is_some() { 30 } else { 3 };
         *cache = Some(CacheEntry {
+            course,
             valid_until: Instant::now() + Duration::from_secs(ttl),
-            body: result,
+            body: result.clone(),
         });
-    }
-    match cache.as_ref().and_then(|entry| entry.body.as_ref()) {
-        Some(body) => ([(header::CACHE_CONTROL, "public, max-age=30")], Json(body)).into_response(),
-        None => (StatusCode::SERVICE_UNAVAILABLE, "Service unavailable").into_response(),
+        result
+    }).await;
+    match result {
+        Ok(Some(body)) => ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response(),
+        _ => (StatusCode::SERVICE_UNAVAILABLE, "Service unavailable").into_response(),
     }
 }
 

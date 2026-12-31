@@ -19,7 +19,7 @@ async fn organization_queue_dispatch_and_cancel() {
     let db = pool.get().await.unwrap();
     let ids: Vec<String> = db
         .query_one(
-            "SELECT ARRAY(SELECT gen_random_uuid()::text FROM generate_series(1,8))",
+            "SELECT ARRAY(SELECT gen_random_uuid()::text FROM generate_series(1,10))",
             &[],
         )
         .await
@@ -129,6 +129,25 @@ async fn organization_queue_dispatch_and_cancel() {
         .await
         .unwrap()
         .0;
+    assert_eq!(result["messages"][0]["state"], "cancelled");
+    // Staff may mark a course internal after a scheduled announcement was queued.
+    let _ = run(queue(&ids[8])).await.unwrap();
+    db.execute(
+        "UPDATE courses SET visible_to_parents=false WHERE id=$1::text::uuid",
+        &[course],
+    )
+    .await
+    .unwrap();
+    assert!(matches!(run(queue(&ids[9])).await, Err(Problem::Conflict)));
+    dispatch::dispatch(&pool, &cfg, &reqwest::Client::new(), &base)
+        .await
+        .unwrap();
+    let result = run(json!({"action":"list","course":course}))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(result["contacts"], json!([]));
+    assert_eq!(result["messages"][0]["batch"], ids[8]);
     assert_eq!(result["messages"][0]["state"], "cancelled");
     for sql in [
         "DELETE FROM wa_managed WHERE sender=$1",

@@ -163,6 +163,13 @@ fn deserialize_turns<'de, D: serde::Deserializer<'de>>(
 }
 
 impl Context {
+    /// Telegram contact grants can outlive a change in course access. Keep the
+    /// student's questions and date follow-ups, but require fresh attendance data.
+    pub fn forget_student_results(&mut self) {
+        self.history.retain(|entry| entry.role == ChatRole::User);
+        self.labels.clear();
+    }
+
     fn typed_choice(&self, question: &str) -> Option<AttendanceSelection> {
         if !self.clarifying
             || self.choices.is_empty()

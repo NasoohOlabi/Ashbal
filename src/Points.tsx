@@ -315,6 +315,7 @@ export function Points({
     [canWrite, pointsAction, userId],
   )
   const options = (liveOptions?.userId === userId ? liveOptions.data : null) ?? cachedOptions
+  const [savedStudent, setSavedStudent] = useState<string>()
   const [student, setStudent] = useState('')
   const [manualTeacher, setManualTeacher] = useState('')
   const [pageTeacher, setPageTeacher] = useState<string | null>(null)
@@ -610,7 +611,10 @@ export function Points({
       }
       sessionStorage.removeItem(key)
       setPending(null)
-      if (item.path === '/api/memorization/record') usage.current?.finish(true)
+      if (item.path === '/api/memorization/record') {
+        usage.current?.finish(true)
+        setSavedStudent(item.body.studentId)
+      }
       resetForm()
       setRefresh((value) => value + 1)
       notify({ kind: 'success', message: tr('Saved.', 'تم الحفظ.') })
@@ -1132,6 +1136,22 @@ export function Points({
                                   fallback={emptyRangeHint}
                                 />
                               ) : (
+                                (isPages && !student && !offline && savedStudent && (
+                                  <PageSuggestion
+                                    key={savedStudent + refresh}
+                                    onDismiss={() => setSavedStudent(undefined)}
+                                    userId={userId}
+                                    studentId={savedStudent}
+                                    promptOnly={
+                                      availableStudents?.find((item) => item.id === savedStudent)
+                                        ?.name ?? tr('Student', 'الطالب')
+                                    }
+                                    surahMode={false}
+                                    onPage={() => {}}
+                                    onSurah={() => {}}
+                                    fallback={emptyRangeHint}
+                                  />
+                                )) ||
                                 emptyRangeHint
                               )}
                             </span>

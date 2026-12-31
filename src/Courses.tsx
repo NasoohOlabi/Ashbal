@@ -410,8 +410,8 @@ function CourseForm({
           [
             [
               'visibleToParents',
-              ar ? 'إظهار الدورة لأولياء الأمور' : 'Show course to parents',
-              visibleToParents,
+              ar ? 'دورة داخلية (للكادر فقط)' : 'Internal course (staff only)',
+              !visibleToParents,
             ],
             ['pointsEnabled', pointsLabel, pointsEnabled],
           ] as const
@@ -420,7 +420,9 @@ function CourseForm({
             key={field}
             aria-label={label}
             checked={checked}
-            onCheckedChange={(value) => change({ [field]: value })}
+            onCheckedChange={(value) =>
+              change({ [field]: field === 'visibleToParents' ? !value : value })
+            }
             disabled={busy}
             className="group inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-start focus-visible:outline-2 focus-visible:outline-offset-2 data-disabled:cursor-default data-disabled:opacity-50"
           >
