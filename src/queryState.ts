@@ -37,6 +37,7 @@ import {
   settingsSectionSchema,
   studentModeSchema,
   studentScopeSchema,
+  rosterStudentStatusSchema,
   studentStatusSchema,
   tabSchema,
   uuidSchema,
@@ -49,6 +50,7 @@ import {
 
 export {
   memoViewSchema,
+  rosterStudentStatusSchema,
   studentStatusSchema,
   type RosterGroupView,
   type RosterTeacherView,
@@ -113,7 +115,7 @@ export function useQueryState() {
     rosterTeacherView:
       rosterTeacherViewSchema.safeParse(query.get('rosterTeacherView')).data ?? 'list',
     rosterStudentStatus:
-      studentStatusSchema.safeParse(query.get('rosterStudentStatus')).data ?? 'active',
+      rosterStudentStatusSchema.safeParse(query.get('rosterStudentStatus')).data ?? 'active',
     tab: view === 'add-attendance-student' ? 'attendance' : (explicitTab ?? 'dashboard'),
     explicitTab,
     date: explicitDate ?? attendanceToday(),
