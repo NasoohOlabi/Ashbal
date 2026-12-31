@@ -16,6 +16,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { projectEvents } from '../shared/ledger'
+import { possibleDuplicateStudents } from './possibleDuplicateStudents'
 import { recentAttendance } from './workspaceStudentSearch'
 import { effectiveAttendance } from '../shared/effectiveAttendance'
 import {
@@ -29,7 +30,7 @@ import {
   replaceWorkspaceView,
   returnToParent,
   setQuery,
-  studentStatusSchema,
+  rosterStudentStatusSchema,
   useCoursePreference,
   useQueryState,
   type InvitedCoursePreference,
@@ -857,12 +858,15 @@ function Notebook({
     students: projectedStudents,
     effectiveAttendance: attendance,
   }
-  const rosterStudentCount =
-    administrator && tab === 'roster' && !query.course && query.rosterStudentStatus !== 'all'
-      ? scopedStudents.filter(
-          (student) => student.active === (query.rosterStudentStatus === 'active'),
-        ).length
-      : scopedStudents.length
+  const rosterStudents = useMemo(() => {
+    if (!administrator || tab !== 'roster' || query.course || query.rosterStudentStatus === 'all')
+      return scopedStudents
+    if (query.rosterStudentStatus === 'duplicates') return possibleDuplicateStudents(scopedStudents)
+    return scopedStudents.filter(
+      (student) => student.active === (query.rosterStudentStatus === 'active'),
+    )
+  }, [administrator, tab, query.course, query.rosterStudentStatus, scopedStudents])
+  const rosterStudentCount = rosterStudents.length
   const scopePicker = !administrator && query.view === 'notebook' && (
     <TeacherStudentScope
       value={query.studentScope}
@@ -887,9 +891,10 @@ function Notebook({
     tab === 'attendance' || (tab === 'roster' && query.view === 'student') ? '' : query.student
   const listGroup = tab === 'attendance' ? '' : query.group
   const listText = tab === 'attendance' || tab === 'roster' ? '' : query.q
+  const listStudents = tab === 'roster' && administrator ? rosterStudents : projectedStudents
   const students = useMemo(
     () =>
-      projectedStudents.filter(
+      listStudents.filter(
         (student) =>
           (includeInactive || query.all || student.active) &&
           (!listStudent || student.studentId === listStudent) &&
@@ -902,7 +907,7 @@ function Notebook({
               student.lastName,
             )),
       ),
-    [projectedStudents, includeInactive, query.all, listStudent, listGroup, listText],
+    [listStudents, includeInactive, query.all, listStudent, listGroup, listText],
   )
   const searchScope = JSON.stringify([userId, access.id, access.role, tab, query.course])
   const searchReady = ledger.loaded && !ledger.invalidSnapshot && !ledger.offlineExpired
@@ -1369,7 +1374,7 @@ function Notebook({
               <select
                 value={query.rosterStudentStatus}
                 onChange={(event) => {
-                  const status = studentStatusSchema.parse(event.target.value)
+                  const status = rosterStudentStatusSchema.parse(event.target.value)
                   setQuery({ rosterStudentStatus: status === 'active' ? '' : status })
                 }}
               >
@@ -1380,6 +1385,9 @@ function Notebook({
                   {language === 'ar' ? 'الطلاب غير النشطين' : 'Inactive students'}
                 </option>
                 <option value="all">{language === 'ar' ? 'جميع الطلاب' : 'All students'}</option>
+                <option value="duplicates">
+                  {language === 'ar' ? 'تكرار محتمل' : 'Possible duplicates'}
+                </option>
               </select>
             </label>
           )}

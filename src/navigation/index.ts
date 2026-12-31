@@ -44,6 +44,7 @@ export {
   settingsSectionValues,
   studentModeSchema,
   studentScopeSchema,
+  rosterStudentStatusSchema,
   studentStatusSchema,
   tabSchema,
   uuidSchema,
