@@ -78,6 +78,7 @@ for (const language of ['en', 'ar'] as const) {
     `@landscape student saves and corrects homework in ${language}`,
     { tag: '@offline' },
     async ({ page }, testInfo) => {
+      let standingsRequests = 0
       const ar = language === 'ar'
       if (testInfo.project.name === 'mobile')
         await page.setViewportSize({ width: 320, height: 780 })
@@ -217,17 +218,8 @@ for (const language of ['en', 'ar'] as const) {
           case '/api/homework/day':
             return route.fulfill({ json: current() })
           case '/api/homework/standings':
-            return route.fulfill({
-              json: {
-                rows: [
-                  { name: 'Synthetic Leader A', isSelf: false, score: 20, rank: 1 },
-                  { name: 'Synthetic Leader B', isSelf: false, score: 18, rank: 2 },
-                  { name: 'Synthetic Leader C', isSelf: false, score: 16, rank: 3 },
-                  { name: 'Synthetic Student', isSelf: true, score: 16, rank: 3 },
-                  { name: 'Synthetic Classmate', isSelf: false, score: 0, rank: null },
-                ],
-              },
-            })
+            standingsRequests++
+            return route.fulfill({ status: 403 })
           case '/api/homework/draft': {
             const change = request.postDataJSON()
             expect(change.draftRevision).toBe(draft?.revision)
@@ -555,16 +547,13 @@ for (const language of ['en', 'ar'] as const) {
       await expect(page.getByText('<em>private synthetic note</em>', { exact: true })).toHaveCount(
         0,
       )
-      await page
-        .getByRole('tab', { name: ar ? 'ترتيب المجموعة' : 'Group standings', exact: true })
-        .click()
-      await expect(page.locator('.homework-podium-bar')).toHaveCount(3)
-      const remainder = page.locator('.homework-rank-table tbody tr')
-      await expect(remainder).toHaveCount(2)
-      await expect(remainder.first()).toContainText('Synthetic Student')
-      await expect(remainder.first()).toHaveAttribute('data-self', 'true')
-      await expect(remainder.first().locator('td').first()).toHaveText(/3|٣/)
-      await expect(remainder.last().locator('td').first()).toHaveText('—')
+      await expect(homework.getByRole('tab')).toHaveCount(2)
+      const legacy = new URL(page.url())
+      legacy.searchParams.set('homeworkView', 'standings')
+      await page.goto(legacy.href)
+      await expect(gradeStatus).toBeVisible()
+      await expect(homework.getByRole('tab')).toHaveCount(2)
+      expect(standingsRequests).toBe(0)
     },
   )
 

@@ -46,6 +46,9 @@ pub(super) async fn read(
     grant: &Grant,
     params: &str,
 ) -> Result<Value, Error> {
+    if grant.is_student() {
+        return Err(Error::Forbidden);
+    }
     let filters: Filters = query(params)?;
     let course = uuid(&filters.course)?;
     let from = filters.from.as_deref().map(date).transpose()?;
@@ -62,21 +65,7 @@ pub(super) async fn read(
         (Some("custom"), Some(from), Some(through)) if from <= through => 0,
         _ => return Err(Error::Invalid),
     };
-    let student = grant.is_student();
-    let group: String = if student {
-        if filters.group.is_some() {
-            return Err(Error::Forbidden);
-        }
-        tx.query_opt(
-            "SELECT e.group_id::text FROM course_enrollments e JOIN courses c ON c.id=e.course_id
-            WHERE e.course_id=$1::text::uuid AND e.student_id=$2::text::uuid AND e.active
-              AND e.group_id IS NOT NULL AND c.points_enabled",
-            &[&course, &grant.id()],
-        )
-        .await?
-        .ok_or(Error::Forbidden)?
-        .get(0)
-    } else {
+    let group: String = {
         let group = uuid(filters.group.as_deref().ok_or(Error::Invalid)?)?;
         tx.query_opt("SELECT g.id::text FROM groups g JOIN courses c ON c.id=g.course_id
              WHERE c.id=$1::text::uuid AND g.id=$2::text::uuid AND c.points_enabled AND
@@ -85,11 +74,8 @@ pub(super) async fn read(
              &[&course,&group,&grant.is_admin(),&grant.id()]).await?.ok_or(Error::Forbidden)?.get(0)
     };
     if let Some(assignment) = assignment {
-        tx.query_opt("SELECT 1 FROM homework_assignments a WHERE a.id=$1::text::uuid AND a.course_id=$2::text::uuid
-            AND ($3 OR a.audience='course' OR a.group_id=$4::text::uuid OR EXISTS
-                 (SELECT FROM course_enrollments e WHERE e.student_id=$5::text::uuid AND e.course_id=a.course_id
-                   AND e.active AND e.id=ANY(a.enrollment_ids)))",
-            &[&assignment,&course,&(!student),&group,&grant.id()]).await?.ok_or(Error::Forbidden)?;
+        tx.query_opt("SELECT 1 FROM homework_assignments a WHERE a.id=$1::text::uuid AND a.course_id=$2::text::uuid",
+            &[&assignment,&course]).await?.ok_or(Error::Forbidden)?;
     }
     let rows = tx.query("
       WITH members AS (
@@ -121,47 +107,46 @@ pub(super) async fn read(
         CROSS JOIN bounds WHERE o.report_on BETWEEN first AND last
           AND ($6::text IS NULL OR o.assignment_id=$6::text::uuid) GROUP BY o.enrollment_id
       )
-      SELECT m.name,m.student_id=$7::text::uuid AND $8,coalesce(c.pages,0),coalesce(t.assessments,0),
+      SELECT m.name,coalesce(c.pages,0),coalesce(t.assessments,0),
         coalesce(t.manual,0),coalesce(h.points,0),
         m.first_name,m.last_name,NULL::text AS qualifier
       FROM members m LEFT JOIN counts c ON c.enrollment_id=m.id LEFT JOIN other t ON t.enrollment_id=m.id
       LEFT JOIN homework h ON h.enrollment_id=m.id ORDER BY m.name,m.student_id",
-      &[&course,&group,&range,&from,&through,&assignment,&grant.id(),&student]).await?;
+      &[&course,&group,&range,&from,&through,&assignment]).await?;
     let mut items: Vec<_> = rows
         .into_iter()
         .map(|row| {
             let name = crate::student_names::qualified_student_name(&row, row.get(0));
             (
                 name,
-                row.get::<_, bool>(1),
-                metric.value(row.get(2), row.get(3), row.get(4), row.get(5)),
+                metric.value(row.get(1), row.get(2), row.get(3), row.get(4)),
             )
         })
         .collect();
     let mut duplicates = BTreeMap::new();
-    for (name, _, _) in &items {
+    for (name, _) in &items {
         *duplicates.entry(name.clone()).or_insert(0usize) += 1;
     }
     let mut labels = BTreeMap::new();
-    for (name, _, _) in &mut items {
+    for (name, _) in &mut items {
         if duplicates[name] > 1 {
             let index = labels.entry(name.clone()).or_insert(0usize);
             *index += 1;
             *name = format!("{name} · {index}");
         }
     }
-    items.sort_by_key(|item| std::cmp::Reverse(item.2));
+    items.sort_by_key(|item| std::cmp::Reverse(item.1));
     let mut last_score = None;
     let mut rank = 0;
     let rows: Vec<_> = items
         .into_iter()
         .enumerate()
-        .map(|(index, (name, is_self, score))| {
+        .map(|(index, (name, score))| {
             if last_score != Some(score) {
                 rank = index + 1;
                 last_score = Some(score);
             }
-            json!({"name":name,"isSelf":is_self,"score":score,"rank":(score>0).then_some(rank)})
+            json!({"name":name,"isSelf":false,"score":score,"rank":(score>0).then_some(rank)})
         })
         .collect();
     Ok(json!({"rows":rows}))
