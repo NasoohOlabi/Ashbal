@@ -4,6 +4,8 @@ import { Dialog } from '@base-ui/react/dialog'
 import { Bell, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { readPushKey, setPushSubscription } from './directMessagesApi'
+import { NotificationCard } from './NotificationCard'
+import { canSuggestNotifications, rememberChoice } from './notificationPreference'
 
 type Props = { userId: string; language: 'en' | 'ar' }
 type Settings =
@@ -18,13 +20,19 @@ type Settings =
       applicationServerKey: Uint8Array<ArrayBuffer>
     }
 
-export function MessageNotifications(props: Props) {
+export function MessageNotifications({ onManage, ...props }: Props & { onManage: () => void }) {
   const ar = props.language === 'ar'
   const title = ar ? 'إشعارات الرسائل' : 'Message notifications'
   const close = ar ? 'إغلاق' : 'Close'
   const [open, setOpen] = useState(false)
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (next) onManage()
+        setOpen(next)
+      }}
+    >
       <Dialog.Trigger className="icon-button" aria-label={title} title={title}>
         <Bell size={22} aria-hidden="true" />
       </Dialog.Trigger>
@@ -52,7 +60,13 @@ export function MessageNotifications(props: Props) {
   )
 }
 
-function NotificationSettings({ userId, language }: Props) {
+export function NotificationPrompt(props: Props) {
+  const [visible, setVisible] = useState(() => canSuggestNotifications(props.userId))
+  if (!visible) return null
+  return <NotificationSettings {...props} dismiss={() => setVisible(false)} />
+}
+
+function NotificationSettings({ userId, language, dismiss }: Props & { dismiss?: () => void }) {
   const ar = language === 'ar'
   const [state, setState] = useState<Settings>({ kind: 'loading' })
   const [busy, setBusy] = useState(false)
@@ -61,6 +75,7 @@ function NotificationSettings({ userId, language }: Props) {
   const lifecycle = useRef<AbortController | null>(null)
   const supported =
     'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+  const inline = !!dismiss
 
   useEffect(() => {
     if (!supported) return
@@ -83,6 +98,11 @@ function NotificationSettings({ userId, language }: Props) {
         signal.throwIfAborted()
         const applicationServerKey = decodeApplicationKey(key)
         const subscription = await pushManager.getSubscription()
+        signal.throwIfAborted()
+        if (inline && (subscription || Notification.permission !== 'default')) {
+          setState({ kind: 'unavailable' })
+          return
+        }
         const enabled =
           !!subscription &&
           sameApplicationKey(subscription, applicationServerKey) &&
@@ -103,7 +123,7 @@ function NotificationSettings({ userId, language }: Props) {
       clearTimeout(timer)
       request.abort()
     }
-  }, [retry, supported, userId])
+  }, [retry, supported, userId, inline])
 
   async function toggle(settings: Extract<Settings, { kind: 'ready' }>) {
     const request = lifecycle.current
@@ -133,9 +153,19 @@ function NotificationSettings({ userId, language }: Props) {
           language,
         })
       }
-      if (!session.signal.aborted)
+      if (!session.signal.aborted) {
+        if (settings.enabled) rememberChoice(userId, 'never')
         setState({ ...settings, subscription, enabled: !settings.enabled })
-    } catch {
+      }
+    } catch (cause) {
+      if (
+        dismiss &&
+        (Notification.permission === 'denied' ||
+          (cause instanceof DOMException && cause.name === 'NotAllowedError'))
+      ) {
+        dismiss()
+        return
+      }
       if (!session.signal.aborted)
         setError(
           Notification.permission === 'denied'
@@ -151,6 +181,21 @@ function NotificationSettings({ userId, language }: Props) {
     }
   }
 
+  const enable = ar ? 'تفعيل الإشعارات' : 'Enable notifications'
+  if (dismiss) {
+    if (!supported || state.kind !== 'ready' || state.enabled) return null
+    if (error) return <p role="status">{error}</p>
+    return (
+      <NotificationCard
+        userId={userId}
+        ar={ar}
+        busy={busy}
+        enable={enable}
+        onEnable={() => void toggle(state)}
+        dismiss={dismiss}
+      />
+    )
+  }
   if (!supported)
     return (
       <p role="status">
@@ -182,13 +227,7 @@ function NotificationSettings({ userId, language }: Props) {
     <>
       {error && <p role="alert">{error}</p>}
       <Button className="secondary" disabled={busy} onClick={() => void toggle(state)}>
-        {state.enabled
-          ? ar
-            ? 'إيقاف الإشعارات'
-            : 'Disable notifications'
-          : ar
-            ? 'تفعيل الإشعارات'
-            : 'Enable notifications'}
+        {state.enabled ? (ar ? 'إيقاف الإشعارات' : 'Disable notifications') : enable}
       </Button>
     </>
   )

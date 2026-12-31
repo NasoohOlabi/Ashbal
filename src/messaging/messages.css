@@ -201,3 +201,48 @@
     font-size: 1rem;
   }
 }
+
+.notification-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.75rem;
+  max-inline-size: 58rem;
+  margin-block-start: 0.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--assistant-border);
+  border-radius: 1rem;
+  background: var(--assistant-soft);
+}
+
+.notification-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 0.5rem;
+  inline-size: min(100%, 17rem);
+  font-size: 0.875rem;
+}
+
+.notification-actions button {
+  min-block-size: 44px;
+  padding-inline: 0.5rem;
+  font-size: inherit;
+}
+
+.notification-actions button:last-child {
+  flex-basis: 100%;
+}
+
+@media (width < 760px) {
+  .notification-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 0.75rem 0.625rem 0;
+    row-gap: 0.5rem;
+  }
+
+  .notification-actions {
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+}

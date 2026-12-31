@@ -39,7 +39,7 @@ import {
   type DirectRoom,
 } from './directMessagesApi'
 import { InboxAssistant } from './InboxAssistant'
-import { MessageNotifications } from './MessageNotifications'
+import { MessageNotifications, NotificationPrompt } from './MessageNotifications'
 import type { InboxPreview } from './inboxPreview'
 import { messageLabels, type MessageLabels } from './messageLabels'
 import './messages.css'
@@ -109,6 +109,7 @@ export default function MessagesPage({
   const canStart = canWrite && role !== 'student'
   const picker = messageView === 'new'
   const inbox = !messagePeer && !picker
+  const [managedNotifications, setManagedNotifications] = useState(false)
   const whatsapp = messageView === 'whatsapp'
   const ar = language === 'ar'
   const back = {
@@ -148,7 +149,11 @@ export default function MessagesPage({
               connected &&
               !whatsapp && (
                 <>
-                  <MessageNotifications userId={userId} language={language} />
+                  <MessageNotifications
+                    userId={userId}
+                    language={language}
+                    onManage={() => setManagedNotifications(true)}
+                  />
                   {canStart && (
                     <Button
                       type="button"
@@ -231,6 +236,7 @@ export default function MessagesPage({
             key={picker ? 'contacts' : 'rooms'}
             userId={userId}
             picker={picker}
+            showPrompt={inbox && !managedNotifications}
             search={q}
           />
         )}
@@ -275,11 +281,13 @@ type ListedRoom = DirectRoom & { peerRole?: 'teacher' | 'student' }
 type ListState = { kind: 'loading' | 'error' | 'denied' } | { kind: 'ready'; rooms: ListedRoom[] }
 
 function DirectRoomList({
+  showPrompt,
   preview,
   userId,
   picker,
   search,
 }: {
+  showPrompt: boolean
   preview?: InboxPreview['rooms']
   userId: string
   picker: boolean
@@ -333,33 +341,36 @@ function DirectRoomList({
     return <p role="status">{search.trim() ? labels.noMatches : labels.noContacts}</p>
   if (!rooms.length) return null
   return (
-    <ul className="panel messages-list">
-      {rooms.map(({ peerId, peerName, peerRole }) => {
-        const destination = { ...messagesInbox, messagePeer: peerId }
-        return (
-          <li key={peerId}>
-            <a
-              href={queryHref(destination)}
-              onClick={(event) => {
-                if (
-                  event.button !== 0 ||
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.shiftKey ||
-                  event.altKey
-                )
-                  return
-                event.preventDefault()
-                openChildView(destination)
-              }}
-            >
-              <MessageCircle size={20} aria-hidden="true" />
-              <bdi>{peerName}</bdi>
-              {peerRole && <span>{labels[peerRole]}</span>}
-            </a>
-          </li>
-        )
-      })}
-    </ul>
+    <>
+      <ul className="panel messages-list">
+        {rooms.map(({ peerId, peerName, peerRole }) => {
+          const destination = { ...messagesInbox, messagePeer: peerId }
+          return (
+            <li key={peerId}>
+              <a
+                href={queryHref(destination)}
+                onClick={(event) => {
+                  if (
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  )
+                    return
+                  event.preventDefault()
+                  openChildView(destination)
+                }}
+              >
+                <MessageCircle size={20} aria-hidden="true" />
+                <bdi>{peerName}</bdi>
+                {peerRole && <span>{labels[peerRole]}</span>}
+              </a>
+            </li>
+          )
+        })}
+      </ul>
+      {showPrompt && <NotificationPrompt userId={userId} language={language} />}
+    </>
   )
 }
