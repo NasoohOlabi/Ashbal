@@ -2,6 +2,10 @@
 
 Attendance, memorization, points, messaging, and bilingual AI assistant app (`NasoohOlabi/Ashbal`): React/TypeScript + Vite frontend, Rust web server (`rust-sync`) and Telegram worker (`rust-telegram`) sharing `rust-agent`/`rust-common`, same-origin HttpOnly Better Auth sessions (`neon_auth` schema), OAuth/MCP, and Railway Postgres.
 
+## T3 startup coordination
+
+In T3 Code, on turn 1 before editing or opening PRs (and on resume or after a PR watch wakes the thread), run [ashbal-coordinator](.agents/skills/ashbal-coordinator/SKILL.md) automatically without waiting for the user to name it: paginate active project threads via `t3_thread_list`, project only lifecycle fields into `node scripts/coordinate.mjs`, and follow the returned `coordinator`, `worker`, or `child` role (using [ashbal-batch](.agents/skills/ashbal-batch/SKILL.md) for burst grouping and [ashbal-delivery](.agents/skills/ashbal-delivery/SKILL.md) for shared CI, merge, and rollout oversight). If T3 tools are absent, continue with single-thread delivery below.
+
 ## Read before changing
 
 - **Code review standards (UI flow, responsive layout, RTL, controls, search, Zod):** [CODING_STANDARDS.md](CODING_STANDARDS.md)
@@ -13,7 +17,7 @@ Attendance, memorization, points, messaging, and bilingual AI assistant app (`Na
 - **Assistant harness, telemetry, Telegram, MCP, and QR:** [docs/assistant.md](docs/assistant.md), [docs/assistant-quality.md](docs/assistant-quality.md) (`bun run assistant:telemetry`), [docs/telegram.md](docs/telegram.md), [docs/mcp.md](docs/mcp.md), [docs/qr-attendance.md](docs/qr-attendance.md)
 - **UI design, mobile/RTL, URL state, and PWA repaints:** [docs/ashbal-design-system.md](docs/ashbal-design-system.md), [docs/mobile-and-languages.md](docs/mobile-and-languages.md), [docs/url-state.md](docs/url-state.md), [docs/pwa.md](docs/pwa.md#major-repaint-criteria)
 - **Credentials, auth traces, or publishing:** [SECURITY.md](SECURITY.md)
-- **Commits, hooks, PRs, delivery, or releases:** [CONTRIBUTING.md](CONTRIBUTING.md), [docs/releases.md](docs/releases.md), [docs/journeys/agent-delivery.md](docs/journeys/agent-delivery.md)
+- **Commits, hooks, PRs, delivery, or releases:** [CONTRIBUTING.md](CONTRIBUTING.md), [docs/releases.md](docs/releases.md), [docs/journeys/agent-delivery.md](docs/journeys/agent-delivery.md), [docs/journeys/t3-coordination.md](docs/journeys/t3-coordination.md)
 
 ## Hard invariants
 
