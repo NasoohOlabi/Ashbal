@@ -66,7 +66,7 @@ import type { NeonAccount, NeonTeacher } from '../shared/neon'
 import { OfflineAttendance } from './OfflineAttendance'
 import { TelegramConversationsPage } from './TelegramConversationsPage'
 import { StudentMemorization } from './Memorization'
-import { TeacherStudentScope } from './TeacherStudentScope'
+import { StudentScopeRow, TeacherStudentScope } from './TeacherStudentScope'
 import { AttendanceView } from './WorkspaceAttendance'
 import { StudentDetails } from './WorkspaceStudentDetails'
 import { RosterView } from './WorkspaceRoster'
@@ -845,7 +845,7 @@ function Notebook({
     <TeacherStudentScope
       value={query.studentScope}
       includeInactive={tab === 'roster'}
-      studentCount={tab === 'dashboard' ? rosterStudentCount : undefined}
+      studentCount={rosterStudentCount}
       onChange={(studentScope) =>
         setQuery({
           studentScope,
@@ -1285,7 +1285,8 @@ function Notebook({
             query.view === 'student'
           }
         >
-          <div className="flex min-w-0 grow basis-64 items-end gap-3">
+          {tab === 'roster' && language === 'en' && scopePicker}
+          <div className="workspace-course-filter-fields flex min-w-0 grow basis-64 items-end gap-3">
             <label className="flex-1">
               <span className={tab === 'roster' ? 'sr-only' : undefined}>
                 {t('Find a student')}
@@ -1332,7 +1333,7 @@ function Notebook({
               <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
             </button>
           </div>
-          {tab === 'roster' && scopePicker}
+          {tab === 'roster' && language === 'ar' && scopePicker}
           {administrator && query.view === 'notebook' && tab === 'roster' && !query.course && (
             <label>
               {language === 'ar' ? 'حالة الطلاب' : 'Student status'}
@@ -1359,7 +1360,6 @@ function Notebook({
             </button>
           )}
         </div>
-        {attendancePage && scopePicker && <div className="mb-3">{scopePicker}</div>}
         {ledger.storageBlocked && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
             {errorMessage(ledger.storageBlocked)}
@@ -1488,6 +1488,59 @@ function Notebook({
           }
           className={tab === 'attendance' && !qrAttendance ? 'workspace-content' : ''}
         >
+          {attendancePage && (
+            <StudentScopeRow scope={scopePicker}>
+              <WorkspaceSections
+                className="attendance-sections"
+                label={
+                  language === 'ar'
+                    ? '\u0635\u0641\u062d\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'
+                    : 'Attendance pages'
+                }
+              >
+                <button
+                  type="button"
+                  aria-current={tab === 'attendance' && !qrAttendance ? 'page' : undefined}
+                  onClick={() => {
+                    if (tab !== 'attendance' || qrAttendance)
+                      returnToParent({ view: 'notebook', tab: 'attendance' })
+                  }}
+                >
+                  {language === 'ar' ? '\u0627\u0644\u062c\u0644\u0633\u0629' : 'Session'}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('Summary')}
+                  aria-current={tab === 'summary' ? 'page' : undefined}
+                  onClick={() => {
+                    if (qrAttendance) replaceWorkspaceView({ view: 'notebook', tab: 'summary' })
+                    else if (tab !== 'summary') openChildView({ view: 'notebook', tab: 'summary' })
+                  }}
+                >
+                  <span className="attendance-summary-full">
+                    {language === 'ar' ? 'ملخص الدورة' : 'Course summary'}
+                  </span>
+                  <span className="attendance-summary-short">{t('Summary')}</span>
+                </button>
+                {!disabled && !ledger.offline && (
+                  <a
+                    href={queryHref({ view: 'qr-scanner', tab: 'attendance' })}
+                    aria-current={qrAttendance ? 'page' : undefined}
+                    onClick={(event) => {
+                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+                      event.preventDefault()
+                      if (tab === 'summary')
+                        replaceWorkspaceView({ view: 'qr-scanner', tab: 'attendance' })
+                      else if (!qrAttendance)
+                        openChildView({ view: 'qr-scanner', tab: 'attendance' })
+                    }}
+                  >
+                    QR
+                  </a>
+                )}
+              </WorkspaceSections>
+            </StudentScopeRow>
+          )}
           <fieldset
             disabled={disabled && (tab === 'roster' || tab === 'history')}
             className="min-w-0"
@@ -1527,56 +1580,6 @@ function Notebook({
                   openChildView({ view: 'add-student', course: '', courseView: '', student: '' })
                 }
               />
-            )}
-            {attendancePage && (
-              <WorkspaceSections
-                className="attendance-sections mb-3"
-                label={
-                  language === 'ar'
-                    ? '\u0635\u0641\u062d\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'
-                    : 'Attendance pages'
-                }
-              >
-                <button
-                  type="button"
-                  aria-current={tab === 'attendance' && !qrAttendance ? 'page' : undefined}
-                  onClick={() => {
-                    if (tab !== 'attendance' || qrAttendance)
-                      returnToParent({ view: 'notebook', tab: 'attendance' })
-                  }}
-                >
-                  {language === 'ar' ? '\u0627\u0644\u062c\u0644\u0633\u0629' : 'Session'}
-                </button>
-                <button
-                  type="button"
-                  aria-label={t('Summary')}
-                  aria-current={tab === 'summary' ? 'page' : undefined}
-                  onClick={() => {
-                    if (qrAttendance) replaceWorkspaceView({ view: 'notebook', tab: 'summary' })
-                    else if (tab !== 'summary') openChildView({ view: 'notebook', tab: 'summary' })
-                  }}
-                >
-                  {language === 'ar'
-                    ? '\u0645\u0644\u062e\u0635 \u0627\u0644\u062f\u0648\u0631\u0629'
-                    : 'Course summary'}
-                </button>
-                {!disabled && !ledger.offline && (
-                  <a
-                    href={queryHref({ view: 'qr-scanner', tab: 'attendance' })}
-                    aria-current={qrAttendance ? 'page' : undefined}
-                    onClick={(event) => {
-                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-                      event.preventDefault()
-                      if (tab === 'summary')
-                        replaceWorkspaceView({ view: 'qr-scanner', tab: 'attendance' })
-                      else if (!qrAttendance)
-                        openChildView({ view: 'qr-scanner', tab: 'attendance' })
-                    }}
-                  >
-                    QR
-                  </a>
-                )}
-              </WorkspaceSections>
             )}
             {qrAttendance &&
               selectedCourse?.open &&

@@ -269,7 +269,7 @@ export function RosterView({
               },
             ]}
           />
-          {count}
+          {administrator && count}
         </div>
       )}
       <TableToolbar
@@ -332,9 +332,9 @@ export function RosterView({
                 </p>
               </div>
             </>
-          ) : (
+          ) : administrator ? (
             count
-          )
+          ) : undefined
         }
       >
         <h1 className="title">{t('Your students')}</h1>
