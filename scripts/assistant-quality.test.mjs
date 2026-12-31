@@ -7,22 +7,13 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { buildReview, reviewWindow, stateSchema } from './assistant-quality-review.mjs'
-import {
-  DAY,
-  pacedRailway,
-  railwayResult,
-  parseTelegram,
-  parseWebsite,
-  readSources,
-} from './assistant-quality-sources.mjs'
+import { DAY, railwayResult, parseWebsite, readWebsite } from './assistant-quality-sources.mjs'
 import { runQuality } from './assistant-quality.mjs'
 
 const now = Date.parse('2026-12-13T16:00:00.000Z')
 const hour = DAY / 24
 const at = (hours) => new Date(now + hours * hour).toISOString()
 const timestamp = at(-12)
-const deploymentId = '10000000-0000-4000-8000-000000000001'
-const deployments = JSON.stringify([{ id: deploymentId, status: 'SUCCESS', createdAt: at(-240) }])
 const observation = {
   provider: 'openai',
   model: 'gpt-6-luna',
@@ -35,9 +26,6 @@ const observation = {
   route: 'inference',
   features: ['language_ar', 'weekday', 'correction', 'month_name', 'mixed_language'],
 }
-const telegram = { ...observation, message: 'ashbal_assistant_quality', channel: 'telegram' }
-const wrapped = (payload) =>
-  JSON.stringify({ timestamp, level: 'error', message: JSON.stringify(payload) })
 const website = {
   ...observation,
   observed_at: timestamp,
@@ -54,41 +42,33 @@ const website = {
 const webOutput = (...rows) =>
   [...rows, { complete: true }].map((row) => JSON.stringify(row)).join('\n')
 
-test('joins the latest private-chat rating to a previous deployment without double-counting replies', () => {
-  const response_key = 'a'.repeat(32)
-  const events = readSources({ from: now - DAY, until: now }, (args) => {
-    if (args[0] === 'ssh') return webOutput()
-    if (args[0] === 'deployment')
-      return JSON.stringify([
-        ...JSON.parse(deployments),
-        { id: '10000000-0000-4000-8000-000000000002', status: 'SUCCESS', createdAt: at(-10) },
-      ])
-    if (args.at(-1) === deploymentId)
-      return wrapped({ ...telegram, response_key, tools: ['get_notebook', 'get_student_details'] })
-    return ['up', 'down']
-      .map((rating, i) =>
-        JSON.stringify({
-          timestamp: at(-9 + i),
-          message: telegram.message,
-          channel: 'telegram',
-          response_key,
-          rating,
-        }),
-      )
-      .join('\n')
-  })
-  assert.equal(events.length, 1)
-  assert.equal(events[0].rating, 'down')
-  assert.equal(events[0].updated_at, at(-8))
-  assert.equal(Object.hasOwn(events[0], 'response_key'), false)
-})
-
 function localState(t) {
   const root = mkdtempSync(join(tmpdir(), 'ashbal-quality-test-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const directory = join(root, 'ashbal', 'assistant-quality')
   return { root, directory, file: join(directory, 'state.json') }
 }
+
+test('preflight and scheduled review read the website view once without any Telegram calls', async (t) => {
+  const { root, file } = localState(t)
+  const calls = []
+  const run = ([command]) => {
+    calls.push(command)
+    assert.equal(command, 'ssh')
+    return webOutput({ ...website, rating: 'down' })
+  }
+  for (const mode of ['--check-live', '--collect']) {
+    calls.length = 0
+    const report = await runQuality([mode], { root, clock: () => now, run })
+    assert.deepEqual(calls, ['ssh'])
+    assert.equal(report.scope, 'website')
+    assert.equal(report.current_24h.website.turns, 1)
+    assert.equal(report.current_24h.website.feedback.down, 1)
+    assert.deepEqual(report.new_findings, { website: { negative_feedback: 1 } })
+    assert.doesNotMatch(JSON.stringify(report), /telegram/i)
+    assert.equal(existsSync(file), mode === '--collect')
+  }
+})
 
 test('reads all deployed harness versions during rollout and rejects unknown metadata', () => {
   for (const version of [
@@ -98,13 +78,11 @@ test('reads all deployed harness versions during rollout and rejects unknown met
     'ashbal_agent_v4',
   ]) {
     assert.equal(parseWebsite(webOutput({ ...website, version }))[0].version, version)
-    assert.equal(parseTelegram(wrapped({ ...telegram, version })).version, version)
   }
   assert.throws(() => parseWebsite(webOutput({ ...website, version: 'unknown' })))
-  assert.throws(() => parseTelegram(wrapped({ ...telegram, version: 'unknown' })))
 })
 
-test('accepts each supported assistant model on both channels', () => {
+test('accepts each supported assistant model on the website', () => {
   for (const model of [
     'gpt-6-luna',
     'gpt-6.1-terra',
@@ -114,37 +92,32 @@ test('accepts each supported assistant model on both channels', () => {
   ]) {
     const config = { provider: 'openai', model }
     assert.equal(parseWebsite(webOutput({ ...website, ...config }))[0].model, model)
-    assert.equal(parseTelegram(wrapped({ ...telegram, ...config })).model, model)
   }
 })
 
 test('distinguishes upstream rate limits from failures to understand the request', () => {
   const rows = parseWebsite(webOutput({ ...website, signal: 'rate_limited', flagged: true }))
-  const log = parseTelegram(wrapped({ ...telegram, signal: 'rate_limited' }))
-  const { report } = buildReview([...rows, log], reviewWindow(now), null)
+  const { report } = buildReview(rows, reviewWindow(now), null)
   assert.deepEqual(report.new_findings.website, { rate_limited: 1 })
-  assert.deepEqual(report.new_findings.telegram, { rate_limited: 1 })
-  assert.equal(report.current_24h.all.failures, 2)
+  assert.equal(report.current_24h.all.failures, 1)
 })
 
-test('uses fixed read-only Railway commands and scope and accepts both JSON log envelopes', () => {
+test('uses a fixed read-only query on the Ashbal production metadata view', () => {
   const calls = []
-  const window = reviewWindow(now)
-  const events = readSources({ from: window.until - DAY, until: window.until }, (args, input) => {
-    if (args[0] === 'deployment') return deployments
+  const events = readWebsite((args, input) => {
     calls.push({ args, input })
-    return args[0] === 'ssh' ? webOutput(website) : `${wrapped(telegram)}\n`
+    return webOutput(website)
   })
-  assert.equal(events.length, 2)
-  const [ssh, logs] = calls
-  for (const { args } of calls) {
-    assert.deepEqual(args.slice(1, 5), [
-      '--project',
-      '4976415b-44bb-4fe4-a0c3-2c20d8046c01',
-      '--environment',
-      '8d47fdf9-95b6-48d4-bd5c-3ab68da074cd',
-    ])
-  }
+  assert.equal(events.length, 1)
+  assert.equal(calls.length, 1)
+  const [ssh] = calls
+  assert.deepEqual(ssh.args.slice(0, 5), [
+    'ssh',
+    '--project',
+    '4976415b-44bb-4fe4-a0c3-2c20d8046c01',
+    '--environment',
+    '8d47fdf9-95b6-48d4-bd5c-3ab68da074cd',
+  ])
   assert.deepEqual(ssh.args.slice(5), [
     '--service',
     'Postgres',
@@ -167,25 +140,6 @@ test('uses fixed read-only Railway commands and scope and accepts both JSON log 
     ['FROM public.assistant_quality_review'],
   )
   assert.doesNotMatch(ssh.input, /chat_id|feedback_id|message_index|\bSELECT \*/i)
-  assert.deepEqual(logs.args.slice(5, 11), [
-    '--service',
-    'e50acc5a-76c2-4b58-bf54-46aef23366fb',
-    '--deployment',
-    '--json',
-    '--filter',
-    'ashbal_assistant_quality',
-  ])
-  assert.deepEqual(logs.args.slice(11), [
-    '--since',
-    new Date(window.until - DAY - 1).toISOString(),
-    '--until',
-    at(0),
-    '--lines',
-    '500',
-    deploymentId,
-  ])
-  assert.equal(logs.input, undefined)
-  assert.deepEqual(parseTelegram(JSON.stringify({ timestamp, ...telegram })), events[1])
 })
 
 test('rejects free text, unknown labels and malformed responses with fixed errors', () => {
@@ -206,24 +160,6 @@ test('rejects free text, unknown labels and malformed responses with fixed error
   assert.throws(() => parseWebsite(`${privateText}\n${webOutput()}`), {
     message: 'website_metadata_invalid',
   })
-  for (const payload of [
-    { ...telegram, arguments: privateText },
-    { ...telegram, model: privateText },
-    { ...telegram, features: [privateText] },
-    { ...telegram, message: privateText },
-    { ...telegram, message: 'wartaq_assistant_quality' },
-    { ...telegram, elapsed_ms: -10 },
-  ]) {
-    assert.throws(() => parseTelegram(wrapped(payload)), { message: 'telegram_metadata_invalid' })
-  }
-  assert.throws(() => parseTelegram(privateText), { message: 'telegram_metadata_invalid' })
-  assert.throws(() => parseTelegram(JSON.stringify({ timestamp, ...telegram, privateText })), {
-    message: 'telegram_metadata_invalid',
-  })
-  const outerMetadata = parseTelegram(
-    JSON.stringify({ timestamp, message: JSON.stringify(telegram), privateText }),
-  )
-  assert.doesNotMatch(JSON.stringify(outerMetadata), /synthetic secret/)
 })
 
 test('compares periods and detects repeats, loops and possible website abandonment without identifiers', () => {
@@ -247,15 +183,13 @@ test('compares periods and detects repeats, loops and possible website abandonme
       },
     ),
   )
-  const log = parseTelegram(wrapped({ ...telegram, signal: 'clarification' }))
-  const { report, next } = buildReview([...web, log, log], reviewWindow(now), null)
+  const { report, next } = buildReview([...web, web[1]], reviewWindow(now), null)
   assert.deepEqual(report.new_findings.website, {
     clarification_loop: 1,
     possible_abandonment: 1,
     repeated_request: 1,
   })
-  assert.deepEqual(report.new_findings.telegram, {})
-  assert.equal(report.current_24h.telegram.turns, 1)
+  assert.equal(report.current_24h.website.turns, 2)
   assert.equal(report.previous_24h.all.failures, 1)
   assert.equal(report.failure_rate_change_basis_points, -10_000)
   assert.equal(report.patterns[0].turns.length, 2)
@@ -333,42 +267,16 @@ test('accounts for feedback on an otherwise clean turn outside the comparison wi
   assert.deepEqual(third.report.feedback_changes, {})
 })
 
-test('paginates capped time intervals and does not silently advance on an incomplete website response', () => {
-  let logsCalls = 0
-  const rows = readSources({ from: now - DAY, until: now }, ([command]) => {
-    if (command === 'deployment') return deployments
-    if (command === 'ssh') return webOutput()
-    logsCalls += 1
-    return logsCalls === 1 ? `${wrapped(telegram)}\n`.repeat(500) : wrapped(telegram)
-  })
-  assert.equal(logsCalls, 3)
-  assert.equal(rows.length, 2)
-  assert.throws(() => readSources(reviewWindow(now), () => ''), { message: 'website_incomplete' })
-})
-
-test('caps website size and fails closed on saturated or out-of-interval Telegram pages', () => {
+test('rejects incomplete or oversized website responses', () => {
+  assert.throws(() => readWebsite(() => ''), { message: 'website_incomplete' })
   assert.throws(() => parseWebsite(webOutput(...Array(50_001).fill(website))), {
     message: 'website_limit',
-  })
-  const start = Date.parse(timestamp)
-  const read =
-    (output) =>
-    ([command]) =>
-      command === 'deployment' ? deployments : command === 'ssh' ? webOutput() : output
-  assert.throws(
-    () =>
-      readSources({ from: start, until: start + 1 }, read(`${wrapped(telegram)}\n`.repeat(500))),
-    { message: 'telegram_interval_saturated' },
-  )
-  assert.throws(() => readSources({ from: now - hour, until: now }, read(wrapped(telegram))), {
-    message: 'telegram_metadata_invalid',
   })
 })
 
 test('preflight leaves a missing cursor absent and preserves an existing cursor on success', async (t) => {
   const { root, file } = localState(t)
-  const run = ([command]) =>
-    command === 'deployment' ? deployments : command === 'ssh' ? webOutput(website) : ''
+  const run = () => webOutput(website)
   const clock = () => now
   const preview = await runQuality(['--check-live'], { root, run, clock })
   assert.equal(preview.mode, 'check_live')
@@ -385,51 +293,64 @@ test('preflight leaves a missing cursor absent and preserves an existing cursor 
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).through, nextClock())
 })
 
+test('resumes a combined checkpoint without replaying website findings or carrying over other votes', async (t) => {
+  const { root, file } = localState(t)
+  const rated = { ...website, rating: 'down', observed_at: at(-2), updated_at: at(-2) }
+  const first = await runQuality(['--collect'], {
+    root,
+    clock: () => now,
+    run: () => webOutput(rated),
+  })
+  assert.equal(first.new_findings.website.negative_feedback, 1)
+  const previous = JSON.parse(readFileSync(file, 'utf8'))
+  const oldTelegramKey = 'f'.repeat(64)
+  previous.seen[oldTelegramKey] = { rating: 'up', issues: [] }
+  writeFileSync(file, JSON.stringify(previous))
+  const resumed = await runQuality(['--collect'], {
+    root,
+    clock: () => now + hour,
+    run: () => webOutput(rated),
+  })
+  assert.equal(resumed.review_since, at(-2))
+  assert.deepEqual(resumed.new_findings, { website: {} })
+  assert.deepEqual(resumed.feedback_changes, {})
+  assert.deepEqual(resumed.current_24h.website.feedback, { up: 0, down: 1 })
+  const next = stateSchema.parse(JSON.parse(readFileSync(file, 'utf8')))
+  assert.equal(next.through, now + hour)
+  assert.equal(Object.hasOwn(next.seen, oldTelegramKey), false)
+})
+
 test('source and report failures preserve the previous cursor and release the lock', async (t) => {
   const { root, directory, file } = localState(t)
-  const run = ([command]) =>
-    command === 'deployment' ? deployments : command === 'ssh' ? webOutput(website) : ''
+  const run = () => webOutput(website)
   await runQuality(['--collect'], { root, run, clock: () => now })
   const before = readFileSync(file, 'utf8')
   const clock = () => now + hour
   const neverPublish = () => assert.fail('Failed source published a report')
-  let logRequests = 0
-  const partial = ([command]) => {
-    if (command === 'deployment') return deployments
-    if (command === 'ssh') return webOutput(website)
-    if (++logRequests === 1) return (wrapped(telegram) + '\n').repeat(500)
-    throw new Error('logs_unavailable')
-  }
   for (const [source, error] of [
     [() => JSON.stringify(website), 'website_incomplete'],
+    [() => webOutput({ ...website, text: 'private' }), 'website_metadata_invalid'],
+    [() => railwayResult({ status: 1, stderr: 'private detail' }, 'ssh'), 'ssh_unavailable'],
     [
-      ([command]) =>
-        command === 'deployment'
-          ? deployments
-          : command === 'ssh'
-            ? webOutput(website)
-            : 'malformed',
-      'telegram_metadata_invalid',
-    ],
-    [partial, 'logs_unavailable'],
-    [
-      ([command]) =>
-        command === 'ssh'
-          ? webOutput()
-          : railwayResult({ status: 1, stderr: 'HTTP 429 private detail' }, command),
+      () => railwayResult({ status: 1, stderr: 'HTTP 429 private detail' }, 'ssh'),
       'railway_rate_limited',
     ],
   ]) {
+    let attempts = 0
+    const read = () => {
+      attempts++
+      return source()
+    }
     await assert.rejects(
-      runQuality(['--collect'], { root, clock, run: source, publish: neverPublish }),
+      runQuality(['--collect'], { root, clock, run: read, publish: neverPublish }),
       {
         message: error,
       },
     )
+    assert.equal(attempts, 1)
     assert.equal(readFileSync(file, 'utf8'), before)
     assert.deepEqual(readdirSync(directory), ['state.json'])
   }
-  assert.equal(logRequests, 2)
 
   await assert.rejects(
     runQuality(['--collect'], {
@@ -446,10 +367,9 @@ test('source and report failures preserve the previous cursor and release the lo
   assert.deepEqual(readdirSync(directory), ['state.json'])
 })
 
-test('rejects invalid and future cursor state before accessing either source', async (t) => {
+test('rejects invalid and future cursor state before accessing the website', async (t) => {
   const { root, directory, file } = localState(t)
-  const run = ([command]) =>
-    command === 'deployment' ? deployments : command === 'ssh' ? webOutput() : ''
+  const run = () => webOutput()
   await runQuality(['--collect'], { root, run, clock: () => now })
   for (const [contents, error] of [
     ['malformed', 'state_invalid'],
@@ -469,15 +389,14 @@ test('rejects invalid and future cursor state before accessing either source', a
   }
 })
 
-test('a concurrent collect is rejected before accessing either source', async (t) => {
+test('a concurrent collect is rejected before accessing the website', async (t) => {
   const { root, directory, file } = localState(t)
   const ready = Promise.withResolvers()
   const finish = Promise.withResolvers()
   const collecting = runQuality(['--collect'], {
     root,
     clock: () => now,
-    run: ([command]) =>
-      command === 'deployment' ? deployments : command === 'ssh' ? webOutput() : '',
+    run: () => webOutput(),
     publish: () => {
       ready.resolve()
       return finish.promise
@@ -518,6 +437,8 @@ test('offline CLI dry run needs no Railway binary and leaves no state', (t) => {
   const result = invoke('--dry-run')
   assert.equal(result.status, 0, result.stderr)
   assert.equal(JSON.parse(result.stdout).mode, 'dry_run')
+  assert.equal(JSON.parse(result.stdout).scope, 'website')
+  assert.doesNotMatch(result.stdout, /telegram/i)
   assert.deepEqual(readdirSync(root), [])
   for (const [mode, error] of [
     ['--synthetic-secret', 'usage'],
@@ -529,39 +450,4 @@ test('offline CLI dry run needs no Railway binary and leaves no state', (t) => {
     assert.deepEqual(JSON.parse(invalid.stderr), { error })
   }
   assert.deepEqual(readdirSync(join(root, 'ashbal', 'assistant-quality')), [])
-})
-
-test('paces sparse multi-day reads once per worker and rejects an impossible budget before logs', () => {
-  let time = 0
-  const starts = []
-  const workers = Array.from({ length: 65 }, (_, i) => ({
-    id: '10000000-0000-4000-8000-' + String(i + 1).padStart(12, '0'),
-    status: i ? 'REMOVED' : 'SUCCESS',
-    createdAt: at(-72 - i),
-  }))
-  const read = (count) =>
-    readSources(
-      { from: now - 7 * DAY, until: now },
-      pacedRailway(
-        (args) => {
-          starts.push(time)
-          if (args[0] === 'ssh') return webOutput()
-          if (args[0] === 'deployment') return JSON.stringify(workers.slice(0, count))
-          assert.equal(args[args.indexOf('--until') + 1], at(0))
-          return ''
-        },
-        () => time,
-        (ms) => {
-          time += ms
-        },
-      ),
-    )
-  assert.deepEqual(read(45), [])
-  assert.deepEqual(
-    starts,
-    Array.from({ length: 47 }, (_, i) => i * 3000),
-  )
-  starts.length = 0
-  assert.throws(() => read(65), { message: 'telegram_request_budget' })
-  assert.equal(starts.length, 2)
 })

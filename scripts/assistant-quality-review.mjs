@@ -47,7 +47,6 @@ export function reviewWindow(now, previous) {
   const retention = now - TTL
   const since = previous ? previous.through - overlap : now - DAY
   return {
-    from: Math.max(retention, Math.min(since, now - 2 * DAY)),
     until: now,
     since: Math.max(retention, since),
     retentionGap: previous ? previous.through < retention : false,
@@ -93,11 +92,9 @@ function annotate(rows, until) {
     if (row.repeated || row.signal === 'repeat') turn.issues.push('repeated_request')
     if (row.rating === 'down') turn.issues.push('negative_feedback')
     turns.push(turn)
-    if (row.channel === 'website') {
-      const session = sessions.get(row.session_number) ?? []
-      session.push(turn)
-      sessions.set(row.session_number, session)
-    }
+    const session = sessions.get(row.session_number) ?? []
+    session.push(turn)
+    sessions.set(row.session_number, session)
   }
   for (const session of sessions.values()) {
     session.sort((a, b) => a.row.turn_number - b.row.turn_number)
@@ -160,11 +157,9 @@ function summarize(turns) {
 
 function period(turns, from, until) {
   const inWindow = turns.filter(({ observed }) => observed >= from && observed < until)
-  return {
-    all: summarize(inWindow),
-    website: summarize(inWindow.filter(({ row }) => row.channel === 'website')),
-    telegram: summarize(inWindow.filter(({ row }) => row.channel === 'telegram')),
-  }
+  const website = summarize(inWindow)
+  // Preserve the aggregate key for existing report readers.
+  return { all: website, website }
 }
 
 function safeTurn(row) {
@@ -187,7 +182,7 @@ export function buildReview(rows, window, previous) {
   const prior = period(turns, until - 2 * DAY, until - DAY)
   const next = { version: 1, through: until, seen: {} }
   const patterns = new Map()
-  const findings = { website: new Map(), telegram: new Map() }
+  const findings = new Map()
   const feedbackChanges = new Map()
   let backlogFindings = 0
 
@@ -203,7 +198,7 @@ export function buildReview(rows, window, previous) {
             : observed
       if (becameEligible < since || before?.issues.includes(label)) continue
       if (becameEligible < until - DAY) backlogFindings += 1
-      count(findings[row.channel], label)
+      count(findings, label)
       const pattern = {
         channel: row.channel,
         issue: label,
@@ -228,6 +223,7 @@ export function buildReview(rows, window, previous) {
   const priorRate = prior.all.failure_rate_basis_points
   return {
     report: {
+      scope: 'website',
       window_end: new Date(until).toISOString(),
       review_since: new Date(since).toISOString(),
       retention_gap: retentionGap,
@@ -235,12 +231,7 @@ export function buildReview(rows, window, previous) {
       previous_24h: prior,
       failure_rate_change_basis_points:
         currentRate === null || priorRate === null ? null : currentRate - priorRate,
-      new_findings: Object.fromEntries(
-        Object.entries(findings).map(([channel, counts]) => [
-          channel,
-          Object.fromEntries(ranked(counts)),
-        ]),
-      ),
+      new_findings: { website: Object.fromEntries(ranked(findings)) },
       backlog_findings: backlogFindings,
       feedback_changes: Object.fromEntries(ranked(feedbackChanges)),
       patterns: ranked(patterns)

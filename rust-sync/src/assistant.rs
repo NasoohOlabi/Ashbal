@@ -532,7 +532,10 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
             let (position, mut context) = {
                 let mut db = app.pool.get().await.map_err(unavailable)?;
                 let tx = db.transaction().await.map_err(unavailable)?;
-                let started = chat.start(&tx, revision, private).await?;
+                let incoming = (!private)
+                    .then(|| chats::Message::display(chats::Kind::Question, question, language));
+                let started = chat.start(&tx, revision, incoming).await?;
+                // A failed or interrupted turn must not erase the submitted question.
                 tx.commit().await.map_err(unavailable)?;
                 started
             };
@@ -561,15 +564,7 @@ async fn handle_turn(app: &App, identity: &BrowserSession, input: Input) -> Http
             backend.revalidate().await?;
             let (output, message, pending) =
                 prepare_reply(&app.approval_slots, language, reply, html)?;
-            let saved = (!private).then(|| {
-                (
-                    [
-                        chats::Message::display(chats::Kind::Question, question, language),
-                        message,
-                    ],
-                    &context,
-                )
-            });
+            let saved = (!private).then_some((message, &context));
             let mut db = app.pool.get().await.map_err(unavailable)?;
             let mut tx = db.transaction().await.map_err(unavailable)?;
             let saved = chat.finish_ask(&tx, position, saved).await?;

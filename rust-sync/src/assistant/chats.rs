@@ -273,7 +273,7 @@ impl<'a> Chat<'a> {
         &self,
         tx: &Transaction<'_>,
         revision: Option<i32>,
-        private: bool,
+        incoming: Option<Message>,
     ) -> HttpResult<(Option<Position>, Context)> {
         self.lock(tx).await?;
         revalidate(tx, self.session).await?;
@@ -288,22 +288,27 @@ impl<'a> Chat<'a> {
                 return Err(StatusCode::NOT_FOUND);
             }
             self.ensure_unused(tx).await?;
-            if !private {
-                self.ensure_capacity(tx).await?;
-            }
-            return Ok((None, Context::default()));
+            let context = Context::default();
+            let position = match incoming {
+                Some(question) => Some(self.create(tx, question, &context).await?),
+                None => None,
+            };
+            return Ok((position, context));
         };
         let stored = Position::from_row(&row);
         check_active(&row, revision)?;
-        let context = if private {
-            Context::default()
-        } else {
+        if let Some(question) = incoming {
             let bytes: i32 = row.get("bytes");
             if bytes > TRANSCRIPT_LIMIT - TURN_STORAGE_RESERVE {
                 return Err(StatusCode::TOO_MANY_REQUESTS);
             }
-            serde_json::from_value(row.get("context")).map_err(unavailable)?
-        };
+            let context = serde_json::from_value(row.get("context")).map_err(unavailable)?;
+            let preview = single_line(&question.text, PREVIEW_LIMIT);
+            let changed = self.append(tx, stored, &[question], &preview, None).await?;
+            revalidate(tx, self.session).await?;
+            return Ok((Some(Position::from_row(&changed)), context));
+        }
+        // Private input only invalidates outstanding turns. Never save it or load history.
         let changed = tx
             .query_one(
                 &format!(
@@ -321,7 +326,7 @@ impl<'a> Chat<'a> {
             )
             .await
             .map_err(unavailable)?;
-        Ok((Some(Position::from_row(&changed)), context))
+        Ok((Some(Position::from_row(&changed)), Context::default()))
     }
 
     async fn ensure_current(&self, tx: &Transaction<'_>, position: Position) -> HttpResult<()> {
@@ -350,54 +355,70 @@ impl<'a> Chat<'a> {
         Ok(Position::from_row(&row))
     }
 
+    async fn create(
+        &self,
+        tx: &Transaction<'_>,
+        question: Message,
+        context: &Context,
+    ) -> HttpResult<Position> {
+        // Serialize the last available chat slot across replicas, never the model call.
+        tx.query_one(
+            "SELECT pg_advisory_xact_lock(hashtextextended('ashbal-assistant-owner:' || $1, 0))",
+            &[&self.session.user_id],
+        )
+        .await
+        .map_err(unavailable)?;
+        self.ensure_capacity(tx).await?;
+        let title = single_line(&question.text, TITLE_LIMIT);
+        let preview = single_line(&question.text, PREVIEW_LIMIT);
+        let data = transcript(tx, &[question]).await?;
+        let context = bounded_context(context)?;
+        let row = tx
+            .query_one(
+                "INSERT INTO public.assistant_chats
+              (id, owner_user_id, owner_account_id, access_fingerprint, teacher_scope,
+               title, preview, messages, context)
+              VALUES ($4::text::uuid, $1::text::uuid, $1, $2, $3::text[]::uuid[], $5, $6, $7, $8)
+              RETURNING revision, turn_serial",
+                &[
+                    &self.session.user_id,
+                    &self.fingerprint,
+                    &self.session.access.teacher_scope(),
+                    &self.id,
+                    &title,
+                    &preview,
+                    &data,
+                    &context,
+                ],
+            )
+            .await
+            .map_err(unavailable)?;
+        revalidate(tx, self.session).await?;
+        Ok(Position::from_row(&row))
+    }
+
     pub(super) async fn finish_ask(
         &self,
         tx: &Transaction<'_>,
         position: Option<Position>,
-        saved: Option<([Message; 2], &Context)>,
+        saved: Option<(Message, &Context)>,
     ) -> HttpResult<Option<SavedAsk>> {
         self.lock(tx).await?;
         revalidate(tx, self.session).await?;
         if let Some(position) = position {
             self.ensure_current(tx, position).await?;
         } else {
-            if self.visible(tx, "id").await?.is_some() {
-                return Err(StatusCode::CONFLICT);
-            }
             self.ensure_unused(tx).await?;
         }
-        let Some((messages, context)) = saved else {
+        let Some((reply, context)) = saved else {
             return Ok(None);
         };
+        let position = position.ok_or(StatusCode::CONFLICT)?;
         let context = bounded_context(context)?;
-        let preview = single_line(&messages[1].text, PREVIEW_LIMIT);
-        let row = if let Some(position) = position {
-            self.append(tx, position, &messages, &preview, Some(&context))
-                .await?
-        } else {
-            // Different replicas can finish new chats for the same account at once.
-            // Serialize only the final count and insert, never the model request.
-            tx.query_one(
-                "SELECT pg_advisory_xact_lock(hashtextextended('ashbal-assistant-owner:' || $1, 0))",
-                &[&self.session.user_id],
-            )
-            .await
-            .map_err(unavailable)?;
-            self.ensure_capacity(tx).await?;
-            let title = single_line(&messages[0].text, TITLE_LIMIT);
-            let data = transcript(tx, &messages).await?;
-            tx.query_one(
-                &format!("INSERT INTO public.assistant_chats
-                  (id, owner_user_id, owner_account_id, access_fingerprint, teacher_scope,
-                   title, preview, messages, context)
-                  VALUES ($4::text::uuid, $1::text::uuid, $1, $2, $3::text[]::uuid[], $5, $6, $7, $8)
-                  RETURNING {SUMMARY}, turn_serial, jsonb_array_length(messages) - 1 AS message_index"),
-                &[&self.session.user_id, &self.fingerprint, &self.session.access.teacher_scope(),
-                  &self.id, &title, &preview, &data, &context],
-            )
-            .await
-            .map_err(unavailable)?
-        };
+        let preview = single_line(&reply.text, PREVIEW_LIMIT);
+        let row = self
+            .append(tx, position, &[reply], &preview, Some(&context))
+            .await?;
         revalidate(tx, self.session).await?;
         Ok(Some(SavedAsk {
             summary: Summary::from(&row),
@@ -434,7 +455,8 @@ impl<'a> Chat<'a> {
             &format!(
                 "UPDATE public.assistant_chats SET messages = messages || $7::jsonb,
                context = coalesce($8, context), preview = $9, updated_at = clock_timestamp(),
-               teacher_scope = $3::text[]::uuid[], revision = revision + 1
+               teacher_scope = $3::text[]::uuid[], revision = revision + 1,
+               turn_serial = turn_serial + 1
              WHERE {ACCESS} AND id = $4::text::uuid AND revision = $5 AND turn_serial = $6
                AND NOT archived
              RETURNING {SUMMARY}, turn_serial, jsonb_array_length(messages) - 1 AS message_index"

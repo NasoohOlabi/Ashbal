@@ -336,7 +336,7 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     first["revision"] = json!(0);
     let pending = send(&route, request(&first, teacher, teacher), StatusCode::OK).await;
     assert_eq!(pending["kind"], "approval", "{pending}");
-    assert_eq!(pending["chat"]["revision"], 1);
+    assert_eq!(pending["chat"]["revision"], 2);
     assert_eq!(pending["chat"]["title"], proposal["question"]);
     let id = pending["approvalId"].as_str().unwrap();
     assert_eq!(
@@ -416,7 +416,15 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
         .unwrap()
         .unwrap();
     let (_, resumed) = chats::Chat::new(&resumed_identity, conversation)
-        .start(&resumed_tx, Some(1), false)
+        .start(
+            &resumed_tx,
+            Some(2),
+            Some(chats::Message::display(
+                chats::Kind::Question,
+                "Next",
+                Language::En,
+            )),
+        )
         .await
         .unwrap();
     assert_eq!(serde_json::to_value(resumed).unwrap(), context_before);
@@ -424,7 +432,7 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     drop(resumed_db);
 
     let mut private = ask("My password is synthetic-fixture");
-    private["revision"] = json!(1);
+    private["revision"] = json!(2);
     let private_answer = send(
         &restarted,
         request(&private, second_token, teacher),
@@ -640,7 +648,7 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
         StatusCode::OK,
     )
     .await;
-    assert_eq!(second["chat"]["revision"], 1);
+    assert_eq!(second["chat"]["revision"], 2);
     let listed = history(&restarted, list(), second_token, teacher, StatusCode::OK).await;
     assert_eq!(listed["chats"][0]["id"], **secondary_chat);
     let pinned = history(
@@ -655,14 +663,14 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     );
     let renamed = history(
         &restarted,
-        json!({"action":"rename","conversationId":secondary_chat,"revision":1,"title":" New title "}),
+        json!({"action":"rename","conversationId":secondary_chat,"revision":2,"title":" New title "}),
         second_token, teacher, StatusCode::OK,
     ).await;
     assert_eq!(renamed["chat"]["title"], "New title");
     assert_eq!(renamed["chat"]["updatedAt"], second["chat"]["updatedAt"]);
     history(
         &restarted,
-        json!({"action":"archive","conversationId":secondary_chat,"revision":1,"archived":true}),
+        json!({"action":"archive","conversationId":secondary_chat,"revision":2,"archived":true}),
         second_token,
         teacher,
         StatusCode::CONFLICT,
@@ -670,7 +678,7 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     .await;
     let archived = history(
         &restarted,
-        json!({"action":"archive","conversationId":secondary_chat,"revision":2,"archived":true}),
+        json!({"action":"archive","conversationId":secondary_chat,"revision":3,"archived":true}),
         second_token,
         teacher,
         StatusCode::OK,
@@ -684,7 +692,7 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
             .iter()
             .any(|chat| chat["id"] == **secondary_chat && chat["archived"] == true)
     );
-    second_ask["revision"] = json!(3);
+    second_ask["revision"] = json!(4);
     send(
         &restarted,
         request(&second_ask, second_token, teacher),
@@ -693,7 +701,7 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     .await;
     let restored = history(
         &restarted,
-        json!({"action":"archive","conversationId":secondary_chat,"revision":3,"archived":false}),
+        json!({"action":"archive","conversationId":secondary_chat,"revision":4,"archived":false}),
         second_token,
         teacher,
         StatusCode::OK,
@@ -728,11 +736,38 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     let mut stale_db = pool.get().await.unwrap();
     let starting = stale_db.transaction().await.unwrap();
     let resumable = chats::Chat::new(&wider_identity, secondary_chat);
-    let (stale_position, stale_context) = resumable.start(&starting, Some(4), false).await.unwrap();
+    let (stale_position, stale_context) = resumable
+        .start(
+            &starting,
+            Some(5),
+            Some(chats::Message::display(
+                chats::Kind::Question,
+                "Who attended yesterday?",
+                Language::En,
+            )),
+        )
+        .await
+        .unwrap();
     starting.commit().await.unwrap();
+    // A separate request can recover the submitted question even if inference never returns.
+    let interrupted = history(
+        &restarted,
+        json!({"action":"open","conversationId":secondary_chat}),
+        second_token,
+        teacher,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(interrupted["messages"].as_array().unwrap().len(), 3);
+    assert_eq!(interrupted["messages"][2]["kind"], "question");
+    assert_eq!(
+        interrupted["messages"][2]["text"],
+        "Who attended yesterday?"
+    );
+    assert!(interrupted["messages"][2].get("feedbackId").is_none());
     let deleted = history(
         &restarted,
-        json!({"action":"delete","conversationId":secondary_chat,"revision":4}),
+        json!({"action":"delete","conversationId":secondary_chat,"revision":interrupted["chat"]["revision"]}),
         second_token,
         teacher,
         StatusCode::OK,
@@ -740,19 +775,16 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     .await;
     assert_eq!(deleted, json!({"deleted":true}));
     let finishing = stale_db.transaction().await.unwrap();
-    let messages = [
-        chats::Message::display(chats::Kind::Question, "Hello", Language::En),
-        chats::Message::display(chats::Kind::Answer, "Hi", Language::En),
-    ];
+    let reply = chats::Message::display(chats::Kind::Answer, "Hi", Language::En);
     assert!(matches!(
         resumable
-            .finish_ask(&finishing, stale_position, Some((messages, &stale_context)))
+            .finish_ask(&finishing, stale_position, Some((reply, &stale_context)))
             .await,
         Err(StatusCode::NOT_FOUND)
     ));
     finishing.rollback().await.unwrap();
     drop(stale_db);
-    for revision in [json!(0), json!(4)] {
+    for revision in [json!(0), json!(6)] {
         second_ask["revision"] = revision;
         send(
             &restarted,
@@ -1004,25 +1036,36 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
         .get(0);
     let mut report_db = pool.get().await.unwrap();
     let report_tx = report_db.transaction().await.unwrap();
-    let report_messages = [
-        chats::Message::display(
-            chats::Kind::Question,
-            "Export course attendance",
-            Language::En,
-        ),
-        display,
-    ];
-    chats::Chat::new(&admin, &report_id)
-        .finish_ask(
-            &report_tx,
-            None,
-            Some((report_messages, &Context::default())),
-        )
+    let report_chat = chats::Chat::new(&admin, &report_id);
+    let incoming = chats::Message::display(
+        chats::Kind::Question,
+        "Export course attendance",
+        Language::En,
+    );
+    let (position, context) = report_chat
+        .start(&report_tx, Some(0), Some(incoming))
+        .await
+        .unwrap();
+    report_tx.commit().await.unwrap();
+    let report_open = || json!({"action":"open","conversationId":report_id});
+    let received = history(
+        &restarted,
+        report_open(),
+        second_token,
+        teacher,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(received["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(received["messages"][0]["text"], "Export course attendance");
+    assert_eq!(received["chat"]["revision"], 1);
+    let report_tx = report_db.transaction().await.unwrap();
+    report_chat
+        .finish_ask(&report_tx, position, Some((display, &context)))
         .await
         .unwrap();
     report_tx.commit().await.unwrap();
     drop(report_db);
-    let report_open = || json!({"action":"open","conversationId":report_id});
     let history_report = history(
         &restarted,
         report_open(),
@@ -1189,7 +1232,7 @@ async fn migrated_history_survives_switching_chats_and_rate_limits_without_evict
     let list = || json!({"action":"list"});
     let listed = history(&route, list(), user, user, StatusCode::OK).await;
     assert_eq!(listed["chats"].as_array().unwrap().len(), 9);
-    let mut revision = 1;
+    let mut revision = 2;
     let mut follow = ask_for(first_chat, "Hello");
     for requests in [7, 16, 3] {
         let resumed = if requests == 7 {
@@ -1206,13 +1249,13 @@ async fn migrated_history_survives_switching_chats_and_rate_limits_without_evict
         for _ in 0..requests {
             follow["revision"] = json!(revision);
             let reply = send(&resumed, request(&follow, user, user), StatusCode::OK).await;
-            revision += 1;
+            revision += 2;
             assert_eq!(reply["chat"]["revision"], revision);
         }
         let persisted = history(&resumed, open(), user, user, StatusCode::OK).await;
         assert_eq!(
             persisted["messages"].as_array().unwrap().len(),
-            2 * revision as usize
+            revision as usize
         );
     }
     follow["revision"] = json!(revision);
@@ -1224,7 +1267,7 @@ async fn migrated_history_survives_switching_chats_and_rate_limits_without_evict
     .await;
     assert_eq!(
         history(&route, open(), user, user, StatusCode::OK).await["chat"]["revision"],
-        27
+        54
     );
 
     db.execute(

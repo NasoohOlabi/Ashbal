@@ -6,11 +6,8 @@ import { z } from 'zod'
 
 const project = '4976415b-44bb-4fe4-a0c3-2c20d8046c01'
 const production = '8d47fdf9-95b6-48d4-bd5c-3ab68da074cd'
-const telegramService = 'e50acc5a-76c2-4b58-bf54-46aef23366fb'
 const target = ['--project', project, '--environment', production]
-const marker = 'ashbal_assistant_quality'
 const websiteLimit = 50_000
-const logLimit = 500
 export const DAY = 24 * 60 * 60 * 1000
 export const TTL = 7 * DAY
 
@@ -166,27 +163,6 @@ const website = observation
     turn_number: z.int().positive(),
   })
   .strict()
-const responseKey = z.string().regex(/^[0-9a-f]{32}$/)
-const feedback = z.strictObject({
-  message: z.literal(marker),
-  channel: z.literal('telegram'),
-  response_key: responseKey,
-  rating: z.enum(['up', 'down']),
-})
-const telegram = observation
-  .extend({
-    message: z.literal(marker),
-    response_key: responseKey.optional(),
-    channel: z.literal('telegram'),
-  })
-  .strict()
-const logEnvelope = z.object({ timestamp, message: z.string().max(4096) })
-const envelopeFields = {
-  timestamp,
-  level: z.enum(['info', 'warn', 'error', 'debug', 'trace']).optional(),
-  severity: z.enum(['info', 'warn', 'error', 'debug', 'trace']).optional(),
-}
-const flatLog = telegram.extend(envelopeFields)
 const completion = z.strictObject({ complete: z.literal(true) })
 
 function json(line) {
@@ -219,39 +195,6 @@ export function parseWebsite(output) {
     }
     return { ...row, channel: 'website' }
   })
-}
-
-export function parseTelegram(line) {
-  const input = json(line)
-  const { timestamp: observed_at, message } = validate(
-    logEnvelope,
-    input,
-    'telegram_metadata_invalid',
-  )
-  // Railway may wrap stdout/stderr JSON as message text or promote its fields.
-  const source = message === marker ? input : json(message)
-  if (source && Object.hasOwn(source, 'rating')) {
-    const event = validate(
-      message === marker ? feedback.extend(envelopeFields) : feedback,
-      source,
-      'telegram_metadata_invalid',
-    )
-    return { observed_at, response_key: event.response_key, rating: event.rating }
-  }
-  const payload =
-    message === marker
-      ? validate(flatLog, input, 'telegram_metadata_invalid')
-      : validate(telegram, source, 'telegram_metadata_invalid')
-  const row = validate(observation, payload, 'telegram_metadata_invalid')
-  return {
-    ...row,
-    channel: 'telegram',
-    observed_at,
-    updated_at: observed_at,
-    repeated: row.signal === 'repeat' || row.features.includes('repeated_question'),
-    rating: null,
-    ...(payload.response_key ? { response_key: payload.response_key } : {}),
-  }
 }
 
 function railwayExecutable() {
@@ -289,23 +232,8 @@ function runRailway(args, input) {
   return railwayResult(result, args[0])
 }
 
-// This standalone CLI uses synchronous subprocesses. Space their starts even on fast empty pages.
-export function pacedRailway(run, clock = () => performance.now(), wait = sleep) {
-  let next = 0
-  return (...args) => {
-    const delay = next - clock()
-    if (delay > 0) wait(Math.ceil(delay))
-    next = clock() + 3000
-    return run(...args)
-  }
-}
-
-function sleep(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-}
-
-export function readSources({ from, until }, run = pacedRailway(runRailway)) {
-  const web = parseWebsite(
+export function readWebsite(run = runRailway) {
+  return parseWebsite(
     run(
       [
         'ssh',
@@ -328,92 +256,4 @@ export function readSources({ from, until }, run = pacedRailway(runRailway)) {
       sql,
     ),
   )
-
-  const deployments = validate(
-    z.array(z.object({ id: z.uuid(), createdAt: timestamp, status: z.string() })),
-    json(
-      run([
-        'deployment',
-        'list',
-        ...target,
-        '--service',
-        telegramService,
-        '--limit',
-        '100',
-        '--json',
-      ]),
-    ),
-    'telegram_metadata_invalid',
-  )
-  const active = deployments
-    .filter((d) => ['SUCCESS', 'REMOVED', 'CRASHED', 'REMOVING'].includes(d.status))
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-  if (!active.length) throw new Error('logs_unavailable')
-  const workers = []
-  for (const deployment of active) {
-    const created = Date.parse(deployment.createdAt)
-    if (created >= until) continue
-    workers.push({ id: deployment.id, start: Math.max(from, created) })
-    if (created < from - DAY) break
-  }
-  const requestLimit = 64
-  if (workers.length > requestLimit) throw new Error('telegram_request_budget')
-  let requests = 0
-  function readLogs(start, end, deployment) {
-    requests += 1
-    if (requests > requestLimit) throw new Error('telegram_request_budget')
-    const page = lines(
-      run([
-        'logs',
-        ...target,
-        '--service',
-        telegramService,
-        '--deployment',
-        '--json',
-        '--filter',
-        marker,
-        '--since',
-        new Date(start - 1).toISOString(),
-        '--until',
-        new Date(end).toISOString(),
-        '--lines',
-        String(logLimit),
-        deployment,
-      ]),
-    )
-    if (page.length > logLimit) throw new Error('telegram_page_overflow')
-    const observations = page.map((line) => {
-      const row = parseTelegram(line)
-      const observed = Date.parse(row.observed_at)
-      // Include the one-millisecond overlap used for an exclusive lower bound.
-      if (observed < start - 1 || observed > end) throw new Error('telegram_metadata_invalid')
-      return row
-    })
-    if (page.length < logLimit) return observations
-    const middle = Math.floor((start + end) / 2)
-    if (middle <= start) throw new Error('telegram_interval_saturated')
-    return [...readLogs(start, middle, deployment), ...readLogs(middle, end, deployment)]
-  }
-
-  const logs = []
-  for (const { id, start } of workers) {
-    logs.push(...readLogs(start, until, id))
-    if (logs.length > websiteLimit) throw new Error('telegram_record_limit')
-  }
-  const ratings = new Map()
-  for (const event of logs) {
-    if (
-      event.rating &&
-      (!ratings.has(event.response_key) ||
-        Date.parse(event.observed_at) >= Date.parse(ratings.get(event.response_key).observed_at))
-    )
-      ratings.set(event.response_key, event)
-  }
-  const turns = logs
-    .filter((row) => !row.rating)
-    .map(({ response_key, ...row }) => {
-      const vote = ratings.get(response_key)
-      return vote ? { ...row, rating: vote.rating, updated_at: vote.observed_at } : row
-    })
-  return [...web, ...turns]
 }

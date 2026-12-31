@@ -22,7 +22,7 @@ Administrators can ask the assistant to merge an inactive duplicate into an acti
 
 ## Saved chats on the website
 
-The site saves conversations to your Ashbal account. Reopen the assistant to continue the most recent active chat. **New chat** opens an empty conversation and leaves earlier chats in history. Unsent drafts are temporary. Telegram has its own separate, short-lived context.
+The site saves conversations to your Ashbal account. Reopen the assistant to continue the most recent active chat. **New chat** opens an empty conversation and leaves earlier chats in history. Unsent drafts are temporary. Once the site accepts your question it saves it before asking the assistant, then saves the reply before sending it back. If a request is interrupted, you may see just the question. Reopen the chat to check for a reply before trying again. Detected passwords and other private input stay out of history. Telegram has its own separate, short-lived context.
 
 - Use **Chat history** to switch conversations. On phones, use the history button to open the list. Search by title or preview.
 - In **Messages**, select **Site assistant** to continue the most recent active chat. Use the history or compose icon on that row to choose an earlier chat or start a new one. The **+** button in the Messages header opens the contact picker for eligible staff.
@@ -36,7 +36,7 @@ Select **Helpful answer** or **Unhelpful answer** beside a website answer. Selec
 
 Administrators can open **Messages → Site assistant → Quality**. The seven-day website summary shows daily volume, flagged turns, helpful and unhelpful ratings, and common problems. A flag is a reason to investigate. For example, a teacher might repeat a successful question to get updated results. The dashboard counts turns and treats unrated answers separately from negative ratings.
 
-The [quality review](assistant-quality.md) checks fixed diagnostic categories and tool names. It receives no chat text, names, tool arguments, student records or approval secrets. Website feedback and diagnostics expire after seven days. Deleting a chat also removes its ratings and diagnostics. This is separate from saving your own conversation history. The shared Telegram agent emits diagnostic categories to service logs. Its messages and follow-up context stay separate from website history.
+The [quality review](assistant-quality.md) reads fixed diagnostic categories and tool names for saved website replies only. A question without a saved reply has no rating or quality event. It receives no chat text, names, tool arguments, student records or approval secrets. Website feedback and diagnostics expire after seven days. Deleting a chat also removes its ratings and diagnostics. This is separate from saving your own conversation history. The shared Telegram agent emits diagnostic categories to service logs. Its messages and follow-up context stay separate from website history.
 
 ## Attendance questions
 
