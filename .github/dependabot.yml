@@ -5,8 +5,12 @@ updates:
     schedule:
       interval: weekly
     groups:
+      drag-and-drop:
+        patterns: ['@dnd-kit/*']
+        update-types: ['minor', 'patch']
       dependencies:
         patterns: ['*']
+        exclude-patterns: ['oxlint']
         update-types: ['minor', 'patch']
   - package-ecosystem: github-actions
     directory: /
