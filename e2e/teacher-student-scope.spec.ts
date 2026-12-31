@@ -91,6 +91,16 @@ for (const locale of ['en', 'ar']) {
       expect(
         Math.abs(pickerBox.y + pickerBox.height / 2 - (tabsBox.y + tabsBox.height / 2)),
       ).toBeLessThan(3)
+      if (info.project.name === 'chromium' && !ar)
+        expect(tabsBox.x - (pickerBox.x + pickerBox.width)).toBeLessThanOrEqual(32)
+      if (info.project.name === 'mobile-landscape') {
+        const copyLink = page.getByRole('button', { name: ar ? 'نسخ الرابط' : 'Copy link' })
+        const markBox = await attendanceRows.locator('.attendance-present').first().boundingBox()
+        const copyBox = await copyLink.boundingBox()
+        if (!markBox || !copyBox) throw new Error('Missing attendance mark or Copy link')
+        if (ar) expect(copyBox.x + copyBox.width).toBeLessThanOrEqual(markBox.x)
+        else expect(markBox.x + markBox.width).toBeLessThanOrEqual(copyBox.x)
+      }
 
       await summary.click()
       await expect(summary).toHaveAttribute('aria-current', 'page')
@@ -144,6 +154,11 @@ for (const locale of ['en', 'ar']) {
       await expect(row(own)).toBeVisible()
       await expect(row(other)).toHaveCount(0)
       const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
+      if (ar && info.project.name === 'mobile') {
+        await search.focus()
+        await page.keyboard.press('Tab')
+        await expect(scope).toBeFocused()
+      }
       await search.fill(other)
       await expect(row(other)).toBeVisible()
       await open(other)

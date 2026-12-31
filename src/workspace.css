@@ -224,6 +224,12 @@
 .student-scope-row:has(> .student-scope) > .attendance-sections {
   flex: none;
 }
+@media (min-width: 1051px) {
+  .student-scope-row:dir(ltr):has(> .student-scope):has(> .attendance-sections) {
+    justify-content: flex-start;
+    gap: 1.5rem;
+  }
+}
 .attendance-summary-short {
   display: none;
 }
@@ -2134,7 +2140,8 @@ button.student-calendar-day {
   .workspace :is(.role-editor, .role-section) {
     margin-block: 0.75rem;
   }
-  .workspace .teacher-student-form {
+  .workspace .teacher-student-form,
+  .workspace-content:has(> .student-scope-row > .student-scope) .panel.attendance-session {
     padding-inline-end: calc(3.25rem + var(--landscape-trailing-inset));
   }
   .workspace-loading aside {
@@ -2541,7 +2548,7 @@ button.student-score:focus-visible {
   .workspace-course-filters[data-teacher-roster='true'] .student-scope {
     grid-row: 1;
     grid-column: 1;
-    max-width: 40vw;
+    max-width: 42vw;
   }
   .workspace-course-filters[data-teacher-roster='true']:dir(rtl) .student-scope {
     grid-column: 3;

@@ -13,6 +13,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { projectEvents } from '../shared/ledger'
 import { recentAttendance } from './workspaceStudentSearch'
@@ -94,6 +95,14 @@ const QrScanner = lazy(() =>
     () => ({ default: ScannerUnavailable }),
   ),
 )
+
+const compactRosterFilters = '(max-width: 480px)'
+
+function subscribeToRosterFilterWidth(update: () => void) {
+  const media = window.matchMedia(compactRosterFilters)
+  media.addEventListener('change', update)
+  return () => media.removeEventListener('change', update)
+}
 
 function isAdminStudentEdit(query: ReturnType<typeof useQueryState>) {
   return (
@@ -537,6 +546,10 @@ function Notebook({
   const qrAttendance = query.view === 'qr-scanner'
   const tab = history ? 'history' : qrAttendance ? 'attendance' : query.tab
   const attendancePage = tab === 'attendance' || tab === 'summary'
+  const compactFilters = useSyncExternalStore(
+    subscribeToRosterFilterWidth,
+    () => window.matchMedia(compactRosterFilters).matches,
+  )
   useEffect(() => {
     if (query.view === 'history') {
       if (!administrator) setQuery({ view: 'notebook', tab: '' })
@@ -1306,6 +1319,7 @@ function Notebook({
                 }
               />
             </label>
+            {tab === 'roster' && language === 'ar' && compactFilters && scopePicker}
             <label className="max-w-[45%]">
               <span className={tab === 'roster' ? 'sr-only' : undefined}>{t('Group')}</span>
               <select
@@ -1333,7 +1347,7 @@ function Notebook({
               <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
             </button>
           </div>
-          {tab === 'roster' && language === 'ar' && scopePicker}
+          {tab === 'roster' && language === 'ar' && !compactFilters && scopePicker}
           {administrator && query.view === 'notebook' && tab === 'roster' && !query.course && (
             <label>
               {language === 'ar' ? 'حالة الطلاب' : 'Student status'}
