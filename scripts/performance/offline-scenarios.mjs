@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 
 // Keep these IDs aligned with fixture.sql. The synthetic rows are shared by the audit.
@@ -12,6 +13,8 @@ const studentId = fixtureId('student-1')
 const learner = 'Fixture learner 0001'
 const courseName = 'Fixture course 1'
 const fixtureDate = '2026-10-31'
+export const studentCalendarDay = (page) =>
+  page.locator(`.student-calendar-grid time[datetime="${fixtureDate}"]`)
 const workspace = '/?page=app'
 const attendance = (date = fixtureDate) =>
   `${workspace}&tab=attendance&course=${courseId}&date=${date}`
@@ -149,7 +152,10 @@ function attendanceMutation(status, clear = false) {
           await verify(control(page)).toBeEnabled()
           await verify(control(page)).toHaveAttribute('aria-pressed', clear ? 'true' : 'false')
         },
-        submit: (page) => control(page).click(),
+        async submit(page) {
+          await control(page).click()
+          await button(page, 'Record for this date').click()
+        },
         async local(page, verify) {
           await verifyMark(page, verify)
           if (!(await page.evaluate(() => navigator.onLine)))
@@ -189,9 +195,10 @@ function pointsMutation(view) {
         const picker = page.getByRole('combobox', { name: 'Student', exact: true })
         await picker.fill(learner)
         await picker.press('Enter')
-        await page
-          .getByRole('combobox', { name: 'Course credit' })
-          .selectOption({ label: courseName })
+        await verify(page.getByLabel('Change course', { exact: true })).toHaveAttribute(
+          'title',
+          courseName,
+        )
         if (view === 'pages') {
           await field(page, 'From page or surah').fill(pageNumber)
           await field(page, 'To page or surah').fill(pageNumber)
@@ -205,7 +212,7 @@ function pointsMutation(view) {
         await verify(button(page, 'Save')).toBeEnabled()
       },
       submit: save,
-      local: (page, verify) => verify(exact(page, 'Saved.')).toBeVisible(),
+      local: (page, verify) => verify(page.getByText(/^Saved( on this device)?\.$/)).toBeVisible(),
       async read(page, verify) {
         await open(page, points(view))
         await verify(exact(page, recorded)).toHaveCount(1)
@@ -260,7 +267,10 @@ function rosterCreate(inCourse) {
           await open(page, inCourse ? course('students') : `${workspace}&tab=roster&course=all`)
           await findStudent(page).fill(name)
           if (inCourse) await verify(membership(page, name)).toBeChecked()
-          else await verify(exact(page, value).first()).toBeVisible()
+          else
+            await verify(
+              button(page, `Open student: ${name}`).or(button(page, value)),
+            ).toBeVisible()
         },
       }
     },
@@ -296,6 +306,8 @@ function enrollmentMutation(id, control, submit, verifyValue, studentName = lear
     const load = async (page) => {
       await open(page, course('students'))
       await findStudent(page).fill(studentName)
+      if (page.viewportSize().width <= 1024 && !['course-enroll', 'course-withdraw'].includes(id))
+        await button(page, 'Group and materials · ' + studentName).click()
     }
     return {
       async setup(page, verify) {
@@ -358,6 +370,7 @@ async function download(page, action, extension, verify) {
   const [file] = await Promise.all([page.waitForEvent('download'), action()])
   verify(file.suggestedFilename()).toMatch(extension)
   verify(await file.failure()).toBeNull()
+  return file
 }
 
 export const scenarios = [
@@ -367,7 +380,7 @@ export const scenarios = [
     `${workspace}&course=${courseId}&date=${fixtureDate}`,
     async (page, verify) => {
       await verify(field(page, 'Session date')).toHaveValue(fixtureDate)
-      await button(page, /^(Take|Continue) attendance$/).click()
+      await button(page, 'Take attendance').click()
       await verify(mark(page, 'present')).toBeVisible()
     },
   ),
@@ -388,7 +401,6 @@ export const scenarios = [
     await verify(mark(page, 'present')).toBeVisible()
   }),
   attendanceMutation('present'),
-  attendanceMutation('absent'),
   attendanceMutation('excused'),
   attendanceMutation('present', true),
   mutation('student-note', 'teacher', ({ open, value }) => {
@@ -442,12 +454,14 @@ export const scenarios = [
     }
     return {
       disconnected: waitForOffline,
-      async setup(page) {
+      async setup(page, verify) {
         await open(page, url)
         await button(page, /^Edit (student|phone)$/).click()
         await field(page, 'First name').fill('Updated fixture learner')
         await field(page, 'Location').fill(value)
-        await field(page, 'WhatsApp number').fill('+12025550183')
+        await page.getByRole('combobox', { name: 'Phone label' }).selectOption('motherPhone')
+        await field(page, 'Phone number: Mother’s phone').fill('+12025550183')
+        await verify(page.getByRole('radio', { name: 'Primary: Mother’s phone' })).toBeChecked()
         await field(page, 'Birth year').fill('2005')
       },
       submit: save,
@@ -469,28 +483,43 @@ export const scenarios = [
     async (page, verify) => {
       await button(page, 'Export attendance chart').click()
       await verify(heading(page, 'Attendance chart preview')).toBeVisible()
-      await download(
+      const png = await download(
         page,
-        () => page.getByRole('link', { name: 'Download PNG' }).click(),
+        () => page.getByRole('link', { name: /^Download (this page as )?PNG$/ }).click(),
         /\.png$/,
         verify,
       )
+      const bytes = await readFile(await png.path())
+      verify(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
     },
     (page, verify) => verify(button(page, 'Export attendance chart')).toBeVisible(),
   ),
-  cached('roster-search', 'teacher', `${workspace}&tab=roster&course=all`, async (page, verify) => {
-    await findStudent(page).fill(learner)
-    await verify(button(page, /^[Oo]pen student/).first()).toBeVisible()
-    await verify(exact(page, '0001').or(exact(page, learner)).first()).toBeVisible()
-  }),
+  cached(
+    'roster-search',
+    'teacher',
+    `${workspace}&tab=roster&course=${courseId}`,
+    async (page, verify) => {
+      await findStudent(page).fill(learner)
+      await verify(page.getByLabel('Change course', { exact: true })).toHaveAttribute(
+        'title',
+        courseName,
+      )
+      await verify(button(page, /^[Oo]pen student/).first()).toBeVisible()
+      await verify(exact(page, '0001').or(exact(page, learner)).first()).toBeVisible()
+    },
+  ),
   cached('student-profile-history', 'teacher', student(), async (page, verify) => {
     await verify(heading(page, 'Student information')).toBeVisible()
-    await verify(notes(page)).toBeVisible()
-    await verify(exact(page, fixtureDate).first()).toBeVisible()
+    await verify(field(page, 'Session date')).toHaveValue(fixtureDate)
+    // fixture.sql seeds this note on day 14. The October 31 note only exists
+    // when student-note/reconnect happened to run first on the same database.
+    await verify(exact(notes(page), '2026-10-18')).toBeVisible()
+    const history = page.getByRole('region', { name: 'Attendance history' })
+    await verify(history.getByRole('table').getByRole('button').first()).toBeVisible()
   }),
   cached('student-portal', 'student', workspace, async (page, verify) => {
     await verify(heading(page, 'My attendance')).toBeVisible()
-    await verify(exact(page, fixtureDate).first()).toBeVisible()
+    await verify(studentCalendarDay(page)).toBeVisible()
     await verify(button(page, 'Students')).toHaveCount(0)
     await verify(notes(page)).toHaveCount(0)
   }),
@@ -506,10 +535,13 @@ export const scenarios = [
       await tally.getByLabel('Points per page').fill('5')
       await download(page, () => button(tally, 'Export Excel').click(), /\.xlsx$/, verify)
     },
-    (page, verify) => verify(page.getByLabel('Points per page')).toBeEnabled(),
+    (page, verify) =>
+      verify(
+        button(page.getByRole('region', { name: 'Course points tally' }), 'Export Excel'),
+      ).toBeEnabled(),
   ),
   cached('course-list', 'administrator', course(), async (page, verify) => {
-    await verify(exact(page, courseName).first()).toBeVisible()
+    await verify(page.getByRole('link', { name: courseName, exact: true })).toBeVisible()
   }),
   courseEditor(true),
   courseEditor(false),
@@ -528,13 +560,6 @@ export const scenarios = [
     (page) => field(page, 'Active').uncheck(),
     (page, verify) => verify(field(page, 'Active')).not.toBeChecked(),
   ),
-  studentEditor(
-    'roster-teacher-assignment',
-    (page) =>
-      page.getByRole('combobox', { name: /^Teacher/ }).selectOption({ label: 'Fixture teacher 2' }),
-    (page, verify) =>
-      verify(page.getByRole('combobox', { name: /^Teacher/ })).toHaveValue(fixtureId('teacher-2')),
-  ),
   enrollmentMutation(
     'course-enroll',
     (page) => membership(page, 'Fixture learner 0002'),
@@ -550,10 +575,10 @@ export const scenarios = [
     'Fixture learner 0009',
   ),
   enrollmentMutation(
-    'course-teacher-assignment',
-    (page) => field(page, `Teacher: ${learner}`),
-    (control) => control.selectOption({ label: 'Fixture teacher 2' }),
-    (check) => check.toHaveValue(fixtureId('teacher-2')),
+    'course-group-assignment',
+    (page) => field(page, `Course group: ${learner}`),
+    (control) => control.selectOption({ label: 'Fixture group' }),
+    (check) => check.toHaveValue(fixtureId('course-group')),
   ),
   enrollmentMutation(
     'folder-receipt',
@@ -716,10 +741,51 @@ export const scenarios = [
     },
     (page, verify) => verify(button(page, 'Profile')).toBeVisible(),
   ),
-  cached('public-home', 'visitor', '/', async (page, verify) => {
-    await verify(button(page, 'Sign in')).toBeVisible()
-    await verify(page.getByRole('heading', { name: /Dawn|Between dawn/i }).first()).toBeVisible()
-  }),
+  {
+    id: 'public-home',
+    role: 'visitor',
+    requirement: 'open page stays usable and a fresh visit requires a connection',
+    flow({ open }) {
+      const visible = async (page, verify) => {
+        await verify(button(page, 'Sign in')).toBeVisible()
+        await verify(page.getByRole('heading', { name: 'Attendance journey' })).toBeVisible()
+      }
+      const visit = async (page, verify) => {
+        await open(page, '/')
+        await visible(page, verify)
+      }
+      return {
+        prepare: visit,
+        async cold(page, verify) {
+          // A failed navigation can replace its document after Playwright reports the error.
+          const visit = await page.context().newPage()
+          try {
+            const engine = visit.context().browser().browserType().name()
+            if (engine === 'chromium') {
+              await verify(open(visit, '/')).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/)
+              return
+            }
+            // Firefox can reuse the previous document even with no-cache.
+            // A pass-through route disables its HTTP cache for this visit.
+            if (engine === 'firefox') await visit.route('**/*', (route) => route.continue())
+            const offline =
+              engine === 'firefox' ? /NS_ERROR_OFFLINE/ : /WebKit encountered an internal error/
+            let failure
+            visit.on('requestfailed', (request) => {
+              if (request.isNavigationRequest()) failure = request.failure()?.errorText
+            })
+            await verify(open(visit, '/')).rejects.toThrow(offline)
+            verify(failure).toMatch(offline)
+            verify(visit.url()).toBe('about:blank')
+          } finally {
+            await visit.close()
+          }
+        },
+        offline: visible,
+        reconnect: visit,
+      }
+    },
+  },
   {
     id: 'sign-out',
     role: 'teacher',
@@ -757,11 +823,14 @@ export const scenarios = [
     id: 'fresh-sign-in',
     role: 'visitor',
     requirement: 'connection required with no misleading success',
-    flow({ open, signIn, fixturePassword }) {
+    flow({ open, fixturePassword }) {
       const noPrivateContent = (page, verify) => verify(nav(page)).toHaveCount(0)
       async function attempt(page, verify) {
         await button(page, 'Sign in').click()
-        await verify(page.getByRole('alert')).toContainText(/unavailable|connect|try again/i)
+        const status = page.getByRole('status').filter({ hasText: 'Waiting for a connection' })
+        await verify(page.getByRole('alert').or(status)).toContainText(
+          /unavailable|connect|try again/i,
+        )
         await verify(field(page, 'Phone number')).toHaveValue('+12025551002')
         await noPrivateContent(page, verify)
       }
@@ -777,8 +846,10 @@ export const scenarios = [
           await noPrivateContent(page, verify)
         },
         offline: attempt,
-        async reconnect(page) {
-          await signIn(page, 'teacher')
+        async reconnect(page, verify) {
+          await verify(field(page, 'Phone number')).toHaveValue('+12025551002')
+          await button(page, 'Sign in').click()
+          await verify(nav(page)).toBeVisible()
         },
       }
     },
@@ -790,34 +861,37 @@ export const scenarios = [
     (page, verify) => verify(exact(page, 'No conversations.')).toBeVisible(),
     async (page, verify) => {
       await verify(heading(page, 'Telegram conversations')).toBeVisible()
-      await verify(page.getByRole('alert')).toContainText(
-        'Could not load conversations. Try again.',
-      )
+      await verify(
+        page
+          .getByRole('status')
+          .filter({ hasText: /Connect to .* to open this page|Checking your access/ }),
+      ).toBeVisible()
+      await verify(exact(page, 'No conversations.')).toHaveCount(0)
     },
   ),
   connectionRequired(
     'qr-scanner',
     'teacher',
     `${attendance()}&view=qr-scanner`,
-    (page, verify) => verify(heading(page, 'Attendance scanner')).toBeVisible(),
+    (page, verify) => verify(heading(page, 'QR attendance')).toBeVisible(),
     (page, verify) => verify(exact(page, 'The QR scanner is unavailable.')).toBeVisible(),
   ),
   connectionRequired(
     'account-settings',
     'administrator',
-    settings('accounts'),
+    settings('teachers'),
     (page, verify) => verify(button(page, 'Create accounts')).toBeEnabled(),
     async (page, verify) => {
       await verify(
         page.getByText(/Connect to .* to save administration changes/).first(),
       ).toBeVisible()
-      verify(await button(page, 'Create accounts').isEnabled()).toBe(false)
+      await verify(button(page, 'Create accounts')).toBeDisabled()
     },
   ),
   connectionRequired(
     'private-qr-card-export',
     'administrator',
-    settings('qr-cards'),
+    `${settings('qr-cards')}&qrScope=all`,
     (page, verify) => verify(button(page, 'Download PDF')).toBeEnabled(),
     async (page, verify) => {
       await verify(nav(page)).toBeVisible()

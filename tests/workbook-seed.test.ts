@@ -162,7 +162,8 @@ test.skipIf(!testDatabase)(
       await expect(saveSeed(client, plan, 'append-points')).rejects.toThrow('conflicting events')
       await saveSeed(client, plan, 'reset-dev')
       expect(await count('SELECT count(*)::int AS count FROM events')).toBe(5)
-      expect(await count('SELECT count(*)::int AS count FROM app_accounts')).toBe(1)
+      expect(await count('SELECT count(*)::int AS count FROM app_accounts')).toBe(3)
+      expect(await count('SELECT count(*)::int AS count FROM neon_auth."user"')).toBe(2)
       const resetGroup = await client.query<{ teacher_id: string }>('SELECT teacher_id FROM groups')
       expect(resetGroup.rows[0].teacher_id).toBe(teacherId)
 

@@ -28,7 +28,7 @@ pub(crate) async fn page(request: Request, secret: &str) -> Response {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
     let nonce = STANDARD.encode(nonce);
-    let body = include_str!("mcp_consent.html")
+    let body = ashbal_common::site_html(include_str!("mcp_consent.html"))
         .replace("__ASHBAL_CSP_NONCE__", &nonce)
         .replace(
             "__ASHBAL_IS_CONSENT__",

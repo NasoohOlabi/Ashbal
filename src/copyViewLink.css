@@ -1,8 +1,9 @@
 .copy-view-link {
+  visibility: var(--copy-view-visibility, inherit);
   position: fixed;
   z-index: 32;
   inset-inline-end: 16px;
-  inset-block-end: max(16px, env(safe-area-inset-bottom));
+  inset-block-end: var(--copy-view-bottom, max(16px, env(safe-area-inset-bottom)));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -30,7 +31,7 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #393d28;
+  color: var(--site-nav);
   box-shadow: none;
   cursor: pointer;
 }
@@ -58,8 +59,8 @@
 }
 
 .copy-view-link > button.is-copied::before {
-  border-color: #393d28;
-  background: #393d28;
+  border-color: var(--site-nav);
+  background: var(--site-nav);
 }
 
 .copy-view-status {
@@ -78,7 +79,7 @@
   border: 1px solid #d9d5c0;
   border-radius: 16px;
   background: white;
-  color: #343a28;
+  color: var(--site-ink);
   box-shadow: 0 10px 28px #00383f2e;
 }
 
@@ -100,13 +101,29 @@
 }
 
 @media (max-width: 700px) {
-  .ashbal-site:has(.workspace-rail) .copy-view-link {
-    inset-block-end: calc(72px + env(safe-area-inset-bottom));
+  .ashbal-site:has(.workspace-rail) {
+    --copy-view-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+  /* Student labels can wrap to three lines on narrow phones. */
+  .ashbal-site:has(.workspace-rail nav[data-student='true'][data-guardian='false']) {
+    --copy-view-bottom: calc(100px + env(safe-area-inset-bottom));
   }
 }
 
-body:has(dialog[open]) .copy-view-link {
-  visibility: hidden;
+@media (orientation: landscape) and (height < 480px) and (width >= 500px) {
+  .ashbal-site:has(.workspace-rail) {
+    --copy-view-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .copy-view-link > button {
+    width: 48px;
+    height: 48px;
+  }
+}
+
+/* Keep :has() on the subject. A descendant selector made Chromium restyle the
+   entire roster whenever a checkmark or correction button was inserted. */
+body:has(dialog[open]) {
+  --copy-view-visibility: hidden;
 }
 
 :root[data-theme='dark'] .copy-view-link > button {

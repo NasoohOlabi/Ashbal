@@ -24,7 +24,7 @@ const attendanceSchema = z.object({
   date,
   status: persistedStatusSchema.nullable(),
 })
-const projectedAttendanceSchema = attendanceSchema.extend({ status: statusSchema })
+export const projectedAttendanceSchema = attendanceSchema.extend({ status: statusSchema })
 const noteSchema = z.object({
   kind: z.literal('note'),
   studentId: z.union([id, z.literal('')]),
@@ -53,7 +53,7 @@ export const eventSchema = z.object({
 })
 export type LedgerEvent = z.infer<typeof eventSchema>
 export type Payload = z.infer<typeof payloadSchema>
-export type Student = z.infer<typeof studentSchema> & { groupName?: string }
+export type Student = z.infer<typeof studentSchema> & { groupName?: string | undefined }
 export type Attendance = z.infer<typeof projectedAttendanceSchema>
 export type Status = z.infer<typeof statusSchema>
 type AttendanceScope = Pick<Attendance, 'studentId' | 'enrollmentId' | 'date'>

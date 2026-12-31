@@ -56,6 +56,22 @@ test('a code arriving during authorization discovery is not replaced', async () 
   }
 })
 
+function oauthDiscovery(url: string) {
+  if (url.endsWith('/.well-known/oauth-protected-resource/mcp'))
+    return Response.json({
+      resource: 'https://ashbal.example/mcp',
+      authorization_servers: ['https://ashbal.example/api/auth'],
+    })
+  if (url.includes('/.well-known/oauth-authorization-server'))
+    return Response.json({
+      issuer: 'https://ashbal.example/api/auth',
+      authorization_endpoint: 'https://ashbal.example/authorize',
+      token_endpoint: 'https://ashbal.example/token',
+      registration_endpoint: 'https://ashbal.example/register',
+    })
+  return undefined
+}
+
 test('repeated navigation preserves browser authorization and the pending private code', async () => {
   const { createWorker } = await import('../telegram/runtime')
   const directory = mkdtempSync(join(tmpdir(), 'ashbal-link-'))
@@ -64,18 +80,8 @@ test('repeated navigation preserves browser authorization and the pending privat
   globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
-    if (url.endsWith('/.well-known/oauth-protected-resource/mcp'))
-      return Response.json({
-        resource: 'https://ashbal.example/mcp',
-        authorization_servers: ['https://ashbal.example/api/auth'],
-      })
-    if (url.includes('/.well-known/oauth-authorization-server'))
-      return Response.json({
-        issuer: 'https://ashbal.example/api/auth',
-        authorization_endpoint: 'https://ashbal.example/authorize',
-        token_endpoint: 'https://ashbal.example/token',
-        registration_endpoint: 'https://ashbal.example/register',
-      })
+    const discovery = oauthDiscovery(url)
+    if (discovery) return discovery
     if (url.endsWith('/register')) return Response.json({ client_id: 'synthetic-client' })
     if (url.endsWith('/token') && tokenFails) return new Response(null, { status: 503 })
     if (url.endsWith('/token'))
@@ -309,18 +315,8 @@ test('private updates use bound, single-use choices and never replay a duplicate
   globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
-    if (url.endsWith('/.well-known/oauth-protected-resource/mcp'))
-      return Response.json({
-        resource: 'https://ashbal.example/mcp',
-        authorization_servers: ['https://ashbal.example/api/auth'],
-      })
-    if (url.includes('/.well-known/oauth-authorization-server'))
-      return Response.json({
-        issuer: 'https://ashbal.example/api/auth',
-        authorization_endpoint: 'https://ashbal.example/authorize',
-        token_endpoint: 'https://ashbal.example/token',
-        registration_endpoint: 'https://ashbal.example/register',
-      })
+    const discovery = oauthDiscovery(url)
+    if (discovery) return discovery
     if (url.endsWith('/register')) return Response.json({ client_id: 'synthetic-client' })
     if (new URL(url).origin === 'https://api.telegram.org') {
       deliveries.push({ method: url.split('/').at(-1), ...body })
@@ -473,18 +469,8 @@ test.each(['en', 'ar'])('phone button accepts its own native contact in %s', asy
   globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
-    if (url.endsWith('/.well-known/oauth-protected-resource/mcp'))
-      return Response.json({
-        resource: 'https://ashbal.example/mcp',
-        authorization_servers: ['https://ashbal.example/api/auth'],
-      })
-    if (url.includes('/.well-known/oauth-authorization-server'))
-      return Response.json({
-        issuer: 'https://ashbal.example/api/auth',
-        authorization_endpoint: 'https://ashbal.example/authorize',
-        token_endpoint: 'https://ashbal.example/token',
-        registration_endpoint: 'https://ashbal.example/register',
-      })
+    const discovery = oauthDiscovery(url)
+    if (discovery) return discovery
     if (url.endsWith('/register')) return Response.json({ client_id: 'client' })
     if (url.endsWith('/api/telegram/student')) {
       requests.push(body)

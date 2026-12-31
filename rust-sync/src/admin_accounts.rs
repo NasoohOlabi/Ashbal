@@ -8,15 +8,18 @@ use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
 use crate::{
+    access,
     auth_browser::phone,
-    credentials,
+    auth_invite_link, credentials,
     ledger::{iso_datetime, js_trim, valid_uuid},
     roster_admin,
     staff_reads::admin_board,
     writes::{Error, StudentNameError},
 };
 
+const FAMILY: &str = "/api/admin/accounts/family";
 const INVITE: &str = "/api/admin/accounts/invite";
+const REISSUE: &str = "/api/admin/accounts/reissue-invitation";
 const INVITE_MESSAGE: &str = "/api/admin/accounts/invite-message";
 const VERIFY_PHONE: &str = "/api/admin/accounts/verify-phone";
 const GRANT: &str = "/api/admin/accounts/grant";
@@ -25,8 +28,14 @@ const DELETE: &str = "/api/admin/accounts/delete";
 const RESET: &str = "/api/admin/accounts/reset-password";
 const GENERATED_RESET: &str = "/api/admin/accounts/reset-password-generated";
 
+#[cfg(test)]
+#[path = "admin_accounts/roster_tests.rs"]
+mod roster_tests;
+
 pub(crate) const PATHS: &[&str] = &[
+    FAMILY,
     INVITE,
+    REISSUE,
     INVITE_MESSAGE,
     VERIFY_PHONE,
     GRANT,
@@ -87,7 +96,7 @@ struct Invitation {
     last_name: String,
     role: Role,
     phone: String,
-    temporary_password: String,
+    code: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -166,6 +175,22 @@ struct AccountInput {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct RoleChange {
+    auth_user_id: String,
+    role: Role,
+    active: Option<bool>,
+    #[serde(default, deserialize_with = "provided_expiry")]
+    expires_at: Option<Expiry>,
+}
+
+fn provided_expiry<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Expiry>, D::Error> {
+    Expiry::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct PasswordInput {
     auth_user_id: String,
     password: String,
@@ -224,7 +249,16 @@ async fn hash(password: &str) -> Result<String, Error> {
 pub(crate) async fn lock_auth(tx: &Transaction<'_>, path: &str) -> Result<(), Error> {
     if matches!(
         path,
-        INVITE | VERIFY_PHONE | RESET | GENERATED_RESET | DELETE
+        FAMILY
+            | INVITE
+            | REISSUE
+            | VERIFY_PHONE
+            | GRANT
+            | RESET
+            | GENERATED_RESET
+            | DISABLE
+            | DELETE
+            | "/api/me/profile"
     ) {
         tx.query_one(
             "SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))",
@@ -342,8 +376,6 @@ async fn invite(
             }
             (None, None)
         };
-        let password = temporary_password()?;
-        let hash = hash(&password).await?;
         let user: String = tx
             .query_one(
                 r#"WITH identity AS (SELECT gen_random_uuid() AS id)
@@ -355,9 +387,9 @@ async fn invite(
             .await?
             .get(0);
         tx.execute(
-            r#"INSERT INTO neon_auth.account (id, "accountId", "providerId", "userId", password)
-               VALUES (gen_random_uuid(), $1, 'credential', $1::text::uuid, $2)"#,
-            &[&user, &hash],
+            r#"INSERT INTO neon_auth.account ("accountId", "providerId", "userId")
+               VALUES ($1, 'credential', $1::text::uuid)"#,
+            &[&user],
         )
         .await?;
         match role {
@@ -367,8 +399,8 @@ async fn invite(
                     VALUES (gen_random_uuid(), $1, $2, $3, NULL, $7, $8) RETURNING id
                  )
                  INSERT INTO app_accounts
-                    (auth_user_id, role, student_id, invitation_request_id, verified_phone, invitation_requires_setup)
-                 SELECT $4, 'student', id, $5::text::uuid, $6, true FROM profile",
+                    (auth_user_id, role, student_id, invitation_request_id, verified_phone)
+                 SELECT $4, 'student', id, $5::text::uuid, $6 FROM profile",
                 &[&name, &first, &last, &user, &request, &phone, &father, &year],
             ).await?,
             Role::Teacher | Role::Administrator => tx.execute(
@@ -377,8 +409,8 @@ async fn invite(
                     VALUES (gen_random_uuid(), $1, $2, 'read_write') RETURNING id
                  )
                  INSERT INTO app_accounts
-                    (auth_user_id, role, teacher_id, invitation_request_id, verified_phone, invitation_requires_setup)
-                 SELECT $1, $3, id, $4::text::uuid, $5, true FROM profile",
+                    (auth_user_id, role, teacher_id, invitation_request_id, verified_phone)
+                 SELECT $1, $3, id, $4::text::uuid, $5 FROM profile",
                 &[&user, &name, &role.name(), &request, &phone],
             ).await?,
         };
@@ -387,7 +419,7 @@ async fn invite(
             last_name: last.to_owned(),
             role,
             phone,
-            temporary_password: password,
+            code: auth_invite_link::issue(tx, &user).await?,
         });
     }
     let invitations = Invitations { invitations };
@@ -415,6 +447,58 @@ async fn invite(
             duplicate_candidates,
         ))
     }
+}
+
+async fn reissue(tx: &Transaction<'_>, subject: &str, data: AccountInput) -> Result<Value, Error> {
+    let target = other_account(&data.auth_user_id, subject, 256)?;
+    if !valid_uuid(target) || access::load(tx, target).await?.is_none() {
+        return Err(Error::Invalid);
+    }
+    let account = tx
+        .query_opt(
+            r#"SELECT u.name, a.role, a.verified_phone FROM app_accounts a
+           JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+           WHERE a.auth_user_id = $1"#,
+            &[&target],
+        )
+        .await?
+        .ok_or(Error::Invalid)?;
+    let credentials = tx
+        .query(
+            r#"SELECT "accountId" FROM neon_auth.account
+           WHERE "userId" = $1::text::uuid AND "providerId" = 'credential' FOR UPDATE"#,
+            &[&target],
+        )
+        .await?;
+    if credentials.is_empty() {
+        tx.execute(
+            r#"INSERT INTO neon_auth.account ("accountId", "providerId", "userId")
+               VALUES ($1, 'credential', $1::text::uuid)"#,
+            &[&target],
+        )
+        .await?;
+    } else if credentials.len() == 1 && credentials[0].get::<_, &str>(0) == target {
+        tx.execute(
+            r#"UPDATE neon_auth.account SET password = NULL, "updatedAt" = now()
+               WHERE "userId" = $1::text::uuid AND "providerId" = 'credential' AND "accountId" = $1"#,
+            &[&target],
+        ).await?;
+    } else {
+        return Err(Error::Invalid);
+    }
+    tx.execute(
+        "UPDATE app_accounts SET invitation_requires_setup = false,
+           invitation_request_id = COALESCE(invitation_request_id, gen_random_uuid())
+         WHERE auth_user_id = $1",
+        &[&target],
+    )
+    .await?;
+    revoke_access(tx, target, true).await?;
+    let code = auth_invite_link::issue(tx, target).await?;
+    Ok(json!({"invitations": [{
+        "firstName": account.get::<_, &str>(0), "lastName": "",
+        "role": account.get::<_, &str>(1), "phone": account.get::<_, Option<&str>>(2).unwrap_or_default(), "code": code
+    }]}))
 }
 
 fn receipt_id(subject: &str, request: &str) -> String {
@@ -471,9 +555,7 @@ fn open(secret: &str, subject: &str, request: &str, encoded: &str) -> Result<Val
     let plain = receipt_key(secret)?
         .open_in_place(nonce, receipt_aad(subject, request), &mut bytes)
         .map_err(|_| internal("Invitation receipt authentication failed"))?;
-    let invitations: Invitations = serde_json::from_slice(plain)
-        .map_err(|_| internal("Invalid invitation receipt content"))?;
-    Ok(json!(invitations))
+    serde_json::from_slice(plain).map_err(|_| internal("Invalid invitation receipt content"))
 }
 
 async fn reveal(
@@ -493,7 +575,10 @@ async fn reveal(
         )
         .await?
         .ok_or(Error::NotFound)?;
-    open(secret, subject, &body.request_id, row.get(0))
+    let decoded = open(secret, subject, &body.request_id, row.get(0))?;
+    let invitations =
+        serde_json::from_value::<Invitations>(decoded).map_err(|_| Error::NotFound)?;
+    Ok(json!(invitations))
 }
 
 async fn verify_phone(
@@ -515,9 +600,9 @@ async fn verify_phone(
     let changed = tx.execute(
         "UPDATE app_accounts a SET verified_phone = $2
          WHERE auth_user_id = $1 AND active AND (expires_at IS NULL OR expires_at > now())
-         AND ((role = 'student' AND EXISTS (SELECT 1 FROM students s WHERE s.id = a.student_id AND s.active))
+         AND ((role = 'student' AND EXISTS (SELECT 1 FROM students s WHERE s.id = a.student_id AND s.active AND s.deleted_at IS NULL))
            OR (role IN ('teacher', 'administrator') AND EXISTS (
-               SELECT 1 FROM teachers t WHERE t.id = a.teacher_id AND t.active
+               SELECT 1 FROM teachers t WHERE t.id = a.teacher_id AND t.active AND t.archived_at IS NULL
                AND (t.expires_at IS NULL OR t.expires_at > now()))))",
         &[&target, &phone],
     ).await?;
@@ -526,6 +611,7 @@ async fn verify_phone(
     }
     if row.get::<_, Option<&str>>(0) != Some(phone.as_str()) {
         revoke_access(tx, target, true).await?;
+        auth_invite_link::revoke(tx, target).await?;
     }
     Ok(())
 }
@@ -535,7 +621,131 @@ enum GrantTarget<'a> {
     Staff { role: Role, name: &'a str },
 }
 
+async fn lock_teacher_group(tx: &Transaction<'_>) -> Result<(), Error> {
+    tx.query_one(
+        "SELECT pg_advisory_xact_lock(hashtextextended('ashbal:teacher-group', 0))",
+        &[],
+    )
+    .await?;
+    Ok(())
+}
+
+async fn student_profile(tx: &Transaction<'_>, id: &str) -> Result<(), Error> {
+    tx.query_opt(
+        "SELECT id FROM students WHERE id = $1::text::uuid AND deleted_at IS NULL FOR SHARE",
+        &[&id],
+    )
+    .await?
+    .ok_or(Error::Conflict)?;
+    Ok(())
+}
+
+async fn staff_profile(
+    tx: &Transaction<'_>,
+    user: &str,
+    teacher: Option<&str>,
+    name: &str,
+) -> Result<String, Error> {
+    let teacher = match teacher {
+        Some(teacher) => teacher.to_owned(),
+        None => tx
+            .query_one(
+                "INSERT INTO teachers (id, auth_user_id, name, access_mode)
+             VALUES (gen_random_uuid(), $1, left(btrim($2), 100), 'read_write')
+             ON CONFLICT (auth_user_id) DO UPDATE SET auth_user_id = EXCLUDED.auth_user_id
+             RETURNING id::text",
+                &[&user, &name],
+            )
+            .await?
+            .get(0),
+    };
+    tx.query_opt(
+        "SELECT id FROM teachers WHERE id = $1::text::uuid AND archived_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM app_accounts WHERE teacher_id = teachers.id AND auth_user_id <> $2)
+         FOR UPDATE",
+        &[&teacher, &user],
+    )
+    .await?
+    .ok_or(Error::Conflict)?;
+    Ok(teacher)
+}
+
+async fn change_role(tx: &Transaction<'_>, subject: &str, data: RoleChange) -> Result<(), Error> {
+    let user = other_account(&data.auth_user_id, subject, 256)?;
+    if data.active == Some(false) {
+        return Err(Error::Invalid);
+    }
+    let expiry = data.expires_at.as_ref().map(Expiry::date).transpose()?;
+    lock_teacher_group(tx).await?;
+    lock_id(tx, user).await?;
+    let account = tx.query_opt(
+        r#"SELECT a.role, a.teacher_id::text, a.student_id::text,
+                  COALESCE(CASE WHEN a.role = 'student' THEN s.name ELSE t.name END, u.name),
+                  CASE WHEN a.role = 'student' THEN s.deleted_at IS NULL ELSE t.archived_at IS NULL END
+           FROM app_accounts a JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+           LEFT JOIN students s ON s.id = a.student_id LEFT JOIN teachers t ON t.id = a.teacher_id
+           WHERE a.auth_user_id = $1 FOR UPDATE OF a"#,
+        &[&user],
+    ).await?.ok_or(Error::Invalid)?;
+    let previous: &str = account.get(0);
+    let mut teacher: Option<String> = account.get(1);
+    let mut student: Option<String> = account.get(2);
+    let name: &str = account.get(3);
+    if !account.get::<_, bool>(4) {
+        return Err(Error::Conflict);
+    }
+    let enable = data.active == Some(true);
+    let role = data.role.name();
+    match data.role {
+        Role::Student => {
+            if let Some(student) = &student {
+                student_profile(tx, student).await?;
+            } else {
+                student = Some(tx.query_one(
+                    "INSERT INTO students (id, name) VALUES (gen_random_uuid(), left($1, 200)) RETURNING id::text",
+                    &[&name],
+                ).await?.get(0));
+            }
+        }
+        Role::Teacher | Role::Administrator => {
+            let id = staff_profile(tx, user, teacher.as_deref(), name).await?;
+            if enable || expiry.is_some() || role == "administrator" {
+                tx.execute(
+                    "UPDATE teachers SET active = active OR $2,
+                      expires_at = CASE WHEN $3 THEN $4::text::timestamptz ELSE expires_at END,
+                      access_mode = CASE WHEN $5 THEN 'read_write' ELSE access_mode END
+                     WHERE id = $1::text::uuid",
+                    &[
+                        &id,
+                        &enable,
+                        &expiry.is_some(),
+                        &expiry.flatten(),
+                        &(role == "administrator"),
+                    ],
+                )
+                .await?;
+            }
+            teacher = Some(id);
+        }
+    }
+    tx.execute(
+        "UPDATE app_accounts SET role = $2, teacher_id = $3::text::uuid, student_id = $4::text::uuid,
+           active = active OR $5,
+           expires_at = CASE WHEN $6 THEN $7::text::timestamptz ELSE expires_at END
+         WHERE auth_user_id = $1",
+        &[&user, &role, &teacher, &student, &enable, &expiry.is_some(), &expiry.flatten()],
+    ).await?;
+    if role != previous {
+        auth_invite_link::revoke(tx, user).await?;
+        revoke_access(tx, user, false).await?;
+    }
+    Ok(())
+}
+
 async fn grant(tx: &Transaction<'_>, subject: &str, mut body: Value) -> Result<(), Error> {
+    if let Ok(change) = serde_json::from_value::<RoleChange>(body.clone()) {
+        return change_role(tx, subject, change).await;
+    }
     if let Some(mode) = body
         .as_object_mut()
         .and_then(|object| object.remove("mode"))
@@ -581,11 +791,7 @@ async fn grant(tx: &Transaction<'_>, subject: &str, mut body: Value) -> Result<(
     };
     let user = other_account(user, subject, 256)?;
     // Teacher archive and group reassignment use the same lock before taking row locks.
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('ashbal:teacher-group', 0))",
-        &[],
-    )
-    .await?;
+    lock_teacher_group(tx).await?;
     lock_id(tx, user).await?;
     if tx
         .query_opt(
@@ -597,47 +803,51 @@ async fn grant(tx: &Transaction<'_>, subject: &str, mut body: Value) -> Result<(
     {
         return Err(Error::Invalid);
     }
-    tx.query_opt(
-        "SELECT auth_user_id FROM app_accounts WHERE auth_user_id = $1 FOR UPDATE",
+    let current = tx.query_opt(
+        "SELECT role, teacher_id::text, student_id::text FROM app_accounts WHERE auth_user_id = $1 FOR UPDATE",
         &[&user],
     )
     .await?;
-    let (role, teacher, student) =
-        match target {
-            GrantTarget::Student(student) => {
-                if tx
-                    .query_opt(
-                        "SELECT id FROM students WHERE id = $1::text::uuid FOR SHARE",
-                        &[&student],
-                    )
-                    .await?
-                    .is_none()
-                {
-                    return Err(Error::Invalid);
-                }
-                // An explicit new grant can replace the inactive link left by a deleted login.
-                tx.execute(
-                    r#"DELETE FROM app_accounts a WHERE a.student_id = $1::text::uuid
-                       AND NOT a.active AND NOT EXISTS (
-                           SELECT 1 FROM neon_auth."user" u WHERE u.id::text = a.auth_user_id
-                       )"#,
-                    &[&student],
+    let mut teacher = current
+        .as_ref()
+        .and_then(|row| row.get::<_, Option<String>>(1));
+    let mut student = current
+        .as_ref()
+        .and_then(|row| row.get::<_, Option<String>>(2));
+    let role = match target {
+        GrantTarget::Student(id) => {
+            if student
+                .as_deref()
+                .is_some_and(|existing| !existing.eq_ignore_ascii_case(id))
+            {
+                return Err(Error::Conflict);
+            }
+            let released: bool = tx
+                .query_one(
+                    "SELECT ashbal_release_unused_roster_student($1::text::uuid, $2)",
+                    &[&id, &user],
                 )
-                .await?;
-                (Role::Student, None, Some(student))
+                .await?
+                .get(0);
+            if !released {
+                return Err(Error::Conflict);
             }
-            GrantTarget::Staff { role, name } => {
-                let teacher: String = tx.query_opt(
-                "INSERT INTO teachers (id, auth_user_id, name, active, access_mode, expires_at)
-                 VALUES (gen_random_uuid(), $1, $2, true, 'read_write', $3::text::timestamptz)
-                 ON CONFLICT (auth_user_id) DO UPDATE SET name = EXCLUDED.name, active = true,
-                    access_mode = EXCLUDED.access_mode, expires_at = EXCLUDED.expires_at
-                    WHERE teachers.archived_at IS NULL RETURNING id::text",
-                &[&user, &name, &expiry],
-            ).await?.ok_or(Error::Conflict)?.get(0);
-                (role, Some(teacher), None)
-            }
-        };
+            student_profile(tx, id).await?;
+            student = Some(id.to_owned());
+            Role::Student
+        }
+        GrantTarget::Staff { role, name } => {
+            let id = staff_profile(tx, user, teacher.as_deref(), name).await?;
+            tx.execute(
+                "UPDATE teachers SET name = $2, active = true, access_mode = 'read_write',
+                   expires_at = $3::text::timestamptz WHERE id = $1::text::uuid",
+                &[&id, &name, &expiry],
+            )
+            .await?;
+            teacher = Some(id);
+            role
+        }
+    };
     tx.execute(
         "INSERT INTO app_accounts (auth_user_id, role, teacher_id, student_id, active, expires_at)
          VALUES ($1, $2, $3::text::uuid, $4::text::uuid, true, $5::text::timestamptz)
@@ -645,6 +855,9 @@ async fn grant(tx: &Transaction<'_>, subject: &str, mut body: Value) -> Result<(
             student_id = EXCLUDED.student_id, active = true, expires_at = EXCLUDED.expires_at",
         &[&user, &role.name(), &teacher, &student, &expiry],
     ).await?;
+    if current.is_some_and(|row| row.get::<_, &str>(0) != role.name()) {
+        auth_invite_link::revoke(tx, user).await?;
+    }
     revoke_access(tx, user, false).await
 }
 
@@ -683,6 +896,7 @@ async fn reset(
         return Err(Error::Invalid);
     }
     revoke_access(tx, target, true).await?;
+    auth_invite_link::revoke(tx, target).await?;
     Ok(result)
 }
 
@@ -699,15 +913,8 @@ async fn delete_account(tx: &Transaction<'_>, target: &str) -> Result<(), Error>
     {
         return Ok(());
     }
-    // The inactive link also prevents a deleted student from regaining access through roster-phone lookup.
-    tx.execute(
-        "UPDATE app_accounts SET active = false, verified_phone = NULL, invitation_username = NULL,
-         invitation_phone = NULL, invitation_birth_date = NULL, invitation_requires_setup = false
-         WHERE auth_user_id = $1",
-        &[&target],
-    )
-    .await?;
     revoke_access(tx, target, true).await?;
+    auth_invite_link::revoke(tx, target).await?;
     tx.execute(
         r#"DELETE FROM neon_auth."oauthAccessToken" WHERE "userId"::text = $1 OR "refreshId" IN (
            SELECT id FROM neon_auth."oauthRefreshToken" WHERE "userId"::text = $1
@@ -735,6 +942,8 @@ async fn delete_account(tx: &Transaction<'_>, target: &str) -> Result<(), Error>
         &[&target],
     )
     .await?;
+    tx.query_one("SELECT ashbal_replace_roster_identity($1)", &[&target])
+        .await?;
     Ok(())
 }
 
@@ -746,7 +955,16 @@ pub(crate) async fn apply(
     delivery: InvitationDelivery<'_>,
 ) -> Result<Value, Error> {
     match path {
+        FAMILY if matches!(delivery, InvitationDelivery::Browser(_)) => {
+            return crate::guardian::manage(tx, body).await;
+        }
         INVITE => return invite(tx, subject, input(body)?, delivery).await,
+        REISSUE => {
+            if !matches!(delivery, InvitationDelivery::Browser(_)) {
+                return Err(Error::Forbidden);
+            }
+            return reissue(tx, subject, input(body)?).await;
+        }
         INVITE_MESSAGE => {
             let InvitationDelivery::Browser(secret) = delivery else {
                 return Err(Error::NotFound);
@@ -765,6 +983,7 @@ pub(crate) async fn apply(
             )
             .await?;
             revoke_access(tx, target, false).await?;
+            auth_invite_link::revoke(tx, target).await?;
         }
         DELETE => {
             let data: AccountInput = input(body)?;
@@ -794,7 +1013,9 @@ pub(crate) async fn apply(
         }
         _ => return Err(Error::NotFound),
     }
-    admin_board(tx).await.map_err(Error::Other)
+    admin_board(tx, matches!(delivery, InvitationDelivery::Browser(_)))
+        .await
+        .map_err(Error::Other)
 }
 
 #[cfg(test)]
@@ -824,9 +1045,13 @@ mod tests {
             }]})
         );
         assert!(open(secret, request, subject, stored).is_err());
-        let invitations = input::<Invitations>(decoded.clone()).unwrap();
+        let current = json!({"invitations":[{
+            "firstName": "Synthetic", "lastName": "Teacher", "role": "teacher",
+            "phone": "+12025550109", "code": "SyntheticInviteABCDEFGHIJKLMNOPQ"
+        }]});
+        let invitations = input::<Invitations>(current.clone()).unwrap();
         let encoded = seal(secret, subject, request, &invitations).unwrap();
-        assert_eq!(open(secret, subject, request, &encoded).unwrap(), decoded);
+        assert_eq!(open(secret, subject, request, &encoded).unwrap(), current);
     }
 
     #[test]
@@ -851,6 +1076,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn delete_account_revokes_login_and_keeps_the_student_roster() {
         use axum::{
             body::Body,
@@ -858,9 +1084,7 @@ mod tests {
         };
         use tower::ServiceExt;
 
-        let Ok(database_url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let database_url = crate::test_support::database_url();
         let origin = "http://127.0.0.1:3000";
         let secret = "synthetic account-deletion signing secret";
         let api =
@@ -1026,10 +1250,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn mcp_invite_creates_an_encrypted_one_use_browser_receipt() {
-        let Ok(database_url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let database_url = crate::test_support::database_url();
         let (mut db, connection) = tokio_postgres::connect(&database_url, tokio_postgres::NoTls)
             .await
             .unwrap();
@@ -1070,7 +1293,7 @@ mod tests {
                FROM app_accounts a
                JOIN neon_auth.account c ON c."userId"::text = a.auth_user_id
                JOIN neon_auth.verification v ON v.identifier = $2 AND v."expiresAt" > now()
-               WHERE a.invitation_request_id = $1::text::uuid AND a.invitation_requires_setup"#,
+               WHERE a.invitation_request_id = $1::text::uuid AND NOT a.invitation_requires_setup"#,
                 &[&request, &receipt_id(subject, request)],
             )
             .await
@@ -1099,11 +1322,19 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(message["invitations"][0]["phone"], phone);
-        let password = message["invitations"][0]["temporaryPassword"]
-            .as_str()
-            .unwrap();
-        assert!(!cipher.contains(password));
-        assert!(credentials::verify_password(password, record.get(0)));
+        let code = message["invitations"][0]["code"].as_str().unwrap();
+        assert!(auth_invite_link::valid(code));
+        assert!(!cipher.contains(code));
+        assert!(record.get::<_, Option<&str>>(0).is_none());
+        assert!(
+            tx.query_opt(
+                "SELECT 1 FROM neon_auth.verification WHERE identifier = $1",
+                &[&auth_invite_link::identifier(code)]
+            )
+            .await
+            .unwrap()
+            .is_some()
+        );
         assert!(matches!(
             apply(
                 &tx,

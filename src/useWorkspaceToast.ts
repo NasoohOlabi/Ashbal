@@ -4,6 +4,7 @@ export type ToastRequest = {
   message: string
   kind: 'info' | 'warning' | 'error' | 'success'
   id?: string
+  maxDuration?: number
   action?: { label: string; onClick: () => void }
 }
 

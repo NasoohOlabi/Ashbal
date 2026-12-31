@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { Server as HttpServer } from 'node:http'
 import { extname } from 'node:path'
@@ -7,13 +7,11 @@ import { betterAuth } from 'better-auth'
 import { Pool } from 'pg'
 import { z } from 'zod'
 import { createHandler } from '../functions/notebook-service'
-import { phoneSchema } from '../shared/invitations'
+import { invitationCodeSchema, phoneSchema } from '../shared/invitations'
+import { studentIdSchema, teacherIdSchema } from '../shared/ids'
 import {
-  rosterGrantBinding,
-  rosterStudentForPhone,
   telegramGrantBinding,
   telegramGrantPrefix,
-  telegramRosterSubjectPrefix,
   telegramTeacherGrantBinding,
 } from '../shared/telegram-grants'
 import { diagnostics } from './diagnostics'
@@ -21,6 +19,7 @@ import { ingestTelegramConversation } from './telegramConversations'
 import { telegramConversationIngestPath } from '../shared/telegram-conversations'
 import { createMcpHandler } from './mcp'
 import { invitationReceipts } from './mcp-invitation'
+import { invitationIdentifier, signInEligibility } from './invitation-links'
 import { mcpConsentPage } from './mcp-consent'
 import { createMcpOAuthPlugins } from './mcp-oauth'
 import { createWorkspaceSync } from './sync'
@@ -196,6 +195,59 @@ function saveAccount(headers: Headers, account: RememberedSession) {
   )
 }
 
+const invitationSignIn = '/api/auth/sign-in/invitation'
+
+async function signInWithInvitation(request: Request, held: RememberedSession[]) {
+  const headers = new Headers({ 'Cache-Control': 'no-store' })
+  const reply = (error: string, status: number) => Response.json({ error }, { status, headers })
+  let code: string
+  try {
+    code = z
+      .strictObject({ code: invitationCodeSchema })
+      .parse(JSON.parse((await readBoundedBody(request, 4096)) ?? '')).code
+  } catch {
+    return reply('Invalid invitation', 400)
+  }
+  const db = await pool.connect()
+  try {
+    await db.query('BEGIN')
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended('auth-mutations', 0))")
+    const result = await db.query(
+      `SELECT v.id AS receipt, u.id, u.name, u.email, u."emailVerified", u.image, u."createdAt", u."updatedAt"
+       FROM neon_auth.verification v JOIN app_accounts a ON v.value = a.auth_user_id
+       JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+       JOIN neon_auth.account c ON c."userId" = u.id AND c."accountId" = a.auth_user_id AND c."providerId" = 'credential'
+       WHERE v.identifier = $1 AND v."expiresAt" > statement_timestamp() AND ${signInEligibility}
+         AND a.verified_phone IS NOT NULL AND NOT a.invitation_requires_setup AND c.password IS NULL
+       FOR UPDATE OF v, a`,
+      [invitationIdentifier(code)],
+    )
+    if (!result.rows.length) return reply('Invalid or expired invitation', 401)
+    const { receipt, ...user } = result.rows[0]
+    if (held.filter((account) => account.userId !== user.id).length >= slotCount)
+      return reply('Device account limit reached', 409)
+    const token = randomBytes(24).toString('base64url')
+    const session = await db.query(
+      `INSERT INTO neon_auth.session ("userId", token, "expiresAt", "userAgent")
+       VALUES ($1, $2, statement_timestamp() + interval '7 days', $3) RETURNING "expiresAt"`,
+      [user.id, token, request.headers.get('user-agent')],
+    )
+    await db.query('DELETE FROM neon_auth.verification WHERE id = $1', [receipt])
+    await db.query('COMMIT')
+    const signature = createHmac('sha256', config.BETTER_AUTH_SECRET).update(token).digest('base64')
+    setCookie(
+      headers,
+      sessionCookie,
+      encodeURIComponent(`${token}.${signature}`),
+      session.rows[0].expiresAt,
+    )
+    setCookie(headers, markerCookie, '', undefined, true)
+    return Response.json({ user }, { headers })
+  } finally {
+    await db.query('ROLLBACK').finally(() => db.release())
+  }
+}
+
 const receipts = invitationReceipts(config.BETTER_AUTH_SECRET)
 const notebook = createHandler(
   pool,
@@ -246,7 +298,11 @@ function notebookAsUser(
       headers: {
         'content-type': 'application/json',
         ...(operation.edit
-          ? { 'X-Edit-Time': operation.edit.time, 'X-Edit-Id': operation.edit.id }
+          ? {
+              'X-Edit-Time': operation.edit.time,
+              'X-Edit-Id': operation.edit.id,
+              ...(operation.edit.base ? { 'X-Edit-Base': operation.edit.base } : {}),
+            }
           : {}),
       },
       ...(operation.body === undefined ? {} : { body: JSON.stringify(operation.body) }),
@@ -370,8 +426,9 @@ async function telegramStudent(request: Request) {
            LEFT JOIN teachers t ON t.id = a.teacher_id
            WHERE a.verified_phone = $1 AND a.active
              AND (a.expires_at IS NULL OR a.expires_at > now())
-             AND ((a.role = 'student' AND s.active) OR
-               ($2::boolean AND a.role = 'teacher' AND t.active AND (t.expires_at IS NULL OR t.expires_at > now())))
+             AND ((a.role = 'student' AND s.active AND s.deleted_at IS NULL) OR
+               ($2::boolean AND a.role = 'teacher' AND t.active AND t.archived_at IS NULL
+                 AND (t.expires_at IS NULL OR t.expires_at > now())))
            FOR UPDATE OF a`,
         [input.data.phone, input.data.action === 'login-phone'],
       )
@@ -379,53 +436,39 @@ async function telegramStudent(request: Request) {
         .discriminatedUnion('role', [
           z.object({
             role: z.literal('student'),
-            auth_user_id: z.uuid(),
+            auth_user_id: z.uuid().brand<'UserId'>(),
             verified_phone: z.string(),
-            student_id: z.uuid(),
+            student_id: studentIdSchema,
           }),
           z.object({
             role: z.literal('teacher'),
-            auth_user_id: z.uuid(),
+            auth_user_id: z.uuid().brand<'UserId'>(),
             verified_phone: z.string(),
-            teacher_id: z.uuid(),
+            teacher_id: teacherIdSchema,
           }),
         ])
         .optional()
         .parse(result.rows[0])
-      const rosterStudent =
-        !row && input.data.action === 'login-phone'
-          ? await rosterStudentForPhone(db, input.data.phone)
-          : null
-      const grant = row
-        ? {
-            subject: row.auth_user_id,
-            role: row.role,
-            binding:
-              row.role === 'student'
-                ? telegramGrantBinding(row.auth_user_id, row.verified_phone, row.student_id)
-                : telegramTeacherGrantBinding(row.auth_user_id, row.verified_phone, row.teacher_id),
-          }
-        : rosterStudent && {
-            subject: `${telegramRosterSubjectPrefix}${rosterStudent}`,
-            role: 'student',
-            binding: rosterGrantBinding(rosterStudent, input.data.phone),
-          }
-      if (!grant) {
+      if (!row) {
         await db.query('ROLLBACK')
         return reply({ error: 'Unavailable' }, 403)
       }
+      const binding =
+        row.role === 'student'
+          ? telegramGrantBinding(row.auth_user_id, row.verified_phone, row.student_id)
+          : telegramTeacherGrantBinding(row.auth_user_id, row.verified_phone, row.teacher_id)
       const token = randomBytes(32).toString('base64url')
-      const identifier = `${telegramGrantPrefix}${createHash('sha256').update(token).digest('hex')}:${grant.subject}`
+      const identifier = `${telegramGrantPrefix}${createHash('sha256').update(token).digest('hex')}:${row.auth_user_id}`
       await db.query(
         `DELETE FROM neon_auth.verification WHERE starts_with(identifier, $1) AND "expiresAt" <= now()`,
         [telegramGrantPrefix],
       )
       await db.query(
         `INSERT INTO neon_auth.verification (id, identifier, value, "expiresAt") VALUES (gen_random_uuid(), $1, $2, now() + interval '30 days')`,
-        [identifier, grant.binding],
+        [identifier, binding],
       )
       await db.query('COMMIT')
-      return reply(input.data.action === 'login' ? { token } : { token, role: grant.role })
+      return reply(input.data.action === 'login' ? { token } : { token, role: row.role })
     } catch (error) {
       await db.query('ROLLBACK')
       throw error
@@ -446,11 +489,7 @@ async function telegramStudent(request: Request) {
   )
   if (!found.rowCount) return reply({ error: 'Unavailable' }, 403)
   const identifier = z.string().parse(found.rows[0].identifier)
-  const suffix = identifier.slice(prefix.length)
-  const roster = suffix.startsWith(telegramRosterSubjectPrefix)
-  const parsed = z
-    .uuid()
-    .safeParse(roster ? suffix.slice(telegramRosterSubjectPrefix.length) : suffix)
+  const parsed = z.uuid().safeParse(identifier.slice(prefix.length))
   if (!parsed.success) return reply({ error: 'Unavailable' }, 403)
   const subject = parsed.data
   const handler = createHandler(
@@ -459,7 +498,7 @@ async function telegramStudent(request: Request) {
     [origin],
     async () => ({ subject }),
     undefined,
-    roster ? { identifier, role: 'roster-student' } : { identifier, role: 'student' },
+    { identifier, role: 'student' },
   )
   const result = await handler(new Request(new URL('/api/student/attendance', origin)))
   const headers = new Headers(result.headers)
@@ -524,14 +563,19 @@ export async function handle(request: Request): Promise<Response> {
     if (!oauthBrowserPaths.has(url.pathname)) return new Response('Not found', { status: 404 })
   }
   if (
-    ['/api/auth/update-user', '/api/auth/sign-in/phone', '/api/auth/sign-out'].includes(authPath) &&
+    [
+      '/api/auth/update-user',
+      '/api/auth/sign-in/phone',
+      invitationSignIn,
+      '/api/auth/sign-out',
+    ].includes(authPath) &&
     url.pathname !== authPath
   )
     return new Response('Not found', { status: 404 })
   if (url.pathname === '/health' && request.method === 'GET') {
     try {
       await pool.query(
-        'SELECT course_enrollments.teacher_id, course_enrollments.active, course_enrollments.handbook_received, course_enrollments.folder_received_on, course_enrollments.quran_juz_received_on, course_enrollments.notes, course_enrollments.grade_decisions, app_accounts.invitation_request_id, app_accounts.invitation_username, app_accounts.verified_phone, app_accounts.invitation_phone, app_accounts.invitation_birth_date, app_accounts.invitation_requires_setup, students.whatsapp, students.location, students.birth_year, courses.open, courses.attendance_minimum, courses.practical_minimum, courses.theory_minimum, telegram_conversation_turns.turn FROM app_accounts, teachers, students, courses, course_enrollments, events, telegram_conversation_turns, neon_auth."user", neon_auth.account, neon_auth.session, neon_auth.verification LIMIT 0',
+        'SELECT course_enrollments.teacher_id, course_enrollments.active, course_enrollments.handbook_received, course_enrollments.folder_received_on, course_enrollments.quran_juz_received_on, course_enrollments.notes, course_enrollments.grade_decisions, app_accounts.invitation_request_id, app_accounts.invitation_username, app_accounts.verified_phone, app_accounts.invitation_phone, app_accounts.invitation_birth_date, app_accounts.invitation_requires_setup, students.whatsapp, students.location, students.birth_year, courses.open, courses.points_enabled, courses.attendance_minimum, courses.practical_minimum, courses.theory_minimum, telegram_conversation_turns.turn FROM app_accounts, teachers, students, courses, course_enrollments, events, telegram_conversation_turns, neon_auth."user", neon_auth.account, neon_auth.session, neon_auth.verification LIMIT 0',
       )
       await authPool.query(
         'SELECT 1 FROM "oauthClient", "oauthClientResource", "oauthResource", "oauthAccessToken", "oauthRefreshToken", "oauthConsent", "oauthClientAssertion" LIMIT 0',
@@ -683,12 +727,18 @@ export async function handle(request: Request): Promise<Response> {
         return Response.json({ error: 'Invalid credentials' }, { status: 400 })
       }
     }
-    const isLogin = request.method === 'POST' && url.pathname === '/api/auth/sign-in/phone'
+    const isInvitation = url.pathname === invitationSignIn
+    if (isInvitation && request.method !== 'POST')
+      return new Response('Method not allowed', { status: 405, headers: { Allow: 'POST' } })
+    const isLogin =
+      request.method === 'POST' && (url.pathname === '/api/auth/sign-in/phone' || isInvitation)
     const isSignout = request.method === 'POST' && url.pathname === '/api/auth/sign-out'
     const activeBefore = isLogin || isSignout ? await activeAccount(request) : undefined
     const before = isLogin ? await rememberedAccounts(request, activeBefore) : []
     let response: Response
-    if (
+    if (isInvitation) {
+      response = await signInWithInvitation(request, before)
+    } else if (
       url.pathname.startsWith('/api/auth/') &&
       request.method !== 'GET' &&
       request.method !== 'HEAD'
@@ -701,13 +751,7 @@ export async function handle(request: Request): Promise<Response> {
         if (phoneLogin) {
           const found = await db.query(
             `SELECT u.email FROM app_accounts a JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
-             WHERE a.verified_phone = $1
-               AND a.active AND (a.expires_at IS NULL OR a.expires_at > now())
-               AND ((a.role = 'student' AND EXISTS (SELECT 1 FROM students s WHERE s.id = a.student_id AND s.active))
-                 OR (a.role IN ('teacher', 'administrator') AND EXISTS (
-                   SELECT 1 FROM teachers t WHERE t.id = a.teacher_id AND t.active
-                     AND (t.expires_at IS NULL OR t.expires_at > now())
-                 )))`,
+             WHERE a.verified_phone = $1 AND ${signInEligibility}`,
             [phoneLogin.phone],
           )
           const email = z.string().safeParse(found.rows[0]?.email)

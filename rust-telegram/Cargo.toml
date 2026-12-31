@@ -9,7 +9,7 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 regex = "1"
 ring = "0.17"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.41.1", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 teloxide-core = { version = "0.13", default-features = false, features = ["rustls"] }
@@ -18,3 +18,24 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 unicode-normalization = "0.1"
 url = "2"
 ashbal-common = { path = "../rust-common" }
+ashbal-agent = { path = "../rust-agent" }
+
+[dev-dependencies]
+ashbal-agent = { path = "../rust-agent", features = ["test-fixtures"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+cloned_instead_of_copied = "deny"
+dbg_macro = "deny"
+explicit_iter_loop = "deny"
+implicit_clone = "deny"
+inefficient_to_string = "deny"
+manual_let_else = "deny"
+mem_forget = "deny"
+print_stdout = "deny"
+redundant_clone = "deny"
+todo = "deny"
+unimplemented = "deny"

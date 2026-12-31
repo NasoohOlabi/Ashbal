@@ -14,3 +14,14 @@ updates:
     groups:
       codeql:
         patterns: ['github/codeql-action/*']
+  - package-ecosystem: cargo
+    directories:
+      - /rust-sync
+      - /rust-agent
+      - /rust-common
+      - /rust-telegram
+    schedule:
+      interval: weekly
+    groups:
+      rust:
+        patterns: ['*']

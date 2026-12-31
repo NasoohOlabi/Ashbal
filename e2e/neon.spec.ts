@@ -5,6 +5,8 @@ import { mkdir } from 'node:fs/promises'
 import { makeEvent, type LedgerEvent } from '../shared/ledger'
 import { offlineAttendanceSyncSchema } from '../shared/offlineAttendance'
 import { acceptSyntheticSync } from './syntheticSync'
+import { mockSyntheticNotebook } from './syntheticNotebook'
+import { prepareOfflineShell } from './offlineCheckpoint'
 
 test.use({ trace: 'off' })
 
@@ -105,6 +107,22 @@ test('Arabic authentication keeps mobile input semantics and localized feedback'
   await clickAccountAction(page, 'English')
   await expect(page.getByLabel('Phone number', { exact: true })).toHaveValue('0912345678')
   await expect(page.getByRole('alert')).toContainText('Invalid phone number or password')
+  const held = Promise.withResolvers<void>()
+  await page.route('**/api/auth/sign-in/phone', async (route) => {
+    await held.promise
+    await route.fulfill({ status: 503 })
+  })
+  try {
+    await page.getByLabel('Password', { exact: true }).press('Enter')
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Waiting for a connection' }),
+    ).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0)
+  } finally {
+    held.resolve()
+  }
+  await expect(page.getByRole('alert')).toContainText('authentication service is unavailable')
+  await expect(page.getByLabel('Phone number', { exact: true })).toHaveValue('0912345678')
   await expect(page.getByText('Syrian numbers can start with 09 or +9639.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Create account', exact: true })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
@@ -112,11 +130,224 @@ test('Arabic authentication keeps mobile input semantics and localized feedback'
   )
 })
 
-test('sign in, reload and switch teacher without mixing notebook data', async ({
-  context,
-  page,
-}) => {
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `the sign-in button accepts the first tap and keeps the form offline in ${language}`,
+    { tag: ['@offline', '@landscape'] },
+    async ({ page, context, hasTouch }) => {
+      const ar = language === 'ar'
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      let submissions = 0
+      await page.route('**/api/device-accounts', (route) =>
+        route.fulfill({ json: { accounts: [] } }),
+      )
+      await page.route('**/api/auth/get-session*', (route) => route.fulfill({ json: null }))
+      await page.route('**/api/auth/sign-in/phone', (route) => {
+        submissions++
+        return route.fulfill({ status: 401, json: {} })
+      })
+      await page.goto('/?page=app', { waitUntil: 'domcontentloaded' })
+      const phone = page.getByLabel(ar ? 'رقم الهاتف' : 'Phone number', { exact: true })
+      const password = page.getByLabel(ar ? 'كلمة المرور' : 'Password', { exact: true })
+      const submit = page.getByRole('button', {
+        name: ar ? 'تسجيل الدخول' : 'Sign in',
+        exact: true,
+      })
+      const press = () => (hasTouch ? submit.tap() : submit.click())
+      await phone.fill('+12025551002')
+      await password.fill('synthetic-password')
+      await press()
+      await expect(page.getByRole('alert')).toContainText(
+        ar ? 'رقم الهاتف أو كلمة المرور غير صحيحة' : 'Invalid phone number or password',
+      )
+      expect(submissions).toBe(1)
+      await expect(phone).toHaveValue('+12025551002')
+      await password.fill('synthetic-correction')
+      await context.setOffline(true)
+      await press()
+      await expect(page.getByRole('alert')).toContainText(
+        ar ? 'اتصل بالإنترنت لتسجيل الدخول' : 'Connect to the internet to sign in',
+      )
+      await expect(phone).toHaveValue('+12025551002')
+      await expect(password).toHaveValue('synthetic-correction')
+      await expect(page.locator('html')).toHaveAttribute('lang', language)
+      expect(submissions).toBe(1)
+    },
+  )
+
+  test(
+    `a dropped session check after reconnect preserves the sign-in form in ${language}`,
+    { tag: ['@offline', '@landscape'] },
+    async ({ page, context }) => {
+      const ar = language === 'ar'
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      let reconnecting = false
+      let checks = 0
+      let posts = 0
+      await page.route('**/api/device-accounts', (route) =>
+        route.fulfill({ json: { accounts: [] } }),
+      )
+      await page.route('**/api/auth/get-session*', (route) => {
+        if (reconnecting && ++checks === 1) return route.abort('connectionreset')
+        return route.fulfill({ json: null })
+      })
+      await page.route('**/api/auth/sign-in/phone', (route) => {
+        posts++
+        return route.fulfill({ status: 401, json: {} })
+      })
+      await page.goto('/?page=app')
+      await prepareOfflineShell(page)
+      const phone = page.getByLabel(ar ? 'رقم الهاتف' : 'Phone number', { exact: true })
+      const password = page.getByLabel(ar ? 'كلمة المرور' : 'Password', { exact: true })
+      const submit = page.getByRole('button', {
+        name: ar ? 'تسجيل الدخول' : 'Sign in',
+        exact: true,
+      })
+      await phone.fill('+12025551002')
+      await password.fill('synthetic-password')
+      await context.setOffline(true)
+      reconnecting = true
+      await context.setOffline(false)
+      await expect.poll(() => checks).toBe(2)
+      await expect(submit).toBeEnabled()
+      await expect(phone).toHaveValue('+12025551002')
+      await expect(password).toHaveValue('synthetic-password')
+      await expect(page.getByRole('navigation')).toHaveCount(0)
+      expect(posts).toBe(0)
+      await submit.click()
+      await expect(page.getByRole('alert')).toContainText(
+        ar ? 'رقم الهاتف أو كلمة المرور غير صحيحة' : 'Invalid phone number or password',
+      )
+      expect(posts).toBe(1)
+      expect(checks).toBe(2)
+    },
+  )
+}
+
+test(
+  'a disconnected sign-in retains the form for an explicit retry',
+  { tag: '@offline' },
+  async ({ page, context }) => {
+    await mockSyntheticNotebook(page, { role: 'teacher' })
+    await page.clock.install()
+    let signedIn = false
+    let canCheck = true
+    let refusals = 0
+    let attempts = 0
+    await page.route('**/api/auth/get-session*', (route) => {
+      if (!canCheck) {
+        refusals++
+        return route.fulfill({ status: 503, json: { message: 'Unavailable' } })
+      }
+      return signedIn ? route.fallback() : route.fulfill({ json: null })
+    })
+    await page.route('**/api/auth/sign-in/phone', (route) => {
+      if (++attempts === 1) return route.abort('internetdisconnected')
+      signedIn = true
+      return route.fulfill({ json: { success: true } })
+    })
+    await page.goto('/?page=app')
+    await prepareOfflineShell(page)
+    const phone = page.getByLabel('Phone number', { exact: true })
+    const password = page.getByLabel('Password', { exact: true })
+    const submit = page.getByRole('button', { name: 'Sign in', exact: true })
+    await phone.fill('+12025551002')
+    await password.fill('synthetic-password')
+    await context.setOffline(true)
+    await submit.click()
+    await expect(page.getByRole('alert')).toContainText('Connect to the internet to sign in')
+    expect(attempts).toBe(0)
+    await expect(phone).toHaveValue('+12025551002')
+    canCheck = false
+    await context.setOffline(false)
+    await expect(page.getByRole('alert')).toContainText('Could not check your session')
+    await expect(submit).toBeDisabled()
+    await expect(password).toHaveValue('synthetic-password')
+    await page.clock.fastForward(2_000)
+    expect(refusals).toBe(1)
+    canCheck = true
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(submit).toBeEnabled()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(phone).toHaveValue('+12025551002')
+    await expect(password).toHaveValue('synthetic-password')
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0)
+    expect(attempts).toBe(0)
+    await submit.click()
+    await expect(page.getByRole('alert')).toContainText('authentication service is unavailable')
+    await expect(phone).toHaveValue('+12025551002')
+    await expect(password).toHaveValue('synthetic-password')
+    expect(attempts).toBe(1)
+    await submit.click()
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+    expect(attempts).toBe(2)
+  },
+)
+
+test('sign in, reload and switch teacher without mixing notebook data', async ({ page }) => {
+  await switchTeacherDuringRead(page, 403)
+})
+
+test('a late successful notebook read cannot restore the signed-out teacher', async ({ page }) => {
+  await switchTeacherDuringRead(page, 200)
+})
+
+for (const notification of ['delayed', 'local'] as const) {
+  test(`a ${notification} grant notice during the first account retry can recover`, async ({
+    page,
+  }) => {
+    const { teacher } = await mockSyntheticNotebook(page, {
+      role: 'teacher',
+      names: ['Current student'],
+    })
+    let checks = 0
+    await page.route('**/api/me', async (route) => {
+      checks++
+      if (checks === 1) {
+        // A sibling tab's grant is visible synchronously. Its storage event
+        // can arrive after this response already triggered a fresh read.
+        await page.evaluate((account) => {
+          localStorage.setItem(
+            'ashbal-local-grant',
+            JSON.stringify({ userId: account.id, account, generation: crypto.randomUUID() }),
+          )
+        }, teacher)
+      } else if (checks === 2) {
+        await page.evaluate((kind) => {
+          const key = 'ashbal-local-grant'
+          window.dispatchEvent(
+            kind === 'delayed'
+              ? new StorageEvent('storage', {
+                  key,
+                  oldValue: null,
+                  newValue: localStorage.getItem(key),
+                })
+              : new Event('ashbal-local-grant-change'),
+          )
+        }, notification)
+      }
+      return route.fallback()
+    })
+    await page.goto('/?page=app&tab=attendance&course=' + courseId)
+    if (notification === 'local') {
+      await expect(page.getByRole('alert')).toContainText('verify your account')
+      await page.getByRole('button', { name: 'Try again' }).click()
+    }
+    await expect(page.getByLabel('Attendance for Current student')).toBeVisible()
+    expect(checks).toBe(3)
+  })
+}
+
+async function switchTeacherDuringRead(page: Page, lateStatus: 200 | 403) {
+  const context = page.context()
   let current: (typeof users)[number] | undefined
+  let delayed: Promise<void> | undefined
   const events: Record<string, LedgerEvent[]> = {}
   const attempts = new Map<string, number>()
   let sessionRequests = 0
@@ -224,6 +455,16 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
         return route.fulfill({ status: 503, json: { error: 'Synthetic response loss' }, headers })
       return route.fulfill({ json: receipt, headers })
     }
+    if (selected === users[0] && delayed && request.url() === `${api}/notebook`) {
+      const release = delayed
+      delayed = undefined
+      await release
+      if (lateStatus === 403)
+        return route.fulfill({
+          status: 403,
+          json: { error: 'Previous account is no longer active' },
+        })
+    }
     return route.fulfill({
       json: {
         teacher,
@@ -293,22 +534,15 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
     page.getByRole('list', { name: 'Student notes' }).getByText('Synthetic attendance note'),
   ).toBeVisible()
   let releasePreviousRequest = () => {}
-  const previousRequest = new Promise<void>((resolve) => {
+  delayed = new Promise<void>((resolve) => {
     releasePreviousRequest = resolve
   })
-  await page.route(
-    `${api}/notebook`,
-    async (route) => {
-      await previousRequest
-      await route.fulfill({ status: 403, json: { error: 'Previous account is no longer active' } })
-    },
-    { times: 1 },
-  )
   await page.getByRole('navigation').getByRole('button', { name: 'Students' }).click()
   const sessionsBeforeRefresh = sessionRequests
   const refreshing = page.waitForRequest(`${api}/notebook`)
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await refreshing
+  const oldRequest = await refreshing
+  expect(oldRequest.headers()['x-user-id']).toBe(users[0].id)
   expect(sessionRequests).toBe(sessionsBeforeRefresh)
   await clickAccountAction(page, 'Profile settings')
   await clickAccountAction(page, 'Sign out')
@@ -320,11 +554,10 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
   await page.getByRole('button', { name: 'Take attendance' }).click()
   await page.getByLabel('Change course').click()
   await page.getByRole('button', { name: 'Synthetic course', exact: true }).click()
-  const denied = page.waitForResponse(
-    (response) => response.url() === `${api}/notebook` && response.status() === 403,
-  )
   releasePreviousRequest()
-  await denied
+  const oldResponse = await oldRequest.response()
+  expect(oldResponse?.status()).toBe(lateStatus)
+  await oldResponse?.finished()
   await expect(page.getByText('Beta Student')).toBeVisible()
   await expect(page.getByText('Alpha Student')).toHaveCount(0)
   await expect(
@@ -354,7 +587,7 @@ test('sign in, reload and switch teacher without mixing notebook data', async ({
   await Promise.race([mismatch, refresh.click()])
   await mismatch
   await expect(page.getByText('Your session has expired. Please sign in again.')).toBeVisible()
-})
+}
 
 test('session restoration shows a neutral placeholder until signed out', async ({ page }) => {
   let release = () => {}
@@ -450,9 +683,7 @@ test('stalled session check times out and can recover', async ({ page }) => {
   release()
 })
 
-test('account retry ignores stale denial and notebook waits for its snapshot', async ({ page }) => {
-  test.setTimeout(45000)
-  const user = users[0]
+function teacherSession(user: (typeof users)[number]) {
   const now = new Date().toISOString()
   const teacher = {
     role: 'teacher',
@@ -480,6 +711,13 @@ test('account retry ignores stale denial and notebook waits for its snapshot', a
       updatedAt: now,
     },
   }
+  return { session, teacher }
+}
+
+test('account retry ignores stale denial and notebook waits for its snapshot', async ({ page }) => {
+  test.setTimeout(45000)
+  const user = users[0]
+  const { session, teacher } = teacherSession(user)
   let releaseAccount = () => {}
   let releaseNotebook = () => {}
   const accountHeld = new Promise<void>((resolve) => {
@@ -525,7 +763,9 @@ test('account retry ignores stale denial and notebook waits for its snapshot', a
   await page.goto(`${origin}/?page=app&tab=attendance&course=${courseId}`)
   await expect(page.getByText('Checking your access\u2026')).toBeVisible()
   await expect(page.getByRole('button', { name: /Sign out|Explore|Grow/ })).toHaveCount(0)
-  await expect(page.getByRole('alert')).toContainText('request failed', { timeout: 20000 })
+  await expect(page.getByRole('alert')).toContainText('verify your account on this device', {
+    timeout: 20000,
+  })
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByText('Loading records\u2026')).toBeVisible()
   releaseAccount()
@@ -542,33 +782,7 @@ test('account retry ignores stale denial and notebook waits for its snapshot', a
 
 async function mockTeacher(page: Page, post: () => Promise<void>) {
   const user = users[0]
-  const now = new Date().toISOString()
-  const session = {
-    user: {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      emailVerified: true,
-      createdAt: now,
-      updatedAt: now,
-    },
-    session: {
-      id: 'synthetic-session',
-      userId: user.id,
-      token: 'synthetic-token',
-      expiresAt: new Date(Date.now() + 3600000).toISOString(),
-      createdAt: now,
-      updatedAt: now,
-    },
-  }
-  const teacher = {
-    role: 'teacher',
-    id: user.id,
-    name: user.name,
-    canRead: true,
-    canWrite: true,
-    expiresAt: null,
-  }
+  const { session, teacher } = teacherSession(user)
   const events: LedgerEvent[] = []
   await page.route(`${auth}/**`, (route) => route.fulfill({ json: session }))
   await page.route(`${api}/**`, async (route) => {
@@ -661,10 +875,10 @@ test('unconfirmed sign-out hides private records and offers a retry', async ({ p
   expect(attempts).toBe(2)
 })
 
-async function saveAttendance(page: Page, mark = 'present') {
+async function saveAttendance(page: Page) {
   await page
     .getByLabel('Attendance for Alpha Student')
-    .getByRole('button', { name: mark, exact: true })
+    .getByRole('button', { name: 'present', exact: true })
     .click()
 }
 
@@ -791,9 +1005,8 @@ test(
       await mockTeacher(page, async () => await gate)
       await saveAttendance(page)
       await expect.poll(() => requests.length).toBe(1)
-      await saveAttendance(page, 'absent')
-      await saveAttendance(page, 'absent')
-      await saveAttendance(page, 'present')
+      await saveAttendance(page)
+      await saveAttendance(page)
       await expect(
         page.getByLabel('Attendance for Alpha Student').getByRole('button', { pressed: true }),
       ).toHaveAccessibleName('present')
@@ -802,20 +1015,14 @@ test(
       await expect(toast).toHaveCount(0)
       expect(requests).toHaveLength(1)
       release()
-      await expect.poll(() => requests.length).toBe(4)
+      await expect.poll(() => requests.length).toBe(3)
       const records = requests.flatMap(({ records }) => records)
       expect(requests.every(({ records }) => records.length === 1)).toBe(true)
-      expect(records.map(({ event }) => event.payload.status)).toEqual([
-        'present',
-        'absent',
-        null,
-        'present',
-      ])
+      expect(records.map(({ event }) => event.payload.status)).toEqual(['present', null, 'present'])
       expect(records.map(({ expectedEventId }) => expectedEventId)).toEqual([
         null,
         records[0].event.id,
         records[1].event.id,
-        records[2].event.id,
       ])
       await expect(toast).toHaveText('Changes saved.')
       await page.reload()
@@ -847,7 +1054,7 @@ test(
       await mockTeacher(second, write)
       await saveAttendance(page)
       await expect.poll(() => posts).toBe(1)
-      await saveAttendance(second, 'absent')
+      await saveAttendance(second)
       await expect(second.getByText('Saved on this device. Waiting to sync.')).toBeVisible()
       expect(posts).toBe(1)
       release()
@@ -909,6 +1116,41 @@ test('a stale retry cannot recreate a batch cleared in another tab', async ({ pa
   ).toBeNull()
 })
 
+for (const language of ['en', 'ar']) {
+  test(`workspace request toast fits portrait and landscape @landscape ${language}`, async ({
+    page,
+  }, testInfo) => {
+    await mockTeacher(page, async () => {})
+    await page.evaluate(
+      (lang) => localStorage.setItem('halaqa-language-preference', lang),
+      language,
+    )
+    await page.reload()
+    const ar = language === 'ar'
+    await page
+      .getByRole('navigation', { name: ar ? 'التنقل الرئيسي' : 'Main navigation' })
+      .getByRole('button', { name: ar ? 'الطلاب' : 'Students' })
+      .click()
+    await page.route(`${api}/notebook`, (route) =>
+      route.fulfill({ json: { students: 'invalid', events: [] } }),
+    )
+    const sizes = [page.viewportSize()!]
+    if (testInfo.project.name === 'mobile') sizes.push({ width: 800, height: 360 })
+    await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
+    const toast = page.locator('[data-workspace-toast][data-kind="error"]')
+    await expect(toast).toContainText(ar ? 'تعذّر إكمال الطلب' : 'The request failed')
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await expect(toast).toBeInViewport({ ratio: 1 })
+      await testInfo.attach(`toast-${size.width}`, {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      })
+    }
+    await expect(toast).toBeHidden({ timeout: 5000 })
+  })
+}
+
 test('malformed notebook snapshots block saving', async ({ page }) => {
   let posts = 0
   await mockTeacher(page, async () => {
@@ -922,7 +1164,9 @@ test('malformed notebook snapshots block saving', async ({ page }) => {
     .getByRole('button', { name: 'Students' })
     .click()
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('The request failed')
+  const toast = page.locator('[data-workspace-toast][data-kind="error"]')
+  await expect(toast).toContainText('The request failed')
+  await expect(toast).toBeHidden({ timeout: 5000 })
   await page
     .getByRole('navigation', { name: 'Main navigation' })
     .getByRole('button', { name: 'Attendance' })
@@ -932,7 +1176,7 @@ test('malformed notebook snapshots block saving', async ({ page }) => {
       .getByLabel('Attendance for Alpha Student')
       .getByRole('button', { name: 'present', exact: true }),
   ).toBeDisabled()
-  await expect(page.getByRole('alert')).toContainText('The request failed')
+  await expect(toast).toHaveCount(0)
   expect(posts).toBe(0)
 })
 
@@ -968,6 +1212,8 @@ test('pending retry rejects a student who became inactive', async ({ page }) => 
           },
         ],
         events: [],
+        courses,
+        enrollments: [enrollmentFor(users[0].studentId)],
       },
     }),
   )

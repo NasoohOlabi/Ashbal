@@ -4,6 +4,9 @@ import { join } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { loadSite, siteAssets } from './scripts/site.ts'
+import { siteDescription } from './shared/site.ts'
+import { bundleServiceWorker, serviceWorkerSource } from './scripts/service-worker.ts'
 
 const legacyIcons = new Set([
   'favicon.ico',
@@ -26,76 +29,84 @@ function publicAssets(directory: string, prefix = ''): string[] {
   })
 }
 
+function branding(): Plugin {
+  const selected = loadSite()
+  const { profile, palette } = selected
+  const files = siteAssets(selected)
+  return {
+    name: 'site-profile',
+    config: () => ({ resolve: { alias: { '#site-profile': selected.path } } }),
+    generateBundle() {
+      for (const [fileName, source] of files) this.emitFile({ type: 'asset', fileName, source })
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const name = request.url?.split('?')[0].slice(1) ?? ''
+        const bytes = files.get(name)
+        if (!bytes) return next()
+        response.setHeader(
+          'Content-Type',
+          name.endsWith('.webmanifest')
+            ? 'application/manifest+json'
+            : name.endsWith('.svg')
+              ? 'image/svg+xml'
+              : name.endsWith('.ico')
+                ? 'image/x-icon'
+                : 'image/png',
+        )
+        response.end(bytes)
+      })
+    },
+    transformIndexHtml(html) {
+      const fields: Record<string, string> = {
+        PALETTE: profile.palette,
+        MARK: profile.markShape,
+        BAR: palette.bar,
+        DARK: palette.dark,
+        TITLE: profile.nameAr,
+        SHORT: profile.shortNameAr,
+        DESCRIPTION: siteDescription(profile.nameAr, true),
+      }
+      return html
+        .replace(/%SITE_([A-Z]+)%/g, (_, key) => fields[key])
+        .replace(
+          '<!-- site icons -->',
+          `
+        <link rel="manifest" href="./manifest.webmanifest" />
+        <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+        <link rel="icon" href="./favicon-32x32.png" sizes="32x32" type="image/png" />
+        <link rel="icon" href="./favicon-16x16.png" sizes="16x16" type="image/png" />
+        <link rel="apple-touch-icon" href="./apple-touch-icon-180x180.png" />`,
+        )
+    },
+  }
+}
+
 function pwa(): Plugin {
   return {
     name: 'pwa-service-worker',
     enforce: 'post',
     apply: 'build',
-    generateBundle(_options, bundle) {
+    async generateBundle(_options, bundle) {
       const files = publicAssets('public').sort()
-      const hash = createHash('sha256')
+      const worker = await bundleServiceWorker()
+      const hash = createHash('sha256').update(worker)
       for (const file of files) hash.update(file).update(readFileSync(join('public', file)))
       for (const [name, output] of Object.entries(bundle).sort(([a], [b]) => a.localeCompare(b))) {
-        if (!/\.(?:html|js|css|woff2|svg|png)$/.test(name)) continue
+        if (legacyIcons.has(name) || !/\.(?:html|js|css|woff2|svg|png|webmanifest)$/.test(name))
+          continue
         files.push(name)
         hash.update(name).update(output.type === 'chunk' ? output.code : output.source)
       }
       const version = hash.digest('hex').slice(0, 16)
-      const source = `
-const scope = new URL(self.registration.scope)
-const prefix = 'ashbal-' + encodeURIComponent(scope.pathname) + '-'
-const cacheName = prefix + ${JSON.stringify(version)}
-const urls = ${JSON.stringify(files)}.map((file) => new URL(file, scope).href)
-const index = new URL('index.html', scope).href
-const appNavigationKeys = new Set(['page', 'view', 'settingsSection', 'rosterGroup', 'rosterGroupView', 'tab', 'course', 'date', 'from', 'to', 'courseView', 'pointsView', 'all', 'missing', 'unmarked', 'attendanceRecords', 'tables', 'q', 'group', 'student', 'account', 'before'])
-self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(urls)).then(() => self.skipWaiting()))
-})
-self.addEventListener('activate', (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(
-    keys.filter((key) => key.startsWith(prefix) && key !== cacheName).slice(0, -1).map((key) => caches.delete(key))
-  )))
-})
-self.addEventListener('fetch', (event) => {
-  const request = event.request
-  const url = new URL(request.url)
-  if (request.method !== 'GET' || url.origin !== scope.origin || request.headers.has('Authorization')) return
-  if (request.mode === 'navigate') {
-    const safeQuery = !url.search ||
-      (url.searchParams.size === 1 && url.searchParams.get('page') === 'home') ||
-      (url.searchParams.getAll('page').length === 1 && url.searchParams.get('page') === 'app' &&
-        [...url.searchParams.keys()].every((key) => appNavigationKeys.has(key)))
-    if (!safeQuery || (url.pathname !== scope.pathname && url.pathname !== new URL('index.html', scope).pathname)) return
-    event.respondWith((async () => {
-      const cache = await caches.open(cacheName)
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 1000)
-      try {
-        const response = await fetch(request, { signal: controller.signal, cache: 'no-cache' })
-        return response
-      } catch (error) {
-        return (await cache.match(index)) || Promise.reject(error)
-      } finally {
-        clearTimeout(timeout)
+      const html = bundle['index.html']
+      if (html?.type === 'asset' && typeof html.source === 'string') {
+        html.source = html.source.replace(
+          '</head>',
+          `  <meta name="ashbal-pwa-build" content="${version}" />\n  </head>`,
+        )
       }
-    })())
-    return
-  }
-  if (!url.search && (urls.includes(url.href) || url.pathname.startsWith(new URL('assets/', scope).pathname))) {
-    event.respondWith((async () => {
-      // Precached static files are identical across Origin and Accept-Encoding variants.
-      const current = await (await caches.open(cacheName)).match(request, { ignoreVary: true })
-      if (current) return current
-      const previous = (await caches.keys()).filter((key) => key.startsWith(prefix) && key !== cacheName)
-      for (const key of previous) {
-        const cached = await (await caches.open(key)).match(request, { ignoreVary: true })
-        if (cached) return cached
-      }
-      return fetch(request)
-    })())
-  }
-})
-`
+      const source = serviceWorkerSource(worker, version, files)
       this.emitFile({ type: 'asset', fileName: 'sw.js', source })
     },
   }
@@ -105,25 +116,57 @@ const backend = process.env.ASHBAL_DEV_BACKEND
 
 export default defineConfig(({ mode }) => ({
   base: './',
+  build: { reportCompressedSize: mode !== 'verification' },
   plugins: [
+    branding(),
     pwa(),
     react(),
     tailwindcss(),
     ...(mode === 'verification'
       ? [
           {
-            name: 'verification-api-boundary',
+            name: 'verification-preview',
             configurePreviewServer(server) {
+              // Avoid a gzip stream per asset on loopback. CI checks compression on the Rust image.
+              server.middlewares.use('/assets', (request, _response, next) => {
+                request.headers['accept-encoding'] = 'identity'
+                next()
+              })
               server.middlewares.use('/api', (request, response) => {
                 const path = request.url?.split('?')[0]
+                if (request.method === 'GET' && path === '/assistant/widget') {
+                  const host = request.headers.host ?? '127.0.0.1:4173'
+                  const origin = JSON.stringify(`http://${host}`)
+                  const nonce = 'verification-widget-nonce'
+                  const source = readFileSync('rust-sync/src/assistant/widget.rs', 'utf8')
+                  const match = /r##"([\s\S]*?)"##/.exec(source)
+                  const html = (match?.[1] ?? '')
+                    .replaceAll('__NONCE__', nonce)
+                    .replaceAll('__ORIGIN__', origin)
+                  response.statusCode = 200
+                  response.setHeader('Content-Type', 'text/html; charset=utf-8')
+                  response.setHeader('Cache-Control', 'no-store')
+                  response.setHeader(
+                    'Content-Security-Policy',
+                    `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'`,
+                  )
+                  response.end(html)
+                  return
+                }
                 const chooser = request.method === 'GET' && path === '/device-accounts'
                 const publicAttendance =
                   request.method === 'GET' &&
                   (path === '/public/dawn-attendance' || path === '/public/dawn-attendance-trend')
                 const publicJourney =
                   request.method === 'GET' && path === '/public/dawn-attendance-journey'
+                const publicMilestones =
+                  request.method === 'GET' && path === '/public/dawn-milestones'
                 response.statusCode =
-                  chooser || publicAttendance || publicJourney || path === '/auth/get-session'
+                  chooser ||
+                  publicAttendance ||
+                  publicJourney ||
+                  publicMilestones ||
+                  path === '/auth/get-session'
                     ? 200
                     : 401
                 response.setHeader('Content-Type', 'application/json')
@@ -133,9 +176,11 @@ export default defineConfig(({ mode }) => ({
                       ? { accounts: [] }
                       : publicJourney
                         ? { dates: [], patterns: {} }
-                        : publicAttendance
-                          ? { attendance: [] }
-                          : null,
+                        : publicMilestones
+                          ? { dates: [], students: [] }
+                          : publicAttendance
+                            ? { attendance: [] }
+                            : null,
                   ),
                 )
               })
@@ -157,7 +202,8 @@ export default defineConfig(({ mode }) => ({
     strictPort: true,
     proxy: {
       '/api': backend ?? 'http://127.0.0.1:3000',
-      '^/attendance-station/(pair|status|scan)(?:\\?|$)': backend ?? 'http://127.0.0.1:3000',
+      '^/attendance-station/(pair|status|scan|progress|peers/(authorize|rendezvous))(?:\\?|$)':
+        backend ?? 'http://127.0.0.1:3000',
       ...(backend
         ? {
             '/health': backend,

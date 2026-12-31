@@ -1,9 +1,11 @@
-import { execFileSync } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+﻿import { execFileSync } from 'node:child_process'
+import { mkdir, writeFile, readFile, rename } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
-import { chromium, devices, expect } from '@playwright/test'
-import { startMeter } from './meter.mjs'
-import { scenarios } from './offline-scenarios.mjs'
+import { chromium, firefox, webkit, devices, expect } from '@playwright/test'
+import { startOfflineMeter } from './meter.mjs'
+import { scenarios, studentCalendarDay } from './offline-scenarios.mjs'
+import { finishOfflineWorker, partitionCases, readShard } from './offline-matrix.ts'
 
 const [label, proxyArg, appArg, fixture] = process.argv.slice(2)
 const proxyPort = Number(proxyArg)
@@ -33,13 +35,15 @@ const imageId = execFileSync('docker', ['inspect', '--format', '{{.Image}}', web
   encoding: 'utf8',
 }).trim()
 
-const modes = ['offline', 'stalled', 'reconnect']
-const selected = scenarios.flatMap((scenario, index) =>
-  modes
-    .map((mode, offset) => ({ scenario, mode, index: index * modes.length + offset }))
-    .filter(({ mode }) => filter.test(`${scenario.id}/${mode}`)),
-)
-if (!selected.length) throw new Error('The offline filter selected no cases')
+const engine = process.env.ASHBAL_PERF_BROWSER ?? 'chromium'
+if (!['chromium', 'firefox', 'webkit'].includes(engine))
+  throw new Error('Unsupported offline browser')
+const launcher = { chromium, firefox, webkit }[engine]
+const shard = process.env.ASHBAL_PERF_SHARD ?? '0'
+const count = Number(process.env.ASHBAL_PERF_WORKERS ?? 1)
+const { isolated, parallel } = partitionCases(scenarios, count, filter)
+const selected = shard === 'isolated' ? isolated : parallel[Number(shard)]
+if (!selected?.length) throw new Error('The offline worker selected no cases')
 
 const actionMs = 1000
 const restartMs = 6000
@@ -51,19 +55,7 @@ const output = '.artifacts/performance/'
 const origin = `http://127.0.0.1:${proxyPort}`
 const results = []
 const logins = new Map()
-let network = 'online'
-const suspended = new Set()
-const meter = await startMeter(proxyPort, appPort, (record, response) => {
-  if (network === 'online') return false
-  if (network === 'stalled' && !record.path.startsWith('/api/')) return false
-  record.fault = network
-  if (network === 'offline') response.destroy()
-  else {
-    suspended.add(response)
-    response.on('close', () => suspended.delete(response))
-  }
-  return true
-})
+const meter = await startOfflineMeter(proxyPort, appPort)
 let browser
 
 function errorText(error) {
@@ -77,6 +69,7 @@ async function newContext(storageState) {
     device === 'phone' ? devices['iPhone 13'] : { viewport: { width: 1440, height: 900 } }
   const context = await browser.newContext({
     ...options,
+    ...(engine === 'firefox' ? { isMobile: false } : {}),
     baseURL: origin,
     locale: 'en-US',
     timezoneId: 'Asia/Damascus',
@@ -88,6 +81,8 @@ async function newContext(storageState) {
     if (!localStorage.getItem('halaqa-language-preference'))
       localStorage.setItem('halaqa-language-preference', 'en')
   })
+  // A fresh context owns the next online session.
+  meter.connect()
   return context
 }
 
@@ -133,7 +128,7 @@ async function prepare(page, role) {
     .toBe('activated')
   if (role === 'student') {
     await check(page.getByRole('heading', { name: 'My attendance' })).toBeVisible()
-    await check(page.getByText('2026-10-31', { exact: true }).first()).toBeVisible()
+    await check(studentCalendarDay(page)).toBeVisible()
   } else if (role !== 'visitor') {
     await check
       .poll(() => page.evaluate(() => Boolean(localStorage.getItem('halaqa-offline-access'))))
@@ -141,8 +136,7 @@ async function prepare(page, role) {
   }
 }
 
-async function run({ scenario, mode, index }) {
-  const id = `${scenario.id}/${mode}`
+async function run({ scenario, mode, index, id }) {
   const result = { id, role: scenario.role, requirement: scenario.requirement, steps: [], held: [] }
   meter.phase(id)
   const context = await newContext(
@@ -152,7 +146,6 @@ async function run({ scenario, mode, index }) {
   const data = {
     index,
     value: `Offline ${label} ${index}`,
-    signIn,
     open,
     fixturePassword: password,
   }
@@ -191,8 +184,13 @@ async function run({ scenario, mode, index }) {
     if (!prepared) return
 
     const requestsBeforeCut = meter.samples.length
-    network = mode === 'stalled' ? 'stalled' : 'offline'
-    if (mode !== 'stalled') await context.setOffline(true)
+    if (mode === 'stalled') meter.stall()
+    else {
+      // Blocking new requests alone still lets an outstanding account refresh
+      // or a connected socket deliver data during the measured outage.
+      meter.disconnect()
+      await context.setOffline(true)
+    }
     const startedNetwork = await step('network condition', actionMs, async (verify) => {
       await verify.poll(() => page.evaluate(() => navigator.onLine)).toBe(mode === 'stalled')
       if (mode === 'reconnect') await flow.disconnected?.(page, verify)
@@ -226,9 +224,10 @@ async function run({ scenario, mode, index }) {
         .filter(({ fault }) => fault === 'stalled')
         .map(({ path, method }) => ({ path, method }))
     } else {
-      const savedLocally = await step('usable while disconnected', actionMs, (verify) =>
-        flow.offline(page, verify),
-      )
+      const savedLocally = await step('usable while disconnected', actionMs, async (verify) => {
+        await flow.offline(page, verify)
+        checkNoApiEscaped(verify)
+      })
       if (flow.persist && !savedLocally && !flow.disconnected) return
       if (flow.persist) {
         await page.close()
@@ -240,36 +239,19 @@ async function run({ scenario, mode, index }) {
           checkNoApiEscaped(verify)
         })
       }
-      if (flow.replayPath) {
-        result.replay = { attempts: 0, samePayload: true, firstStatus: null }
-        let payload
-        await context.route(`**${flow.replayPath}`, async (route) => {
-          if (route.request().method() !== 'POST') return route.continue()
-          result.replay.attempts++
-          const current = route.request().postData()
-          if (result.replay.attempts !== 1) {
-            result.replay.samePayload &&= current === payload
-            return route.continue()
-          }
-          payload = current
-          try {
-            const response = await route.fetch({ timeout: syncMs })
-            result.replay.firstStatus = response.status()
-            await response.dispose()
-          } catch (error) {
-            result.replay.error = errorText(error)
-          } finally {
-            await route.abort('connectionreset').catch(() => {})
-          }
-        })
+      if (flow.replayPath) result.replay = meter.dropFirstReply(flow.replayPath)
+      // Online listeners can send the first request before setOffline resolves.
+      // Set the recovery phase and start its clock before restoring transport.
+      async function reconnect() {
+        meter.connect()
+        await context.setOffline(false)
       }
-      network = 'online'
-      await context.setOffline(false)
       if (result.replay) {
         await step(
           'retry after the server commits and the response is lost',
           syncMs,
           async (verify) => {
+            await reconnect()
             await verify.poll(() => result.replay.firstStatus).toBe(200)
             await page.reload({ waitUntil: 'domcontentloaded' })
             await verify.poll(() => result.replay.attempts).toBeGreaterThanOrEqual(2)
@@ -282,6 +264,7 @@ async function run({ scenario, mode, index }) {
         )
       }
       await step('recovery after reconnect', syncMs, async (verify) => {
+        if (!result.replay) await reconnect()
         if (flow.server) {
           const reader = await newContext(await storageState(scenario.role))
           try {
@@ -311,9 +294,7 @@ async function run({ scenario, mode, index }) {
     try {
       await context.close()
     } finally {
-      network = 'online'
-      for (const response of suspended) response.destroy()
-      suspended.clear()
+      meter.disconnect()
     }
     result.reopened = closed
     result.passed = result.steps.length > 1 && result.steps.every((item) => item.passed)
@@ -323,44 +304,103 @@ async function run({ scenario, mode, index }) {
   }
 }
 
-try {
-  browser = await chromium.launch()
-  for (const testCase of selected) {
-    try {
-      await run(testCase)
-    } catch (error) {
-      const id = `${testCase.scenario.id}/${testCase.mode}`
-      const entry = results.find((result) => result.id === id) ?? { id, steps: [] }
-      entry.steps.push({ name: 'runner', passed: false, error: errorText(error) })
-      entry.passed = false
-      if (!results.includes(entry)) results.push(entry)
-    }
-  }
-} finally {
-  await browser?.close()
-  await meter.close()
-  await mkdir(output, { recursive: true })
+const report = output + label + '-offline.json'
+const identity = JSON.stringify([
+  imageId,
+  engine,
+  device,
+  fixture,
+  filter.source,
+  shard,
+  count,
+  budget,
+  process.env.ASHBAL_PERF_BLACKHOLE_WS === '1',
+  process.env.ASHBAL_PERF_RUN,
+])
+let previousRequests = []
+async function checkpoint() {
   const passed = results.filter((result) => result.passed).length
   await writeFile(
-    output + label + '-offline.json',
+    report + '.tmp',
     JSON.stringify(
       {
-        protocol: 'ashbal-offline-v1',
+        protocol: 'ashbal-offline-v6',
         label,
         device,
         fixture,
         imageId,
+        engine,
+        identity,
         browser: browser?.version(),
         budget,
         selected: selected.length,
         passed,
         results,
-        requests: meter.samples,
+        requests: [...previousRequests, ...meter.samples],
       },
       null,
       2,
     ) + '\n',
   )
+  await rename(report + '.tmp', report)
+}
+try {
+  await mkdir(output, { recursive: true })
+  browser = await launcher.launch()
+  if (process.env.ASHBAL_PERF_RUN) {
+    const old = await readFile(report, 'utf8')
+      .then(JSON.parse)
+      .catch((error) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+    if (old?.identity === identity) {
+      const saved = readShard(old, selected, { identity, browser: browser.version() })
+      if (saved) {
+        results.push(...saved.results)
+        previousRequests = saved.requests
+        console.log(`Resuming ${label} with ${results.length}/${selected.length} completed cases`)
+      }
+    }
+  }
+  let previous
+  for (const testCase of selected.slice(results.length)) {
+    // WebKit on Windows reuses a disconnected socket across contexts. Give
+    // each case its own process, keeping its offline restart and recovery
+    // together. Never repeat a failed navigation or a measured action.
+    if (previous && engine === 'webkit' && process.platform === 'win32') {
+      await browser.close()
+      browser = await launcher.launch()
+    }
+    // The sign-out cases create three independent sessions. Respect the
+    // production server's ten-second sign-in window between fixture groups.
+    if (
+      previous &&
+      previous !== testCase.scenario &&
+      (previous.freshSession || testCase.scenario.freshSession)
+    )
+      await delay(10_000)
+    previous = testCase.scenario
+    try {
+      await run(testCase)
+    } catch (error) {
+      const { id } = testCase
+      const entry = results.find((result) => result.id === id) ?? { id, steps: [] }
+      const message = errorText(error)
+      entry.steps.push({ name: 'runner', passed: false, error: message })
+      console.error(`FAIL ${id} (runner)`)
+      console.error(message.split('\n').slice(0, 3).join('\n'))
+      entry.passed = false
+      if (!results.includes(entry)) results.push(entry)
+    }
+    await checkpoint()
+  }
+} finally {
+  await browser?.close()
+  await meter.close()
+}
+
+async function writeSummary() {
+  const passed = results.filter((result) => result.passed).length
   const rows = results.map(({ id, passed, steps, held }) => {
     const measured = steps.filter(
       ({ name }) => name !== 'online preparation' && name !== 'network condition',
@@ -376,7 +416,7 @@ try {
     [
       `# Ashbal offline benchmark · ${label}`,
       '',
-      `${passed}/${selected.length} passed on ${device} Chromium ${browser?.version() ?? 'unavailable'} with the ${fixture} synthetic database.`,
+      `${passed}/${selected.length} passed on ${device} ${engine} ${browser?.version() ?? 'unavailable'} with the ${fixture} synthetic database.`,
       '',
       'A failed online preparation means the offline assertion was never reached. See the JSON for the failed assertion and withheld request paths.',
       '',
@@ -387,5 +427,8 @@ try {
     ].join('\n'),
   )
   console.log(`${passed}/${selected.length} passed. Report ${output}${label}-offline.json`)
-  if (passed !== selected.length) process.exitCode = 1
+  if (!process.env.ASHBAL_PERF_RUN && passed !== selected.length) process.exitCode = 1
 }
+
+await writeSummary()
+finishOfflineWorker(label)

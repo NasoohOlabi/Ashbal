@@ -6,7 +6,7 @@ import {
   type NeonRosterStudent,
   type NeonSnapshot,
 } from '../shared/neon'
-import { today } from '../src/queryState'
+import { attendanceToday } from '../src/queryState'
 import { clickAccountAction } from './profileActions'
 import { acceptSyntheticSync } from './syntheticSync'
 
@@ -14,31 +14,34 @@ const defaultUserId = '10000000-0000-4000-8000-000000000001'
 export const courseId = '40000000-0000-4000-8000-000000000001'
 const course = { id: courseId, name: 'Synthetic course', open: true }
 
-export async function mockSyntheticNotebook(
-  page: Page,
-  {
-    phone = null,
-    names = ['أحمد', 'Omar'],
-    role = 'administrator',
-    includeGroupNames = true,
-    courses = [course],
-    studentDetails = [],
-    userId = defaultUserId,
-    sharedRoster,
-  }: {
-    phone?: string | null
-    names?: string[]
-    role?: 'administrator' | 'teacher'
-    includeGroupNames?: boolean
-    courses?: (typeof course)[]
-    userId?: string
-    sharedRoster?: Pick<NeonSnapshot, 'students' | 'enrollments'>
-    studentDetails?: Pick<
-      NeonRosterStudent,
-      'firstName' | 'lastName' | 'nameQualifier' | 'birthYear'
-    >[]
-  } = {},
-) {
+export function createSyntheticNotebook({
+  phone = null,
+  names = ['أحمد', 'Omar'],
+  role = 'administrator',
+  includeGroupNames = true,
+  courses = [course],
+  seedDefaultCourse = true,
+  studentDetails = [],
+  userId = defaultUserId,
+  sharedRoster,
+  supportsPeers = false,
+  sessionDate = attendanceToday(),
+}: {
+  phone?: string | null
+  names?: string[]
+  role?: 'administrator' | 'teacher'
+  includeGroupNames?: boolean
+  courses?: (typeof course & { pointsEnabled?: boolean })[]
+  seedDefaultCourse?: boolean
+  userId?: string
+  supportsPeers?: boolean
+  sessionDate?: string
+  sharedRoster?: Pick<NeonSnapshot, 'students' | 'enrollments'>
+  studentDetails?: Pick<
+    NeonRosterStudent,
+    'firstName' | 'lastName' | 'nameQualifier' | 'birthYear'
+  >[]
+} = {}) {
   const teacher = {
     id: userId,
     role,
@@ -79,13 +82,13 @@ export async function mockSyntheticNotebook(
         kind: 'attendance',
         studentId: students[0].studentId,
         enrollmentId: enrollments[0].id,
-        date: today(),
+        date: sessionDate,
         status: 'present',
       }),
       makeEvent(teacher.name, {
         kind: 'note',
         studentId: students[0].studentId,
-        date: today(),
+        date: sessionDate,
         tags: ['revision', 'follow-up'],
         text: 'Review the last two pages together next session.',
       }),
@@ -110,49 +113,89 @@ export async function mockSyntheticNotebook(
       updatedAt: now,
     },
   }
+  return { snapshot, teacher, session, userId, role, supportsPeers, seedDefaultCourse }
+}
+
+export async function mockSyntheticNotebook(
+  page: Page,
+  options?: Parameters<typeof createSyntheticNotebook>[0],
+) {
+  const { snapshot, teacher, session, userId, role, supportsPeers, seedDefaultCourse } =
+    createSyntheticNotebook(options)
   let signedIn = true
-  await page.addInitScript(
-    ({ key, value }) => {
-      try {
-        localStorage.setItem(key, value)
-      } catch {
-        // One test deliberately denies storage.
-      }
-    },
-    { key: `halaqa-course:${userId}`, value: JSON.stringify(courseId) },
-  )
+  if (seedDefaultCourse)
+    await page.addInitScript(
+      ({ key, value }) => {
+        try {
+          localStorage.setItem(key, value)
+        } catch {
+          // One test deliberately denies storage.
+        }
+      },
+      { key: `halaqa-course:${userId}`, value: JSON.stringify(courseId) },
+    )
   await page.route('**/api/**', (route) => {
-    switch (new URL(route.request().url()).pathname) {
+    const url = new URL(route.request().url())
+    switch (url.pathname) {
       case '/api/auth/get-session':
         return route.fulfill({ json: signedIn ? session : null })
       case '/api/auth/sign-out':
         signedIn = false
         return route.fulfill({ json: { success: true } })
+      case '/api/homework/notifications':
+        return route.fulfill({ json: { rows: [], next: null, unread: 0, outstanding: 0 } })
       case '/api/device-accounts':
         return route.fulfill({ json: { accounts: [] } })
       case '/api/me':
-        return route.fulfill({ json: { account: teacher } })
+        return route.fulfill({
+          ...(supportsPeers ? { headers: { 'x-ashbal-peers': '1' } } : {}),
+          json: { account: teacher },
+        })
       case '/api/student-search':
         return route.fulfill({
           json: route.request().method() === 'GET' ? { hints: [] } : { accepted: true },
         })
+      case '/api/roster-photos':
+        if (!signedIn) return route.fulfill({ status: 401 })
+        return route.fulfill({ json: url.searchParams.has('id') ? { image: null } : { ids: [] } })
+      case '/api/groups':
+        if (route.request().method() !== 'GET') return route.fallback()
+        if (!signedIn) return route.fulfill({ status: 401 })
+        return route.fulfill({ json: { courses: snapshot.courses, groups: [] } })
       case '/api/admin':
         return route.fulfill({ json: { accounts: [], teachers: [], students: [] } })
+      case '/api/admin/student-flags':
+        if (!signedIn) return route.fulfill({ status: 401 })
+        if (role !== 'administrator') return route.fulfill({ status: 403 })
+        return route.fulfill({ json: { flags: [] } })
       case '/api/dawn-attendance':
         return route.fulfill({ json: { attendance: [] } })
+      case '/api/attendance/qr/sessions':
+        if (route.request().method() !== 'GET') return route.fallback()
+        return route.fulfill(
+          role === 'administrator' ? { json: { stations: [] } } : { status: 403 },
+        )
+      case '/api/attendance/qr/competition':
+        return route.fulfill({
+          json: { today: attendanceToday(), yesterday: attendanceToday(), stations: [] },
+        })
       case '/api/attendance/sync':
       case '/api/student/sync':
         return route.fulfill({
-          json: acceptSyntheticSync(
-            new URL(route.request().url()).pathname,
-            route.request().postDataJSON(),
-            snapshot.events,
-          ),
+          json: acceptSyntheticSync(url.pathname, route.request().postDataJSON(), snapshot.events),
         })
+      case '/api/events/correct':
       case '/api/events': {
-        const { events } = neonBatchSchema.parse(route.request().postDataJSON())
+        const { events, returnMinimal } = neonBatchSchema.parse(route.request().postDataJSON())
         snapshot.events.push(...events)
-        return route.fulfill({ json: snapshot })
+        return route.fulfill({
+          json:
+            url.pathname === '/api/events/correct'
+              ? { workspaceSaved: true, saved: events.length }
+              : returnMinimal
+                ? { saved: events.length }
+                : snapshot,
+        })
       }
       case '/api/notebook':
         return route.fulfill({ json: snapshot })
@@ -162,6 +205,7 @@ export async function mockSyntheticNotebook(
   })
   return {
     students: snapshot.students,
+    courses: snapshot.courses,
     enrollments: snapshot.enrollments,
     events: snapshot.events,
     teacher,

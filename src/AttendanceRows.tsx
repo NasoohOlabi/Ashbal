@@ -1,22 +1,56 @@
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Toggle } from '@base-ui/react/toggle'
-import { ToggleGroup } from '@base-ui/react/toggle-group'
-import { Check, X, Pencil } from 'lucide-react'
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Check, Pencil } from 'lucide-react'
+import { useStableCallback } from '@base-ui/utils/useStableCallback'
+import { memo, useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { Status } from '../shared/ledger'
+import { useVisibleRows } from './useDataTable'
 import { useLanguage } from './useLanguage'
 
 export const attendanceExitDuration = 260
 
-function AttendanceRow({
-  id,
-  exiting,
-  children,
-}: {
+type AttendanceRecord = {
   id: string
+  name: string
+  checkDates?: string
+  groupName: string
+  teacherName: string
+  peerLabel?: string
+  status: Status | null
+  correctable: boolean
   exiting: boolean
-  children: ReactNode
-}) {
+}
+
+type RowControls = {
+  showGroupName: boolean
+  showTeacher: boolean
+  canCorrect: boolean
+  disabled?: boolean
+  onOpenStudent: (id: string, element: HTMLElement) => void
+  onMark: (id: string, status: 'present' | null) => void
+  onCorrect: (id: string) => void
+}
+
+const AttendanceRow = memo(function AttendanceRow({
+  id,
+  name,
+  checkDates,
+  groupName,
+  teacherName,
+  peerLabel,
+  status,
+  correctable,
+  exiting,
+  showGroupName,
+  showTeacher,
+  canCorrect,
+  disabled,
+  onOpenStudent,
+  onMark,
+  onCorrect,
+}: AttendanceRecord & RowControls) {
+  const { t, language } = useLanguage()
+  const teacherLabel = language === 'ar' ? 'المعلم' : 'Teacher'
   const element = useRef<HTMLTableRowElement>(null)
   useLayoutEffect(() => {
     const row = element.current
@@ -27,7 +61,7 @@ function AttendanceRow({
         (sibling) => sibling && !sibling.hasAttribute('data-attendance-exiting'),
       )
       const nextFocus =
-        neighbor?.querySelector<HTMLButtonElement>('.attendance-segment[tabindex="0"]') ??
+        neighbor?.querySelector<HTMLButtonElement>('.attendance-present:not(:disabled)') ??
         row.closest('section')?.querySelector<HTMLButtonElement>('.attendance-record-filter')
       nextFocus?.focus({ preventScroll: true })
     }
@@ -51,10 +85,100 @@ function AttendanceRow({
   }, [exiting])
   return (
     <tr ref={element} data-student-id={id} data-attendance-exiting={exiting ? 'true' : undefined}>
-      {children}
+      <td className="record-title" data-label={t('Student')}>
+        <div className="attendance-cell">
+          <div>
+            <div className="attendance-identity">
+              <button
+                type="button"
+                className="student-name-link"
+                dir="auto"
+                onClick={(event) => onOpenStudent(id, event.currentTarget)}
+              >
+                {name}
+              </button>
+              {peerLabel && <span className="attendance-excused-cue">{peerLabel}</span>}
+              {status === 'excused' && (
+                <span className="attendance-excused-cue">{t('excused')}</span>
+              )}
+              {groupName && (
+                <bdi className="attendance-group-pill attendance-group-mobile">{groupName}</bdi>
+              )}
+              {showTeacher && teacherName && (
+                <span className="attendance-teacher-mobile">
+                  <span className="sr-only">{teacherLabel}: </span>
+                  <bdi>{teacherName}</bdi>
+                </span>
+              )}
+            </div>
+            {checkDates && !status && !peerLabel && (
+              <small className="block text-muted-foreground">
+                {language === 'ar' ? 'تحقّق من الحضور' : 'Check attendance'} · {checkDates}
+              </small>
+            )}
+          </div>
+        </div>
+      </td>
+      {showGroupName && (
+        <td className="attendance-group-desktop" data-label="Group">
+          <div className="attendance-cell">
+            <div>
+              {groupName && (
+                <bdi className="attendance-group-pill" title={groupName}>
+                  {groupName}
+                </bdi>
+              )}
+            </div>
+          </div>
+        </td>
+      )}
+      {showTeacher && (
+        <td className="attendance-teacher-desktop" data-label={teacherLabel}>
+          <div className="attendance-cell">
+            <div>
+              <bdi>{teacherName || '—'}</bdi>
+            </div>
+          </div>
+        </td>
+      )}
+      <td className="attendance-actions" data-label={language === 'ar' ? 'الحضور' : 'Attendance'}>
+        <div className="attendance-cell">
+          <div>
+            <div
+              className={`attendance-row-controls${canCorrect ? ' attendance-row-controls-correctable' : ''}`}
+            >
+              <div role="group" aria-label={`${t('Attendance for')} ${name}`}>
+                <Toggle
+                  className="attendance-present"
+                  aria-label={t('present')}
+                  title={t('present')}
+                  pressed={status === 'present'}
+                  disabled={disabled}
+                  onPressedChange={(pressed) => onMark(id, pressed ? 'present' : null)}
+                >
+                  {status === 'present' && <Check size={22} strokeWidth={2.5} aria-hidden="true" />}
+                </Toggle>
+              </div>
+              {canCorrect && correctable && (
+                <button
+                  type="button"
+                  className="attendance-correct-button"
+                  aria-label={`${language === 'ar' ? 'تصحيح العلامة' : 'Correct this mark'}: ${name}`}
+                  title={language === 'ar' ? 'تصحيح العلامة' : 'Correct this mark'}
+                  aria-haspopup="dialog"
+                  disabled={disabled}
+                  onClick={() => onCorrect(id)}
+                >
+                  <Pencil size={16} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </td>
     </tr>
   )
-}
+})
 
 export function AttendanceRows({
   rows,
@@ -66,28 +190,16 @@ export function AttendanceRows({
   onOpenStudent,
   onMark,
   onCorrect,
-  exitingRows,
-}: {
-  rows: {
-    id: string
-    name: string
-    groupName: string
-    teacherName: string
-    saved: Status | null
-    draft: Status | null
-  }[]
+}: RowControls & {
+  rows: AttendanceRecord[]
   header?: ReactNode
-  showGroupName: boolean
-  showTeacher: boolean
-  canCorrect: boolean
-  disabled?: boolean
-  onOpenStudent: (id: string, element: HTMLElement) => void
-  onMark: (id: string, value: string[]) => void
-  onCorrect: (id: string) => void
-  exitingRows?: ReadonlySet<string>
 }) {
-  const { t, language } = useLanguage()
-  const teacherLabel = language === 'ar' ? 'المعلم' : 'Teacher'
+  const { language } = useLanguage()
+  const visibleRows = useVisibleRows(rows)
+  // Even a skipped row must use the latest committed session, search and correction handlers.
+  const openStudent = useStableCallback(onOpenStudent)
+  const mark = useStableCallback(onMark)
+  const correct = useStableCallback(onCorrect)
   return (
     <DirectionProvider direction={language === 'ar' ? 'rtl' : 'ltr'}>
       <div
@@ -96,7 +208,10 @@ export function AttendanceRows({
         aria-label={language === 'ar' ? 'قائمة الحضور' : 'Attendance list'}
         tabIndex={0}
       >
-        <table className="mobile-record-table role-table roster-table attendance-table">
+        <table
+          className="mobile-record-table role-table roster-table attendance-table"
+          aria-rowcount={rows.length + (header ? 1 : 0)}
+        >
           <colgroup>
             <col />
             {showGroupName && <col className="roster-group-column" />}
@@ -109,108 +224,18 @@ export function AttendanceRows({
           </colgroup>
           {header}
           <tbody>
-            {rows.map((row) => (
-              <AttendanceRow key={row.id} id={row.id} exiting={exitingRows?.has(row.id) ?? false}>
-                <td className="record-title" data-label={t('Student')}>
-                  <div className="attendance-cell">
-                    <div>
-                      <div className="attendance-identity">
-                        <button
-                          type="button"
-                          className="student-name-link"
-                          dir="auto"
-                          onClick={(event) => onOpenStudent(row.id, event.currentTarget)}
-                        >
-                          {row.name}
-                        </button>
-                        {(row.draft ?? row.saved) === 'excused' && (
-                          <span className="attendance-excused-cue">{t('excused')}</span>
-                        )}
-                        {row.groupName && (
-                          <bdi className="attendance-group-pill attendance-group-mobile">
-                            {row.groupName}
-                          </bdi>
-                        )}
-                        {showTeacher && row.teacherName && (
-                          <span className="attendance-teacher-mobile">
-                            {teacherLabel}: <bdi>{row.teacherName}</bdi>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </td>
-                {showGroupName && (
-                  <td className="attendance-group-desktop" data-label="Group">
-                    <div className="attendance-cell">
-                      <div>
-                        {row.groupName && (
-                          <bdi className="attendance-group-pill" title={row.groupName}>
-                            {row.groupName}
-                          </bdi>
-                        )}
-                      </div>
-                    </div>
-                  </td>
-                )}
-                {showTeacher && (
-                  <td className="attendance-teacher-desktop" data-label={teacherLabel}>
-                    <div className="attendance-cell">
-                      <div>
-                        <bdi>{row.teacherName || '—'}</bdi>
-                      </div>
-                    </div>
-                  </td>
-                )}
-                <td
-                  className="attendance-actions"
-                  data-label={language === 'ar' ? 'الحضور' : 'Attendance'}
-                >
-                  <div className="attendance-cell">
-                    <div>
-                      <div
-                        className={`attendance-row-controls${canCorrect ? ' attendance-row-controls-correctable' : ''}`}
-                      >
-                        <ToggleGroup
-                          className="attendance-segments"
-                          aria-label={`${t('Attendance for')} ${row.name}`}
-                          value={[row.draft ?? row.saved ?? ''].filter(Boolean)}
-                          disabled={disabled}
-                          onValueChange={(value) => onMark(row.id, value)}
-                        >
-                          {(['present', 'absent'] as const).map((status) => {
-                            const Icon = status === 'present' ? Check : X
-                            return (
-                              <Toggle
-                                key={status}
-                                value={status}
-                                className={`attendance-segment attendance-segment-${status}`}
-                                aria-label={t(status)}
-                                title={t(status)}
-                              >
-                                <Icon size={18} aria-hidden="true" />
-                              </Toggle>
-                            )
-                          })}
-                        </ToggleGroup>
-                        {canCorrect && row.saved && (
-                          <button
-                            type="button"
-                            className="attendance-correct-button"
-                            aria-label={`${language === 'ar' ? 'تصحيح العلامة' : 'Correct this mark'}: ${row.name}`}
-                            title={language === 'ar' ? 'تصحيح العلامة' : 'Correct this mark'}
-                            aria-haspopup="dialog"
-                            disabled={disabled}
-                            onClick={() => onCorrect(row.id)}
-                          >
-                            <Pencil size={16} aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </td>
-              </AttendanceRow>
+            {visibleRows.map((row) => (
+              <AttendanceRow
+                key={row.id}
+                {...row}
+                showGroupName={showGroupName}
+                showTeacher={showTeacher}
+                canCorrect={canCorrect}
+                disabled={disabled}
+                onOpenStudent={openStudent}
+                onMark={mark}
+                onCorrect={correct}
+              />
             ))}
           </tbody>
         </table>

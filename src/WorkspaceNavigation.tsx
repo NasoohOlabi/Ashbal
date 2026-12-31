@@ -1,16 +1,33 @@
-import { useEffect, useRef } from 'react'
+import { useContext, useEffect, useRef } from 'react'
+import { StaffLedgerContext } from './staffReplicaContext'
+import { checkForPwaUpdateOnNavigation, hasReadyPwaUpdate, usePwaRegistration } from './pwa'
+import { localGrant } from './offlineAccess'
+import { readPointsQueue } from './pointsQueue'
 import { ProfileMenu, type Profile } from './ProfileMenu'
-import { ArrowLeft, House, Settings, Star, UserRound } from 'lucide-react'
+import {
+  ArrowLeft,
+  BookOpenCheck,
+  House,
+  MessagesSquare,
+  Pin,
+  Settings,
+  Star,
+  UserRound,
+} from 'lucide-react'
 import { useLanguage, type TranslationKey } from './useLanguage'
 import {
-  navigateNotebook,
-  openChildView,
-  returnToParent,
+  messagesInbox,
+  navigateWorkspaceTab,
+  notebookDestination,
+  queryHref,
   setQuery,
+  settingsDestination,
   useQueryState,
   type Tab,
 } from './queryState'
 import { AshbalIcon, AshbalLogo } from './brand/components'
+import { HomeworkBell } from './homework/StaffHomework'
+import type { StudentCourseNavigation } from './useStudentWorkspace'
 
 const tabs: { id: Exclude<Tab, 'dashboard'>; label: TranslationKey }[] = [
   { id: 'attendance', label: 'Attendance' },
@@ -19,49 +36,150 @@ const tabs: { id: Exclude<Tab, 'dashboard'>; label: TranslationKey }[] = [
 
 export type WorkspaceBack = { label: string; onClick: () => void }
 
+export type WorkspaceAudience =
+  | { workspaceRole: 'administrator' | 'teacher'; studentCourse?: never; pointsEnabled?: boolean }
+  | { workspaceRole: 'guardian'; studentCourse?: never; pointsEnabled?: never }
+  | { workspaceRole: 'student'; studentCourse: StudentCourseNavigation; pointsEnabled?: never }
+
 export function WorkspaceNavigation({
-  administrator,
-  student = false,
+  workspaceRole,
+  studentCourse,
   offline = false,
   courseName,
+  pointsEnabled = true,
+  noCourses = false,
   courses,
-  currentCourse,
+  currentCourse: staffCurrentCourse,
   chooseDefault,
   defaultCourse,
+  personalDefault,
   profile,
   leave,
   disabled,
+  deferUpdate = false,
+  contentReady = true,
   back,
-}: {
-  administrator: boolean
-  student?: boolean
+  onMessages,
+}: WorkspaceAudience & {
   offline?: boolean
   courseName?: string
+  noCourses?: boolean
   courses?: { id: string; name: string; closed?: boolean }[]
   currentCourse?: string
   chooseDefault?: (course: string) => void
   defaultCourse?: string
+  personalDefault?: string
   profile?: Profile
   leave: () => void
   disabled?: boolean
+  deferUpdate?: boolean
+  contentReady?: boolean
   back?: WorkspaceBack
+  onMessages?: () => void
 }) {
+  const administrator = workspaceRole === 'administrator'
+  const guardian = workspaceRole === 'guardian'
+  const student = workspaceRole === 'student' || guardian
+  const currentCourse = studentCourse?.id ?? staffCurrentCourse
+  const profileDestination = {
+    view: 'profile',
+    ...(studentCourse?.id ? { course: studentCourse.id } : {}),
+  }
   const { t, language } = useLanguage()
+  usePwaRegistration(contentReady)
   const query = useQueryState()
   const ar = language === 'ar'
+  const pointsUnavailable = pointsEnabled
+    ? undefined
+    : ar
+      ? 'النقاط غير مفعّلة لهذه الدورة'
+      : 'Points are off for this course'
+  const messages = query.view === 'messages'
+  const ledger = useContext(StaffLedgerContext)
+  // Only top-level, restorable screens may cross a document boundary. The
+  // destination URL is identical to normal navigation, with a single Back entry.
+  function switchSection(destination: Record<string, string>, active: boolean) {
+    if (!active && !student && !offline && !disabled) checkForPwaUpdateOnNavigation()
+    const safeSource =
+      query.view === 'notebook' ||
+      (query.view === 'points' && !query.pointsAction) ||
+      query.settingsHub ||
+      (messages && !query.messagePeer && !query.messageView)
+    if (
+      !active &&
+      safeSource &&
+      !student &&
+      !offline &&
+      !disabled &&
+      !deferUpdate &&
+      ledger &&
+      !ledger.offline &&
+      !ledger.busy &&
+      !ledger.error &&
+      !ledger.invalidSnapshot &&
+      !ledger.pending.length &&
+      !ledger.offlinePendingCount &&
+      !ledger.storageBlocked &&
+      !ledger.journalUnreadable &&
+      hasReadyPwaUpdate() &&
+      !document.querySelector('dialog[open], [data-grade-pending]') &&
+      !Array.from(document.querySelectorAll('[role="dialog"]')).some(
+        (dialog) => dialog.getClientRects().length > 0,
+      )
+    ) {
+      const grant = localGrant()
+      let safeToUpdate = false
+      try {
+        safeToUpdate =
+          !grant ||
+          (!readPointsQueue(grant.userId).length &&
+            !sessionStorage.getItem(`ashbal-points-pending:${grant.userId}`))
+      } catch {
+        // Stay on the current build if pending work cannot be checked.
+      }
+      navigateWorkspaceTab(destination, safeToUpdate)
+      return
+    }
+    navigateWorkspaceTab(destination)
+  }
+  const messageTarget =
+    messages && query.messageView === 'whatsapp'
+      ? { ...messagesInbox, messageView: 'whatsapp', waPage: '', waTask: '', waStudent: '' }
+      : messagesInbox
+  const messagesLink = (
+    <a
+      href={queryHref(messageTarget)}
+      className={messages ? 'active' : ''}
+      aria-current={messages ? 'page' : undefined}
+      onClick={(event) => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+          return
+        event.preventDefault()
+        onMessages?.()
+        switchSection(messageTarget, messages)
+      }}
+    >
+      <MessagesSquare size={20} strokeWidth={1.6} aria-hidden="true" />
+      <span>{ar ? 'الرسائل' : 'Messages'}</span>
+    </a>
+  )
   const points = query.view === 'points'
+  const homework = query.view === 'homework'
   const addAttendanceStudent = query.view === 'add-attendance-student'
   const roster = query.view === 'notebook' && query.tab === 'roster'
-  const generalCourse = points
-    ? { id: 'all', name: ar ? 'كل النقاط' : 'All points' }
-    : roster
-      ? { id: 'all', name: ar ? 'جميع الطلاب' : 'All students' }
-      : { id: 'none', name: ar ? 'السجل السابق / بلا دورة' : 'Previous / no course' }
+  const inAttendance =
+    query.view === 'qr-scanner' ||
+    (query.view === 'notebook' && (query.tab === 'attendance' || query.tab === 'summary'))
+  const generalCourse = roster
+    ? { id: 'all', name: ar ? 'جميع الطلاب' : 'All students' }
+    : { id: 'none', name: ar ? 'السجل السابق / بلا دورة' : 'Previous / no course' }
+  const selectedId = !currentCourse || currentCourse === 'none' ? generalCourse.id : currentCourse
   const notebookCourse =
     query.view === 'notebook' ||
     query.view === 'qr-scanner' ||
     addAttendanceStudent ||
     query.view === 'history' ||
+    query.view === 'settings' ||
     query.view === 'student' ||
     query.view === 'memorization' ||
     query.view === 'record-pages' ||
@@ -77,19 +195,26 @@ export function WorkspaceNavigation({
   const courseMemorization = memorization && query.courseView === 'memorization'
   const coursesActive =
     query.view === 'courses' || (studentSubview && !!query.courseView) || courseMemorization
+  const addStudentFromSettings =
+    query.view === 'add-student' && !query.courseView && query.settingsSection === 'hub'
   const settingsActive =
     coursesActive ||
+    addStudentFromSettings ||
     ['settings', 'administration', 'history', 'telegram', 'invitation-message'].includes(query.view)
   const notebookActive =
     query.view === 'notebook' ||
     query.view === 'qr-scanner' ||
     addAttendanceStudent ||
-    (studentSubview && !query.courseView) ||
+    (studentSubview && !query.courseView && !addStudentFromSettings) ||
     (memorization && !courseMemorization)
   const courseNumber = courseName?.match(
     /^(?:أشبال|وارتق)\s+([0-9\u0660-\u0669\u06f0-\u06f9]+)$/u,
   )?.[1]
   const switcher = useRef<HTMLDetailsElement>(null)
+  function closeSwitcher() {
+    switcher.current?.removeAttribute('open')
+    switcher.current?.querySelector('summary')?.focus()
+  }
   useEffect(() => {
     function dismiss(event: MouseEvent | KeyboardEvent) {
       const element = switcher.current
@@ -129,12 +254,23 @@ export function WorkspaceNavigation({
           )}
           <AshbalLogo markOnly />
         </div>
+        {!student &&
+          !offline &&
+          pointsEnabled &&
+          (administrator || query.course) &&
+          profile?.accounts?.currentUserId && (
+            <HomeworkBell
+              key={profile.accounts.currentUserId + query.course}
+              course={query.course}
+              userId={profile.accounts.currentUserId}
+            />
+          )}
         <ProfileMenu
           profile={profile}
-          administrator={administrator}
           offline={offline}
           leave={leave}
           disabled={disabled}
+          studentCourseId={studentCourse?.id}
         />
         {courses && chooseDefault && (
           <div className="workspace-course-controls" data-numbered={courseNumber !== undefined}>
@@ -152,7 +288,7 @@ export function WorkspaceNavigation({
                 <span dir="auto">
                   {courseNumber ??
                     courseName ??
-                    (generalCourse.id === 'all'
+                    (administrator && generalCourse.id === 'all'
                       ? generalCourse.name
                       : query.view === 'history'
                         ? ar
@@ -165,56 +301,74 @@ export function WorkspaceNavigation({
               </summary>
               <div className="workspace-course-menu">
                 {[
-                  generalCourse,
+                  ...(administrator && !points ? [{ ...generalCourse, closed: true }] : []),
                   ...courses.filter(
                     (course) =>
+                      student ||
                       query.view === 'history' ||
                       !course.closed ||
                       course.id === currentCourse ||
                       course.id === defaultCourse,
                   ),
-                ].map((course) => (
-                  <button
-                    key={course.id}
-                    type="button"
-                    aria-pressed={
-                      (!currentCourse || currentCourse === 'none'
-                        ? generalCourse.id
-                        : currentCourse) === course.id
-                    }
-                    onClick={(event) => {
-                      setQuery(
-                        { course: course.id, ...(query.view === 'student' ? {} : { student: '' }) },
-                        true,
-                      )
-                      const details = event.currentTarget.closest('details')
-                      details?.removeAttribute('open')
-                      details?.querySelector('summary')?.focus()
-                    }}
-                    dir="auto"
-                  >
-                    {course.name}
-                  </button>
-                ))}
-                {currentCourse !== 'all' &&
-                  (generalCourse.id === 'none' || !!query.course) &&
-                  !courses.find((course) => course.id === currentCourse)?.closed &&
-                  query.course !== (defaultCourse || '') && (
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        chooseDefault(currentCourse === 'none' ? '' : currentCourse || '')
-                        const details = event.currentTarget.closest('details')
-                        details?.removeAttribute('open')
-                        details?.querySelector('summary')?.focus()
-                      }}
+                ].map((course) => {
+                  const active = course.id === personalDefault
+                  const action = active
+                    ? ar
+                      ? 'استخدام الدورة الافتراضية للجميع'
+                      : 'Use global default'
+                    : ar
+                      ? 'تعيين كافتراضية'
+                      : 'Make default'
+                  return (
+                    <div
+                      className="workspace-course-row"
+                      key={course.id}
+                      data-selected={course.id === selectedId}
                     >
-                      {language === 'ar' ? 'تعيين كافتراضية' : 'Make default'}
-                    </button>
-                  )}
+                      <button
+                        type="button"
+                        aria-pressed={course.id === selectedId}
+                        onClick={() => {
+                          setQuery({
+                            course: course.id,
+                            ...(points && query.pointsView === 'homework'
+                              ? { homeworkOccurrence: '', homeworkGroup: '' }
+                              : {}),
+                            ...(homework && course.id !== currentCourse
+                              ? { homeworkAssignment: '', homeworkDate: '' }
+                              : {}),
+                            ...(query.view === 'student' ? {} : { student: '' }),
+                          })
+                          closeSwitcher()
+                        }}
+                      >
+                        <bdi>{course.name}</bdi>
+                      </button>
+                      {(active || !course.closed) && (
+                        <button
+                          className="workspace-course-default"
+                          type="button"
+                          title={action}
+                          aria-label={`${action}: ${course.name}`}
+                          aria-pressed={active}
+                          onClick={() => {
+                            chooseDefault(active ? '' : course.id)
+                            closeSwitcher()
+                          }}
+                        >
+                          <Pin
+                            size={18}
+                            fill={active ? 'currentColor' : 'none'}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             </details>
-            {query.view === 'student' && query.course && (
+            {administrator && query.view === 'student' && query.course && (
               <button
                 type="button"
                 className="workspace-course-clear"
@@ -234,22 +388,95 @@ export function WorkspaceNavigation({
           </div>
         )}
       </div>
-      <nav aria-label={t('Main navigation')} data-courses={administrator} data-student={student}>
-        {student ? (
+      <nav
+        aria-label={t('Main navigation')}
+        data-courses={administrator}
+        data-guardian={guardian}
+        data-student={student}
+        data-homework={!!studentCourse?.pointsEnabled}
+      >
+        {noCourses ? (
+          messagesLink
+        ) : student ? (
           <>
-            <button
-              className={query.view !== 'profile' ? 'active' : ''}
-              aria-current={query.view !== 'profile' ? 'page' : undefined}
-              onClick={() => returnToParent({ view: 'notebook' })}
-            >
-              <AshbalIcon name="attendance" />
-              <span>{language === 'ar' ? 'حضوري' : 'My attendance'}</span>
-            </button>
+            {guardian ? (
+              <button
+                className={query.view !== 'profile' ? 'active' : ''}
+                aria-current={query.view !== 'profile' ? 'page' : undefined}
+                onClick={() => navigateWorkspaceTab({ view: 'notebook', student: '', course: '' })}
+              >
+                <AshbalIcon name="students" />
+                <span>{ar ? 'أبنائي' : 'My children'}</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  className={
+                    query.view !== 'profile' && !messages && !points && !homework ? 'active' : ''
+                  }
+                  aria-current={
+                    query.view !== 'profile' && !messages && !points && !homework
+                      ? 'page'
+                      : undefined
+                  }
+                  onClick={() =>
+                    navigateWorkspaceTab(
+                      notebookDestination(
+                        'dashboard',
+                        currentCourse || query.course || notebookCourse,
+                        { q: '' },
+                      ),
+                    )
+                  }
+                >
+                  <AshbalIcon name="attendance" />
+                  <span>{language === 'ar' ? 'حضوري' : 'My attendance'}</span>
+                </button>
+                {studentCourse?.pointsEnabled && (
+                  <>
+                    <button
+                      disabled={!studentCourse.hasHomework}
+                      className={homework ? 'active' : ''}
+                      aria-current={homework ? 'page' : undefined}
+                      onClick={() =>
+                        navigateWorkspaceTab({
+                          view: 'homework',
+                          homeworkView: 'day',
+                          homeworkDate: '',
+                          homeworkAssignment: '',
+                          course: currentCourse || query.course,
+                        })
+                      }
+                    >
+                      <BookOpenCheck size={20} aria-hidden="true" />
+                      <span>{ar ? 'واجباتي' : 'My homework'}</span>
+                    </button>
+                    <button
+                      className={points ? 'active' : ''}
+                      aria-current={points ? 'page' : undefined}
+                      onClick={() =>
+                        navigateWorkspaceTab({
+                          view: 'points',
+                          course: currentCourse || query.course,
+                          pointsView: '',
+                          pointsAction: '',
+                          student: '',
+                        })
+                      }
+                    >
+                      <Star size={20} aria-hidden="true" />
+                      <span>{ar ? 'نقاطي' : 'My points'}</span>
+                    </button>
+                  </>
+                )}
+                {messagesLink}
+              </>
+            )}
             <button
               className={query.view === 'profile' ? 'active' : ''}
               aria-current={query.view === 'profile' ? 'page' : undefined}
-              disabled={offline}
-              onClick={() => openChildView({ view: 'profile' })}
+              disabled={offline && !profile?.localName}
+              onClick={() => navigateWorkspaceTab({ ...profileDestination, tab: '' })}
             >
               <UserRound size={20} aria-hidden="true" />
               <span>{language === 'ar' ? 'إعدادات الملف الشخصي' : 'Profile settings'}</span>
@@ -262,11 +489,14 @@ export function WorkspaceNavigation({
               aria-label={language === 'ar' ? 'الرئيسية' : 'Dashboard'}
               aria-current={notebookActive && query.tab === 'dashboard' ? 'page' : undefined}
               onClick={() =>
-                navigateNotebook('dashboard', notebookCourse, {
-                  courseView: '',
-                  student: '',
-                  account: '',
-                })
+                switchSection(
+                  notebookDestination('dashboard', notebookCourse, {
+                    courseView: '',
+                    student: '',
+                    account: '',
+                  }),
+                  notebookActive && query.tab === 'dashboard',
+                )
               }
             >
               <House size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
@@ -278,19 +508,27 @@ export function WorkspaceNavigation({
               </span>
             </button>
             <button
+              disabled={!pointsEnabled}
+              title={pointsUnavailable}
+              aria-description={pointsUnavailable}
               className={points ? 'active' : ''}
               aria-current={points ? 'page' : undefined}
               onClick={() =>
-                setQuery(
+                switchSection(
                   {
                     view: 'points',
                     pointsView: '',
+                    pointsAction: '',
                     courseView: '',
-                    course: points ? query.courseScope : query.course,
+                    course: points
+                      ? query.courseScope
+                      : messages
+                        ? (defaultCourse ?? '')
+                        : query.course,
                     student: '',
                     account: '',
                   },
-                  true,
+                  points,
                 )
               }
             >
@@ -310,14 +548,18 @@ export function WorkspaceNavigation({
                   aria-label={t(tab.label)}
                   aria-current={active ? 'page' : undefined}
                   onClick={() =>
-                    navigateNotebook(
-                      tab.id,
-                      tab.id === 'roster' && query.courseScope === 'all' ? 'all' : notebookCourse,
-                      {
-                        student: '',
-                        account: '',
-                        courseView: '',
-                      },
+                    switchSection(
+                      notebookDestination(
+                        tab.id,
+                        tab.id === 'roster' && query.courseScope === 'all' ? 'all' : notebookCourse,
+                        {
+                          student: '',
+                          account: '',
+                          courseView: '',
+                          ...(tab.id === 'attendance' && !inAttendance ? { date: '' } : {}),
+                        },
+                      ),
+                      active,
                     )
                   }
                 >
@@ -333,24 +575,12 @@ export function WorkspaceNavigation({
                 </button>
               )
             })}
+            {messagesLink}
             {administrator && (
               <button
                 className={settingsActive ? 'active' : ''}
                 aria-current={settingsActive ? 'page' : undefined}
-                onClick={() =>
-                  setQuery(
-                    {
-                      view: 'settings',
-                      student: '',
-                      settingsSection: '',
-                      rosterGroup: '',
-                      rosterGroupView: '',
-                      courseView: '',
-                      account: '',
-                    },
-                    true,
-                  )
-                }
+                onClick={() => switchSection(settingsDestination('hub'), settingsActive)}
               >
                 <Settings size={20} strokeWidth={1.6} aria-hidden="true" />
                 <span>{language === 'ar' ? 'الإعدادات' : 'Settings'}</span>

@@ -1,42 +1,52 @@
-import { expect, test } from '@playwright/test'
-import {
-  neonAdminStudentSchema,
-  type StudentDuplicateCandidate,
-  type StudentNameError,
-} from '../shared/neon'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import {
   offlineStudentSyncSchema,
   profileFields,
   type EditableProfile,
 } from '../shared/offlineStudent'
+import { makeEvent } from '../shared/ledger'
+import {
+  neonAdminStudentSchema,
+  type StudentDuplicateCandidate,
+  type StudentNameError,
+} from '../shared/neon'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
-test('student creation reviews active and inactive records before an explicit override', async ({
-  page,
-}, testInfo) => {
-  const ar = testInfo.project.name === 'mobile'
+for (const language of ['en', 'ar'] as const) {
+  test(`student names follow Syrian order across the notebook (${language}) @landscape`, ({
+    page,
+  }, testInfo) => checkStudentNames(page, testInfo, language))
+}
+
+async function checkStudentNames(page: Page, testInfo: TestInfo, language: 'en' | 'ar') {
+  const ar = language === 'ar'
+  const compact = testInfo.project.name !== 'chromium'
   const label = (en: string, arabic: string) => (ar ? arabic : en)
-  await page.setViewportSize({ width: ar ? 320 : 1440, height: 844 })
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
   await page.addInitScript(
     (language) => localStorage.setItem('halaqa-language-preference', language),
     label('en', 'ar'),
   )
-  const firstName = label('Synthetic', 'أحمد')
-  const storedFirstName = label('Synthetic', 'احمد')
-  const lastName = label('Family', 'تجريبي')
-  const fatherName = label('Parent', 'والد')
+  const firstName = label('Synthetic', 'عبد النور')
+  const lastName = label('Sample Family', 'آل المثال')
+  const fatherName = label('Sample Parent', 'أبو المثال')
   const name = `${firstName} ${lastName}`
   const unique = label('Unique', 'مختلف')
+  const legacyFirst = label('Legacy', 'قديم')
+  const legacyLast = label('Example', 'أبو المثال')
+  const legacyFather = label('Older Parent', 'والد قديم')
+  const legacyName = `${legacyFirst} ${legacyLast} (${legacyFather})`
   const unshownFather = label('Unshown Parent', 'اسم أب مخفي')
-  const { students, enrollments } = await mockSyntheticNotebook(page, {
-    names: [`${storedFirstName} ${lastName}`, `${unique} ${lastName}`, name],
+  const { students, enrollments, events, teacher } = await mockSyntheticNotebook(page, {
+    names: [name, `${unique} ${lastName}`, legacyName, name],
     studentDetails: [
-      { firstName: storedFirstName, lastName, birthYear: 2010 },
+      { firstName, lastName, birthYear: 2010 },
       { firstName: unique, lastName },
+      { firstName: legacyName, lastName: '' },
       { firstName, lastName },
     ],
   })
-  students[2].active = false
+  students[3].active = false
   const date = '2026-11-18'
   const candidate: StudentDuplicateCandidate = {
     studentId: students[0].studentId,
@@ -53,8 +63,8 @@ test('student creation reviews active and inactive records before an explicit ov
     candidate,
     {
       ...candidate,
-      studentId: students[2].studentId,
-      name: students[2].name,
+      studentId: students[3].studentId,
+      name: students[3].name,
       active: false,
       birthYear: null,
     },
@@ -62,7 +72,7 @@ test('student creation reviews active and inactive records before an explicit ov
   const fathers = new Map([
     [students[0].studentId, fatherName],
     [students[1].studentId, unshownFather],
-    [students[2].studentId, fatherName],
+    [students[3].studentId, fatherName],
   ])
   const calls: string[] = []
   let lookups = 0
@@ -70,6 +80,17 @@ test('student creation reviews active and inactive records before an explicit ov
     lookups++
     return route.fulfill({ json: { suggestions: [] } })
   })
+  for (const index of [0, 2]) {
+    events.push(
+      makeEvent(teacher.name, {
+        kind: 'attendance',
+        studentId: students[index].studentId,
+        enrollmentId: enrollments[index].id,
+        date: '2026-10-31',
+        status: 'absent',
+      }),
+    )
+  }
   await page.route('**/api/admin', (route) =>
     route.fulfill({
       json: {
@@ -112,7 +133,7 @@ test('student creation reviews active and inactive records before an explicit ov
   const last = form.getByLabel(label('Last name', 'اسم العائلة'))
   const father = form.getByLabel(label('Father’s name', 'اسم الأب'))
   const year = form.getByLabel(label('Birth year', 'سنة الميلاد'))
-  const phone = form.getByLabel(label('WhatsApp number', 'رقم واتساب'))
+  const phone = form.getByLabel(label('Phone number: Unspecified', 'رقم الهاتف: غير محدد'))
   const save = form.getByRole('button', { name: label('Save student', 'حفظ الطالب') })
   const alert = form.getByRole('alert')
   const warning = form.getByRole('region', {
@@ -133,9 +154,10 @@ test('student creation reviews active and inactive records before an explicit ov
   await expect(
     warning
       .getByRole('link', {
-        name: label(`Open record for ${candidate.name}`, `فتح سجل ${candidate.name}`),
+        name: candidate.name,
+        exact: true,
       })
-      .and(page.locator(`[href$="student=${candidate.studentId}"]`)),
+      .and(page.locator(`[href*="student=${candidate.studentId}"]`)),
   ).toHaveAttribute('href', new RegExp(`student=${candidate.studentId}`))
   for (const detail of [
     'Synthetic group',
@@ -170,6 +192,28 @@ test('student creation reviews active and inactive records before an explicit ov
     body: await page.screenshot(),
     contentType: 'image/png',
   })
+  await warning.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+  await testInfo.attach('duplicate-candidates', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  if (compact) {
+    const confirmation = warning.getByRole('button')
+    await confirmation.evaluate((element) =>
+      element.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    )
+    await confirmation.click({ trial: true })
+    expect(
+      await confirmation.evaluate((button) => {
+        const { left, right, bottom } = button.getBoundingClientRect()
+        return button.contains(document.elementFromPoint((left + right) / 2, bottom - 2))
+      }),
+    ).toBe(true)
+    await testInfo.attach('duplicate-confirmation', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    })
+  }
   await year.fill(label('2011', '٢٠١١'))
   await save.click()
   await expect(alert).toContainText(label('Review the details', 'راجع البيانات'))
@@ -183,28 +227,57 @@ test('student creation reviews active and inactive records before an explicit ov
   expect(lookups).toBe(4)
   expect(new Set(calls).size).toBe(1)
   const studentId = calls[0]
-  const display = `${name} (${fatherName}, 2011)`
+  const attendanceName = `${firstName} ${fatherName} ${lastName}`
+  const display = `${attendanceName}, 2011`
+  const legacyDisplay = `${legacyFirst} ${legacyFather} ${legacyLast}`
+  await page.goto('/?page=app&tab=dashboard&date=2026-10-31')
+  const followups = page.locator('.dashboard-followups')
+  await expect(
+    followups.getByRole('button', { name: `${attendanceName}, 2010`, exact: true }),
+  ).toBeVisible()
+  await expect(followups.getByRole('button', { name: legacyDisplay, exact: true })).toBeVisible()
+  await expect(followups.getByText(legacyName, { exact: true })).toHaveCount(0)
+  await testInfo.attach('absence-followup-names', {
+    body: await followups.screenshot(),
+    contentType: 'image/png',
+  })
   await page.goto(`/?page=app&tab=attendance&course=${courseId}`)
   const attendance = page.getByRole('region', { name: label('Attendance list', 'قائمة الحضور') })
-  await expect(attendance.getByRole('button', { name: display, exact: true })).toBeVisible()
-  await expect(
-    attendance.getByText(`${candidate.name} (${fatherName}, 2010)`, { exact: true }),
-  ).toBeVisible()
+  const student = attendance.getByRole('button', { name: `${attendanceName}, 2011`, exact: true })
+  await expect(student).toBeVisible()
+  await expect(attendance.getByText(`${attendanceName}, 2010`, { exact: true })).toBeVisible()
   await expect(attendance.getByText(`${unique} ${lastName}`, { exact: true })).toBeVisible()
   await expect(attendance.getByText(unshownFather, { exact: false })).toHaveCount(0)
-  await attendance.getByRole('button', { name: display, exact: true }).click()
+  await expect(
+    attendance.getByRole('button', {
+      name: legacyDisplay,
+      exact: true,
+    }),
+  ).toBeVisible()
+  await expect(attendance.getByText(legacyName, { exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  const search = page.getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب') })
+  await search.fill(`${attendanceName}, 2011`)
+  await expect(attendance.getByText(`${attendanceName}, 2010`, { exact: true })).toHaveCount(0)
+  await search.fill(`${name} (${fatherName}, 2011)`)
+  await expect(student).toBeVisible()
+  await student.click()
   await expect(page.locator('.student-detail-name')).toHaveText(display)
   await expect(page).toHaveURL(new RegExp(`student=${studentId}`))
+  await page.goto(`/?page=app&tab=summary&course=${courseId}`)
+  await expect(page.getByText(display, { exact: true })).toBeVisible()
+  await expect(page.getByText(legacyDisplay, { exact: true })).toBeVisible()
+
   await page.goto('/?page=app&tab=roster&course=all')
   const roster = page.getByRole('region', { name: label('Student list', 'قائمة الطلاب') })
   const row = roster.locator(`tr[data-student-id="${studentId}"]`)
   await expect(
-    ar
+    compact
       ? row.getByText(display, { exact: true })
-      : row.getByText(`${lastName} (${fatherName}, 2011)`, { exact: true }),
+      : row.getByText(`${fatherName} ${lastName}, 2011`, { exact: true }),
   ).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  if (ar)
+  if (compact)
     expect(await roster.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
       true,
     )
@@ -213,11 +286,18 @@ test('student creation reviews active and inactive records before an explicit ov
   await expect(
     membership.getByRole('switch', { name: `${label('Enrolled', 'مسجل')}: ${display}` }),
   ).toBeChecked()
+  await expect(
+    compact
+      ? membership
+          .getByRole('link', { name: display, exact: true })
+          .getByText(`${fatherName} ${lastName}, 2011`, { exact: true })
+      : membership.getByRole('cell', { name: `${fatherName} ${lastName}, 2011`, exact: true }),
+  ).toBeVisible()
   await page.goto(`/?page=app&view=edit-student&student=${studentId}`)
   await expect(last).toHaveValue(lastName)
   await expect(father).toHaveValue(fatherName)
   await expect(year).toHaveValue('2011')
-})
+}
 
 test('inactive-only matches are visible before attendance adds and marks a student', async ({
   page,
@@ -311,7 +391,7 @@ test('teacher rename holds a duplicate for explicit review after sync', async ({
     })
     return route.fulfill({ json: { suggestions: [] } })
   })
-  let profile: EditableProfile = {
+  const profile: EditableProfile = {
     firstName: 'Zayd',
     lastName: 'Ali',
     whatsapp: null,
@@ -353,7 +433,7 @@ test('teacher rename holds a duplicate for explicit review after sync', async ({
           .map((field) => [field, profile[field]]),
       ),
     )
-    profile = { ...profile, ...operation.changes }
+    Object.assign(profile, operation.changes)
     Object.assign(editing, profile, { name: `${profile.firstName} ${profile.lastName}` })
     return route.fulfill({
       json: { id: operation.id, kind: 'saved', profile, currentWhatsapp: null },
@@ -486,7 +566,9 @@ for (const flow of ['add', 'edit', 'course', 'invitation', 'teacher'] as const) 
           json: { invitations: [{ ...body.people[0], temporaryPassword: 'Synthetic-password-1' }] },
         })
       }
-      const saved = neonAdminStudentSchema.parse(flow === 'course' ? body.student : body)
+      if (flow === 'edit') expect(body.updateOnly).toBe(true)
+      const { updateOnly: _, ...fields } = flow === 'course' ? body.student : body
+      const saved = neonAdminStudentSchema.parse(fields)
       expect(saved).toMatchObject({ firstName, lastName, fatherName })
       expect(saved.allowDuplicate).toBeUndefined()
       return route.fulfill({ json: { ok: true } })
@@ -495,7 +577,7 @@ for (const flow of ['add', 'edit', 'course', 'invitation', 'teacher'] as const) 
       add: 'add-student',
       edit: `edit-student&student=${editing.studentId}`,
       course: `add-student&courseView=students&course=${courseId}`,
-      invitation: 'settings',
+      invitation: 'settings&settingsSection=teachers',
       teacher: `student&student=${editing.studentId}`,
     }[flow]
     await page.goto(`/?page=app&view=${view}`)
@@ -537,6 +619,11 @@ for (const flow of ['add', 'edit', 'course', 'invitation', 'teacher'] as const) 
       name: label('Is this name a typo?', 'هل يوجد خطأ إملائي في الاسم؟'),
     })
     await save.click()
+    if (flow === 'add')
+      await testInfo.attach('near-match', {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      })
     await expect(popup.getByRole('link', { name: existing.name })).toHaveAttribute(
       'href',
       new RegExp(`student=${existing.studentId}`),

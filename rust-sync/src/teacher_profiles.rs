@@ -70,9 +70,14 @@ pub(crate) async fn write(tx: &Transaction<'_>, path: &str, input: &Value) -> Re
         &[],
     )
     .await?;
+    tx.query_opt(
+        "SELECT auth_user_id FROM app_accounts WHERE teacher_id = $1::text::uuid FOR UPDATE",
+        &[&id],
+    )
+    .await?;
     let row = tx.query_opt("SELECT t.archived_at IS NOT NULL, EXISTS (SELECT 1 FROM app_accounts a WHERE a.teacher_id=t.id AND a.role='administrator') FROM teachers t WHERE t.id=$1::text::uuid FOR UPDATE", &[&id]).await?;
     if let Some(row) = &row {
-        if row.get::<_, bool>(1) {
+        if fields.is_none() && row.get::<_, bool>(1) {
             return Err(Error::Forbidden);
         }
         if row.get::<_, bool>(0) {
@@ -92,7 +97,12 @@ pub(crate) async fn write(tx: &Transaction<'_>, path: &str, input: &Value) -> Re
             .await?;
         } else {
             let auth_id = format!("ashbal:roster-teacher:{}", id.to_ascii_lowercase());
-            tx.execute("INSERT INTO teachers(id,auth_user_id,name,active,access_mode,phone,email,notes) VALUES ($1::text::uuid,$2,$3,false,'read_write',$4,$5,$6)", &[&id, &auth_id, &name, &phone, &email, &notes]).await?;
+            tx.execute("INSERT INTO teachers(id,auth_user_id,name,access_mode,phone,email,notes) VALUES ($1::text::uuid,$2,$3,'read_write',$4,$5,$6)", &[&id, &auth_id, &name, &phone, &email, &notes]).await?;
+            tx.query_one(
+                "SELECT ashbal_provision_roster_teacher($1::text::uuid)",
+                &[&id],
+            )
+            .await?;
         }
     } else if row.is_some() {
         tx.execute(

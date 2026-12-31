@@ -19,6 +19,11 @@ struct Fixtures {
     notebook: Mutex<Option<Value>>,
     fail_poll: AtomicBool,
     agent_catalog: AtomicBool,
+    assistant_courses: Mutex<Option<Value>>,
+    teacher_revoked: AtomicBool,
+    teacher_workflow: AtomicBool,
+    memorize_then_lose_response: AtomicBool,
+    memorization: Mutex<Vec<Value>>,
 }
 
 const SECRET: &str = "synthetic-secret-that-is-over-32-characters";
@@ -26,7 +31,7 @@ const STUDENT: &str = "88888888-8888-4888-8888-888888888888";
 const COURSE: &str = "99999999-9999-4999-8999-999999999999";
 const ENROLLMENT: &str = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
 const SECOND_STUDENT: &str = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
-const SECOND_COURSE: &str = "cccccccc-cccc-4ccc-cccc-cccccccccccc";
+const SECOND_COURSE: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const SECOND_ENROLLMENT: &str = "dddddddd-dddd-4ddd-dddd-dddddddddddd";
 
 impl Fixtures {
@@ -48,7 +53,7 @@ impl Fixtures {
             .iter()
             .rev()
             .find(|(key, _)| key == method)
-            .unwrap()
+            .unwrap_or_else(|| panic!("expected recorded call {method}"))
             .1
             .clone()
     }
@@ -110,19 +115,30 @@ async fn mcp(
     State(mock): State<Arc<Fixtures>>,
     headers: axum::http::HeaderMap,
     Json(body): Json<Value>,
-) -> Json<Value> {
+) -> Response {
     let teacher = headers.contains_key("x-telegram-grant");
     if teacher {
         assert_eq!(headers["authorization"], format!("Bearer {SECRET}"));
         assert_eq!(headers["x-telegram-grant"], "synthetic-teacher");
+        if mock.teacher_revoked.load(Ordering::Relaxed) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
     } else {
         assert_eq!(headers["authorization"], "Bearer synthetic-access");
     }
+    let teacher_workflow = mock.teacher_workflow.load(Ordering::Relaxed)
+        && (teacher
+            || headers
+                .get("x-telegram-worker-secret")
+                .is_some_and(|value| value == SECRET));
     let result = match body["method"].as_str().unwrap() {
         "tools/list" => {
             let mut names = vec!["get_account", "get_notebook", "sync_attendance"];
             if !teacher {
                 names.extend(["get_admin_board", "save_course"]);
+            }
+            if teacher_workflow {
+                names.extend(["get_teacher_memorization", "record_teacher_memorization"]);
             }
             if mock.agent_catalog.load(Ordering::Relaxed) {
                 names.extend(["list_courses", "get_course_attendance_view"]);
@@ -139,15 +155,21 @@ async fn mcp(
             let args = &body["params"]["arguments"];
             mock.record(name, args.clone());
             let result = match name {
-                "get_account" => json!({"account":{"name":"Synthetic Teacher"}}),
+                "get_account" => json!({"account":{
+                    "name":"Synthetic Teacher", "role": if teacher_workflow { "teacher" } else { "" },
+                }}),
                 "get_notebook" => {
                     let mut notebook = mock.notebook.lock().unwrap().clone().unwrap_or_else(|| json!({
                         "courses":[{"id":COURSE,"name":mock.course_name.lock().unwrap().as_deref().unwrap_or("Synthetic Course"),"open":true}],
                         "students":[{"studentId":STUDENT,"name":mock.student_name.lock().unwrap().as_deref().unwrap_or("Synthetic Student"),"active":true,"group":""}],
                         "enrollments":[{"id":ENROLLMENT,"studentId":STUDENT,"courseId":COURSE,"active":true}],
                     }));
-                    notebook["events"] =
-                        json!(mock.mark.lock().unwrap().iter().collect::<Vec<_>>());
+                    let mut events = notebook["events"].as_array().cloned().unwrap_or_default();
+                    events.extend(mock.mark.lock().unwrap().iter().cloned());
+                    notebook["events"] = json!(events);
+                    if teacher_workflow {
+                        notebook["teacher"] = json!({"id":"synthetic-teacher-id","name":"Synthetic Teacher","role":"teacher"});
+                    }
                     notebook
                 }
                 "save_course" => {
@@ -157,12 +179,24 @@ async fn mcp(
                         Some(args["input"]["name"].as_str().unwrap().to_owned());
                     json!({"ok": true})
                 }
-                "list_courses" => json!([{"id":COURSE,"name":"Synthetic Course","open":true}]),
+                "list_courses" => mock
+                    .assistant_courses
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .unwrap_or_else(
+                        || json!([{"id":COURSE,"name":"Synthetic Course","open":true}]),
+                    ),
                 "get_course_attendance_view" => {
-                    assert_eq!(args["courseId"], COURSE);
+                    let course = if args["courseId"] == COURSE {
+                        "Synthetic Course"
+                    } else {
+                        assert_eq!(args["courseId"], SECOND_COURSE);
+                        "Synthetic Follow-up"
+                    };
                     let mark = mock.mark.lock().unwrap();
                     json!({
-                        "course":{"id":COURSE,"name":"Synthetic Course","open":true},
+                        "course":{"id":args["courseId"],"name":course,"open":true},
                         "date":args["date"], "session":[{
                             "studentId":STUDENT,"enrollmentId":ENROLLMENT,"name":"Synthetic Student",
                             "eventId":mark.as_ref().map_or(Value::Null, |entry| entry["id"].clone()),
@@ -188,7 +222,54 @@ async fn mcp(
                         *mark = Some(record["event"].clone());
                         kind = "saved";
                     }
-                    json!({"outcomes":[{"id": record["event"]["id"],"kind":kind}]})
+                    let current = mark.as_ref().map(|event| {
+                        json!({
+                            "eventId":event["id"],"status":event["payload"]["status"]
+                        })
+                    });
+                    json!({"outcomes":[{"id": record["event"]["id"],"kind":kind,"current":current}]})
+                }
+                "get_teacher_memorization" => {
+                    assert!(teacher_workflow);
+                    let notebook = mock.notebook.lock().unwrap();
+                    let entries = notebook.as_ref().unwrap()["enrollments"]
+                        .as_array()
+                        .unwrap();
+                    let records = mock.memorization.lock().unwrap();
+                    let ids: Vec<_> = records
+                        .iter()
+                        .filter(|record| {
+                            record["memorizedOn"] == args["date"]
+                                && entries.iter().any(|entry| {
+                                    entry["courseId"] == args["courseId"]
+                                        && entry["id"] == record["enrollmentId"]
+                                })
+                        })
+                        .map(|record| &record["enrollmentId"])
+                        .collect();
+                    json!({"recordedEnrollmentIds": ids, "pointsPerPage": 13})
+                }
+                "record_teacher_memorization" => {
+                    assert!(teacher_workflow);
+                    let mut records = mock.memorization.lock().unwrap();
+                    if records.iter().any(|old| old == args) {
+                        json!({"kind":"saved"})
+                    } else if records.iter().any(|old| {
+                        old["studentId"] == args["studentId"]
+                            && old["fromPage"].as_u64() <= args["toPage"].as_u64()
+                            && args["fromPage"].as_u64() <= old["toPage"].as_u64()
+                    }) {
+                        json!({"kind":"conflict"})
+                    } else {
+                        records.push(args.clone());
+                        if mock
+                            .memorize_then_lose_response
+                            .swap(false, Ordering::Relaxed)
+                        {
+                            return StatusCode::BAD_GATEWAY.into_response();
+                        }
+                        json!({"kind":"saved"})
+                    }
                 }
                 _ => panic!("unexpected MCP call {name}"),
             };
@@ -196,7 +277,7 @@ async fn mcp(
         }
         _ => panic!("unexpected MCP method"),
     };
-    Json(json!({"jsonrpc":"2.0","id":body["id"],"result":result}))
+    Json(json!({"jsonrpc":"2.0","id":body["id"],"result":result})).into_response()
 }
 
 fn private(id: u64) -> Value {
@@ -404,6 +485,212 @@ async fn attendance_stays_in_the_selected_course_and_preserves_the_date_on_switc
             .contains("Send a student name")
     );
     assert_eq!(mock.count("sync_attendance"), 1);
+    task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn teacher_memorization_checks_attendance_and_retries_the_reviewed_range() -> Result<()> {
+    let mock = Arc::new(Fixtures::default());
+    mock.teacher_workflow.store(true, Ordering::Relaxed);
+    let students = [
+        ("lina", "Lina Saved", COURSE, true),
+        ("mona", "Mona Waiting", COURSE, true),
+        ("zayd", "Zayd Absent", COURSE, true),
+        ("sami", "Sami Excused", COURSE, true),
+        ("omar", "Omar Unmarked", COURSE, true),
+        ("basil", "Basil Withdrawn", COURSE, false),
+        ("hadi", "Hadi Outside", SECOND_COURSE, true),
+    ];
+    let enrollment = |id: &str| format!("enrollment-{id}");
+    *mock.notebook.lock().unwrap() = Some(json!({
+        "courses": [
+            {"id":COURSE,"name":"Synthetic Course","open":true},
+            {"id":SECOND_COURSE,"name":"Alternate Course","open":false}
+        ],
+        "students": students.iter().map(|(id, name, _, _)| json!({
+            "studentId":id, "name":name, "active":true, "group":"",
+        })).collect::<Vec<_>>(),
+        "enrollments":students.iter().map(|(id, _, course, active)| json!({
+            "id":enrollment(id), "studentId":id, "courseId":course, "active":active,
+        })).collect::<Vec<_>>(),
+    }));
+    let server = Router::new()
+        .route("/bottest/{method}", post(telegram))
+        .route("/api/telegram/teacher-mcp", post(mcp));
+    let (url, task) = spawn(server.with_state(mock.clone())).await?;
+    let worker = test_worker(&url, &url)?;
+    worker
+        .auth
+        .store
+        .set("teacher:9", &json!("synthetic-teacher"), 0)?;
+    let send = |text| worker.handle(crate::decode_update(message(1, 9, text)).unwrap());
+    let tap = |label, method| {
+        let body = mock.last(method);
+        let id = body["message_id"]
+            .as_i64()
+            .unwrap_or(mock.count("SendMessage") as i64);
+        worker.handle(crate::decode_update(press(2, 9, id as i32, &handle(body, label))).unwrap())
+    };
+    let sent = "SendMessage";
+    let edited = "EditMessageText";
+    send("/menu").await?;
+    let menu = mock.last(sent);
+    assert!(
+        menu["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("Course: Synthetic Course")
+    );
+    assert_eq!(
+        button_labels(&menu).collect::<Vec<_>>(),
+        [
+            "Take attendance",
+            "Record memorization",
+            "My students",
+            "More",
+        ]
+    );
+    tap("Take attendance", sent).await?;
+    assert!(
+        mock.last(edited)["text"]
+            .as_str()
+            .unwrap()
+            .contains("Send a student name")
+    );
+    send("Lina").await?;
+    assert_eq!(button_labels(&mock.last(sent)).next(), Some("Lina Saved"));
+    send("/menu").await?;
+    send("Lina").await?;
+    assert!(mock.last(sent)["text"].as_str().unwrap().contains("/menu"));
+    assert_eq!(mock.count("sync_attendance"), 0);
+
+    send("/menu").await?;
+    tap("More", sent).await?;
+    let more = mock.last(edited);
+    assert!(button_labels(&more).any(|label| label == "Attendance summary"));
+    tap("Back", edited).await?;
+    tap("My students", edited).await?;
+    let roster = mock.last(edited);
+    assert!(button_labels(&roster).any(|label| label == "Omar Unmarked"));
+    assert!(
+        !button_labels(&roster).any(|label| matches!(label, "Hadi Outside" | "Basil Withdrawn"))
+    );
+    tap("Home", edited).await?;
+    tap("Record memorization", edited).await?;
+    let list = mock.last(edited);
+    for label in [
+        "Lina Saved",
+        "Mona Waiting",
+        "Zayd Absent",
+        "Sami Excused",
+        "Omar Unmarked",
+    ] {
+        assert!(button_labels(&list).any(|candidate| candidate == label));
+    }
+
+    tap("Lina Saved", edited).await?;
+    send("605").await?;
+    assert!(
+        mock.last(sent)["text"]
+            .as_str()
+            .unwrap()
+            .contains("1 to 604")
+    );
+    send("٥٩٦-٥٩٧").await?;
+    let draft = mock.last(sent);
+    let review = draft["text"].as_str().unwrap();
+    assert!(review.contains("Synthetic Course\nLina Saved"));
+    assert!(review.contains("Pages: 596–597\nEstimated points: 26"));
+    let day = mock.last("get_teacher_memorization")["date"].clone();
+    tap("Cancel", sent).await?;
+    assert_eq!(mock.count("record_teacher_memorization"), 0);
+
+    let marks = [
+        ("lina", "present"),
+        ("mona", "early"),
+        ("zayd", "absent"),
+        ("sami", "excused"),
+    ];
+    mock.notebook.lock().unwrap().as_mut().unwrap()["events"] = json!(
+        marks
+            .iter()
+            .map(|(student, status)| {
+                json!({"id":student, "payload":{"kind":"attendance","studentId":student,
+            "enrollmentId":enrollment(student), "date":day,"status":status}})
+            })
+            .collect::<Vec<_>>()
+    );
+    mock.memorization.lock().unwrap().extend([
+        json!({"studentId":"mona","enrollmentId":enrollment("mona"),"memorizedOn":"2026-01-01","fromPage":100,"toPage":100}),
+        json!({"studentId":"hadi","enrollmentId":enrollment("hadi"),"memorizedOn":day,"fromPage":100,"toPage":100}),
+    ]);
+    tap("Record memorization", edited).await?;
+    tap("Lina Saved", edited).await?;
+    send("٥٩٦–٥٩٧").await?;
+    mock.memorize_then_lose_response
+        .store(true, Ordering::Relaxed);
+    tap("Confirm", sent).await?;
+    let original = mock.last("record_teacher_memorization");
+    tap("Retry", edited).await?;
+    assert_eq!(mock.last("record_teacher_memorization"), original);
+    assert_eq!(original["enrollmentId"], enrollment("lina"));
+    assert_eq!(original["memorizedOn"], day);
+    assert_eq!(mock.memorization.lock().unwrap().len(), 3);
+    assert!(
+        mock.last(edited)["text"]
+            .as_str()
+            .unwrap()
+            .contains("Memorization saved")
+    );
+    tap("Next student", edited).await?;
+    assert_eq!(
+        button_labels(&mock.last(edited)).collect::<Vec<_>>(),
+        ["Mona Waiting", "✓ Lina Saved", "Show all", "Home",]
+    );
+    for (query, name) in [
+        ("Zayd", "Zayd Absent"),
+        ("Sami", "Sami Excused"),
+        ("Omar", "Omar Unmarked"),
+    ] {
+        send(query).await?;
+        assert_eq!(button_labels(&mock.last(sent)).next(), Some(name));
+    }
+    tap("Clear search", sent).await?;
+    tap("Show all", edited).await?;
+    let all = mock.last(edited);
+    assert!(button_labels(&all).any(|label| label == "Omar Unmarked"));
+    assert!(!button_labels(&all).any(|label| matches!(label, "Hadi Outside" | "Basil Withdrawn")));
+    tap("✓ Lina Saved", edited).await?;
+    send("597-598").await?;
+    tap("Confirm", sent).await?;
+    assert!(
+        mock.last(edited)["text"]
+            .as_str()
+            .unwrap()
+            .contains("already recorded")
+    );
+    assert_eq!(mock.memorization.lock().unwrap().len(), 3);
+
+    mock.notebook.lock().unwrap().as_mut().unwrap()["courses"][1]["open"] = json!(true);
+    send("/menu").await?;
+    tap("Change course", sent).await?;
+    tap("Alternate Course", edited).await?;
+    send("/language").await?;
+    let arabic = mock.last(sent);
+    assert!(
+        arabic["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("الدورة: Alternate Course")
+    );
+    assert_eq!(
+        button_labels(&arabic).take(3).collect::<Vec<_>>(),
+        ["تسجيل الحضور", "تسجيل الحفظ", "طلابي",]
+    );
+    tap("طلابي", sent).await?;
+    assert!(button_labels(&mock.last(edited)).any(|label| label == "Hadi Outside"));
+    assert!(!button_labels(&mock.last(edited)).any(|label| label == "Lina Saved"));
     task.abort();
     Ok(())
 }
@@ -691,29 +978,22 @@ async fn poller_enforces_phone_ownership_and_attendance_replay() -> Result<()> {
             .unwrap()
             .contains("Attendance cleared")
     );
+    // Clearing a mark leaves the explicit attendance prompt active.
     mock.update(message(14, 9, "Synthetic Student"));
     poll(&worker, &mut poller).await?;
-    assert!(
-        mock.last("SendMessage")["text"]
-            .as_str()
-            .unwrap()
-            .contains("Synthetic Course")
-    );
-    let next_id = mock.count("SendMessage") as i32;
     let cancel = handle(mock.last("SendMessage"), "Cancel");
-    mock.update(press(15, 9, next_id, &cancel));
+    mock.update(press(15, 9, mock.count("SendMessage") as i32, &cancel));
     poll(&worker, &mut poller).await?;
-    *mock.student_name.lock().unwrap() = Some("سامي تجريبي".into());
-    mock.update(message(16, 9, "سام"));
-    poll(&worker, &mut poller).await?;
-    let direct_id = mock.count("SendMessage") as i32;
-    let picker = mock.last("SendMessage");
-    assert!(picker["text"].as_str().unwrap().contains("Choose a course"));
-    assert_eq!(mock.count("sync_attendance"), 3);
-    let course = handle(picker, "Synthetic Course");
-    mock.update(press(17, 9, direct_id, &course));
-    poll(&worker, &mut poller).await?;
-    let _ = handle(mock.last("EditMessageText"), "سامي تجريبي");
+    for (id, text) in [(16, "Synthetic Student"), (17, "سام")] {
+        mock.update(message(id, 9, text));
+        poll(&worker, &mut poller).await?;
+        assert!(
+            mock.last("SendMessage")["text"]
+                .as_str()
+                .unwrap()
+                .contains("/menu")
+        );
+    }
     assert_eq!(mock.count("sync_attendance"), 3);
     assert_eq!(worker.auth.store.get("offset")?, Some(json!(18)));
     mock.fail_poll.store(true, Ordering::Relaxed);
@@ -788,8 +1068,8 @@ async fn browser_callback_checks_pkce_and_binds_code_to_originating_chat() -> Re
             .contains("frame-ancestors 'none'")
     );
     let markup = response.text().await?;
-    assert!(markup.contains("Al-Bouti Mosque Youth Course"));
-    assert!(markup.contains("دورة الناشئة في جامع البوطي"));
+    assert!(markup.contains(ashbal_common::SITE_NAME_EN));
+    assert!(markup.contains(ashbal_common::SITE_NAME_AR));
     assert!(markup.contains(r#"href="https://t.me/alboutibot?start=link""#));
     let code = markup
         .split_once("<strong>")
@@ -840,7 +1120,7 @@ async fn course_rename_requires_current_record_and_single_confirmation() -> Resu
         "credentials:7",
         &json!({
             "access_token": "synthetic-access", "refresh_token": "synthetic-refresh",
-            "client": "synthetic-client", "expires": now()? + 3600_000,
+            "client": "synthetic-client", "expires": now()? + 3_600_000,
         }),
         0,
     )?;
@@ -959,65 +1239,121 @@ async fn refreshed_grant_cannot_be_replayed_or_restore_unlinked_account() -> Res
 }
 
 #[tokio::test]
-async fn help_mode_discloses_capture_and_redacts_transcripts_even_without_model() -> Result<()> {
+async fn disabled_assistant_uses_menu_help_and_rejects_private_input() -> Result<()> {
     let mock = Arc::new(Fixtures::default());
     let server = Router::new()
         .route("/bottest/{method}", post(telegram))
         .route(
             "/api/telegram/conversations",
-            post(
-                |State(mock): State<Arc<Fixtures>>,
-                 headers: axum::http::HeaderMap,
-                 Json(body): Json<Value>| async move {
-                    assert_eq!(headers["authorization"], format!("Bearer {SECRET}"));
-                    mock.record("transcript", body);
-                    StatusCode::CREATED
-                },
-            ),
+            post(|State(mock): State<Arc<Fixtures>>| async move {
+                mock.record("transcript", Value::Null);
+                StatusCode::CREATED
+            }),
         );
-    let (url, server_task) = spawn(server.with_state(mock.clone())).await?;
+    let (url, task) = spawn(server.with_state(mock.clone())).await?;
     let worker = test_worker(&url, &url)?;
     let mut poller = Poller::new(&worker.telegram, &worker.auth.store);
-    mock.update(message(1, 1, "/help"));
+    mock.update(message(1, 1, "How do I sign in?"));
     poll(&worker, &mut poller).await?;
     assert!(
         mock.last("SendMessage")["text"]
             .as_str()
             .unwrap()
-            .contains("for three days")
+            .contains("Open /menu")
     );
-    assert_eq!(mock.count("transcript"), 0);
-    let mut forwarded = message(2, 1, "How do I sign in?");
-    forwarded["message"]["forward_date"] = json!(1);
-    mock.update(forwarded);
+    mock.update(message(2, 1, "password: synthetic-passcode"));
     poll(&worker, &mut poller).await?;
     assert!(
         mock.last("SendMessage")["text"]
             .as_str()
             .unwrap()
-            .contains("Leave out personal information.")
+            .contains("Leave out passwords")
     );
     assert_eq!(mock.count("transcript"), 0);
-    mock.update(message(3, 1, "Will q@synthetic.example help me sign in?"));
+    task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn signed_out_chat_stays_in_the_telegram_router() -> Result<()> {
+    let mock = Arc::new(Fixtures::default());
+    let server = Router::new().route("/bottest/{method}", post(telegram));
+    let (url, task) = spawn(server.with_state(mock.clone())).await?;
+    let mut worker = test_worker(&url, &url)?;
+    worker.agent = Some(Arc::new(Agent::without_model()));
+    let mut poller = Poller::new(&worker.telegram, &worker.auth.store);
+    for (id, text) in [(1, "/help"), (2, "Who was absent?")] {
+        mock.update(message(id, 9, text));
+        poll(&worker, &mut poller).await?;
+        assert!(
+            mock.last("SendMessage")["text"]
+                .as_str()
+                .unwrap()
+                .contains("/linkaccount")
+        );
+        assert!(worker.auth.store.get("assistant-epoch:9")?.is_none());
+    }
+    task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn feedback_binds_to_original_answer() -> Result<()> {
+    let mock = Arc::new(Fixtures::default());
+    let server = Router::new().route("/bottest/{method}", post(telegram));
+    let (url, task) = spawn(server.with_state(mock.clone())).await?;
+    let worker = test_worker(&url, &url)?;
+    let mut screen = Screen {
+        text: "Demo".into(),
+        rows: vec![],
+        prompt: None,
+        document: None,
+    };
+    add_feedback(&mut screen, "synthetic");
+    let chat = PrivateChat {
+        id: teloxide_core::types::ChatId(9),
+        user: 9,
+    };
+    worker.deliver_bound(chat, screen, None, true).await?;
+    let down = handle(mock.last("SendMessage"), "👎");
+    let mut poller = Poller::new(&worker.telegram, &worker.auth.store);
+    mock.update(press(1, 9, 2, &down));
     poll(&worker, &mut poller).await?;
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
-        while mock.count("transcript") == 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await?;
-    let transcript = mock.last("transcript");
-    assert_eq!(transcript["outcome"], "unconfigured");
-    assert_eq!(transcript["delivery"], "sent");
-    assert_eq!(transcript["question"], "Will [redacted] help me sign in?");
-    assert_eq!(transcript["conversationId"].as_str().unwrap().len(), 64);
     assert!(
-        transcript["reply"]
+        !mock.last("SendMessage")["text"]
             .as_str()
             .unwrap()
-            .contains("The assistant is unavailable.")
+            .contains("Feedback saved")
     );
-    server_task.abort();
+    mock.update(press(2, 9, 1, &down));
+    poll(&worker, &mut poller).await?;
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Feedback saved")
+    );
+    let mut vote = message(3, 9, "💩");
+    vote["message"]["reply_to_message"] =
+        json!({"message_id":1,"date":1,"chat":private(9),"text":"Demo"});
+    mock.update(vote);
+    poll(&worker, &mut poller).await?;
+    assert_eq!(mock.count("SendMessage"), 4);
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Feedback saved")
+    );
+    mock.update(message(4, 9, "👍"));
+    poll(&worker, &mut poller).await?;
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("rating buttons")
+    );
+    task.abort();
     Ok(())
 }
 
@@ -1054,6 +1390,12 @@ async fn worker_binds_detached_agent_approval_to_message_and_mutates_once() -> R
     poll(&worker, &mut poller).await?;
     wait_for_calls(&mock, "SendMessage", 3).await?;
     assert_eq!(mock.count("sync_attendance"), 1);
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Request submitted")
+    );
     assert_eq!(
         mock.mark.lock().unwrap().as_ref().unwrap()["payload"]["date"],
         "2026-11-23"
@@ -1062,6 +1404,146 @@ async fn worker_binds_detached_agent_approval_to_message_and_mutates_once() -> R
     poll(&worker, &mut poller).await?;
     wait_for_calls(&mock, "SendMessage", 4).await?;
     assert_eq!(mock.count("sync_attendance"), 1);
+    mock.update(message(5, 9, "Synthetic Student"));
+    poll(&worker, &mut poller).await?;
+    wait_for_calls(&mock, "SendMessage", 5).await?;
+    let _ = handle(mock.last("SendMessage"), "👎");
+    assert_eq!(mock.count("sync_attendance"), 1);
+    task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn assistant_attendance_buttons_are_read_only_localized_and_bound_to_the_message()
+-> Result<()> {
+    let mock = Arc::new(Fixtures::default());
+    mock.agent_catalog.store(true, Ordering::Relaxed);
+    *mock.assistant_courses.lock().unwrap() = Some(json!([
+        {"id":COURSE,"name":"Synthetic Course","open":true,"recordedOnDate":true},
+        {"id":SECOND_COURSE,"name":"Synthetic Follow-up","open":true,"recordedOnDate":true}
+    ]));
+    let app = Router::new()
+        .route("/bottest/{method}", post(telegram))
+        .route("/api/telegram/teacher-mcp", post(mcp));
+    let (url, task) = spawn(app.with_state(mock.clone())).await?;
+    let mut worker = test_worker(&url, &url)?;
+    worker.agent = Some(Arc::new(Agent::without_model()));
+    for chat in [9, 10] {
+        worker
+            .auth
+            .store
+            .set(&format!("teacher:{chat}"), &json!("synthetic-teacher"), 0)?;
+    }
+    let mut poller = Poller::new(&worker.telegram, &worker.auth.store);
+    mock.update(message(1, 9, "Who was absent on 2026-11-23?"));
+    poll(&worker, &mut poller).await?;
+    wait_for_calls(&mock, "SendMessage", 1).await?;
+    let review = mock.last("SendMessage");
+    assert!(review["text"].as_str().unwrap().contains("type your reply"));
+    let course = handle(review, "Synthetic Follow-up (Open)");
+    assert!(course.len() <= 64 && !course.contains(SECOND_COURSE));
+    assert_eq!(mock.count("get_course_attendance_view"), 0);
+
+    for (update, chat, message) in [(2, 9, 2), (3, 10, 1)] {
+        mock.update(press(update, chat, message, &course));
+        poll(&worker, &mut poller).await?;
+        assert!(
+            mock.last("SendMessage")["text"]
+                .as_str()
+                .unwrap()
+                .contains("expired")
+        );
+    }
+    assert_eq!(mock.count("get_course_attendance_view"), 0);
+    mock.update(press(4, 9, 1, &course));
+    poll(&worker, &mut poller).await?;
+    wait_for_calls(&mock, "EditMessageText", 1)
+        .await
+        .map_err(|error| {
+            format!(
+                "{error}; last synthetic reply: {}; session reads: {}",
+                mock.last("SendMessage")["text"],
+                mock.count("get_course_attendance_view")
+            )
+        })?;
+    assert_eq!(
+        mock.last("get_course_attendance_view")["courseId"],
+        SECOND_COURSE
+    );
+    assert_eq!(
+        mock.last("get_course_attendance_view")["date"],
+        "2026-11-23"
+    );
+    let answer = mock.last("EditMessageText");
+    assert_eq!(answer["message_id"], 1);
+    let unmarked = handle(answer, "Unmarked");
+    mock.update(press(5, 9, 1, &course));
+    poll(&worker, &mut poller).await?;
+    assert_eq!(mock.count("get_course_attendance_view"), 1);
+    mock.update(press(6, 9, 1, &unmarked));
+    poll(&worker, &mut poller).await?;
+    wait_for_calls(&mock, "EditMessageText", 2).await?;
+    assert!(
+        mock.last("EditMessageText")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Synthetic Student: Unmarked")
+    );
+
+    let arabic = "ورجيني الحضور في دورة Synthetic Course";
+    let notebook_reads = mock.count("get_notebook");
+    mock.update(message(7, 9, arabic));
+    poll(&worker, &mut poller).await?;
+    wait_for_calls(&mock, "SendMessage", 5).await?;
+    let date_question = mock.last("SendMessage");
+    assert_eq!(mock.count("get_notebook"), notebook_reads);
+    assert!(date_question["text"].as_str().unwrap().contains("اكتب ردّك"));
+    let yesterday = button_labels(&date_question)
+        .find(|label| label.starts_with("مبارح"))
+        .unwrap()
+        .to_owned();
+    let day = yesterday.split_once(" · ").unwrap().1.to_owned();
+    let choice = handle(date_question, &yesterday);
+    mock.update(press(8, 9, 5, &choice));
+    poll(&worker, &mut poller).await?;
+    wait_for_calls(&mock, "EditMessageText", 3).await?;
+    assert_eq!(mock.last("get_course_attendance_view")["date"], day);
+
+    let followup = handle(mock.last("EditMessageText"), "غائب");
+    mock.update(message(9, 9, "List courses"));
+    poll(&worker, &mut poller).await?;
+    wait_for_calls(&mock, "SendMessage", 6).await?;
+    mock.update(press(10, 9, 5, &followup));
+    poll(&worker, &mut poller).await?;
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("expired")
+    );
+    assert_eq!(mock.count("get_course_attendance_view"), 3);
+
+    mock.update(message(11, 9, arabic));
+    poll(&worker, &mut poller).await?;
+    wait_for_calls(&mock, "SendMessage", 8).await?;
+    let date_question = mock.last("SendMessage");
+    let today = button_labels(&date_question)
+        .find(|label| label.starts_with("اليوم"))
+        .unwrap()
+        .to_owned();
+    let choice = handle(date_question, &today);
+    mock.teacher_revoked.store(true, Ordering::Relaxed);
+    mock.update(press(12, 9, 8, &choice));
+    poll(&worker, &mut poller).await?;
+    wait_for_calls(&mock, "SendMessage", 9).await?;
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Sign in to Ashbal again")
+    );
+    assert_eq!(mock.count("get_course_attendance_view"), 3);
+    assert_eq!(mock.count("sync_attendance"), 0);
     task.abort();
     Ok(())
 }
@@ -1072,7 +1554,13 @@ async fn wait_for_calls(mock: &Fixtures, method: &str, count: usize) -> Result<(
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| {
+        format!(
+            "expected {count} calls to {method}, observed {}",
+            mock.count(method)
+        )
+    })?;
     Ok(())
 }
 
@@ -1087,7 +1575,6 @@ fn test_worker(telegram: &Url, origin: &Url) -> Result<Worker> {
         telegram: Telegram::new("test", telegram.clone())?,
         bot_username: DEFAULT_BOT_USERNAME.into(),
         auth: Arc::new(auth),
-        assistant: Arc::new(HelpModel::unconfigured()?),
         agent: None,
         active_questions: Arc::default(),
     })

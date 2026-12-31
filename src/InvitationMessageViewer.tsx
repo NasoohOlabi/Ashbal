@@ -5,7 +5,7 @@ import { invitationResponseSchema } from '../shared/invitations'
 import { CopyableInvitation } from './InviteAccounts'
 import { request } from './neon'
 import { useLanguage } from './useLanguage'
-import { setQuery } from './queryState'
+import { returnToParent } from './queryState'
 import type { Profile } from './ProfileMenu'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
@@ -69,16 +69,25 @@ export function InvitationMessageViewer({
   }
 
   const back = {
-    label: ar
-      ? '\u0627\u0644\u0639\u0648\u062f\u0629 \u0625\u0644\u0649 \u0627\u0644\u062d\u0633\u0627\u0628\u0627\u062a'
-      : 'Back to accounts',
+    label: ar ? 'العودة إلى الطلاب' : 'Back to students',
     onClick: () =>
-      setQuery({ view: 'settings', settingsSection: '', account: '', inviteMessage: '' }, true),
+      returnToParent({
+        view: 'settings',
+        settingsSection: 'students',
+        student: '',
+        account: '',
+        inviteMessage: '',
+      }),
   }
 
   return (
     <div className="workspace">
-      <WorkspaceNavigation administrator profile={profile} leave={signOut} back={back} />
+      <WorkspaceNavigation
+        workspaceRole="administrator"
+        profile={profile}
+        leave={signOut}
+        back={back}
+      />
       <main id="main-content" tabIndex={-1} className="workspace-main">
         <WorkspacePageHeader title={ar ? 'رسالة الدعوة الخاصة' : 'Private invitation message'} />
         <section className="panel space-y-3">
@@ -91,8 +100,8 @@ export function InvitationMessageViewer({
           {state.kind === 'unavailable' && (
             <p role="alert">
               {ar
-                ? 'الرسالة غير متاحة أو انتهت صلاحيتها. تحقق من الحسابات وأعد تعيين كلمة المرور عند الحاجة.'
-                : 'The message is unavailable or expired. Check accounts and reset the password if needed.'}
+                ? 'الرسالة غير متاحة أو انتهت صلاحيتها. افتح سجل الطالب أو المعلم لإنشاء رابط دعوة جديد.'
+                : 'The message is unavailable or expired. Open the student or teacher record to create a new invitation link.'}
             </p>
           )}
           {state.kind === 'done' && (

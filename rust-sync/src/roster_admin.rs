@@ -1,6 +1,7 @@
 use crate::{
     access::Grant,
     ledger::{js_trim, valid_uuid},
+    student_writes::{contact_keys, contact_patch},
     writes::{Error, StudentNameError, with_duplicate_candidates},
 };
 use ashbal_common::{
@@ -136,7 +137,7 @@ pub(crate) async fn check_student_name(
          LEFT JOIN teachers t ON t.id = s.teacher_id
          WHERE (s.name_key = ANY($1) OR s.split_name_key = ANY($1))
            AND ($2::text IS NULL OR s.id <> $2::text::uuid)
-           AND ($3::text IS NULL OR s.teacher_id = $3::text::uuid)
+           AND s.deleted_at IS NULL AND ($3::text IS NULL OR (s.active AND s.teacher_id = $3::text::uuid))
          ORDER BY s.active DESC, s.name, s.id",
             &[&keys, &student.id, &teacher],
         )
@@ -171,7 +172,7 @@ pub(crate) async fn check_student_name(
             candidates.push(json!({
                 "studentId":id, "name":row.get::<_, String>(1), "active":row.get::<_, bool>(2),
                 "group":row.get::<_, Option<String>>(3), "teacher":row.get::<_, Option<String>>(4),
-                "fatherName":row.get::<_, Option<String>>(5), "birthYear":row.get::<_, Option<i32>>(6),
+                "fatherName":if grant.is_none_or(|g| g.has_browser_scope() || g.is_admin()) { row.get::<_,Option<String>>(5) } else {None}, "birthYear":row.get::<_, Option<i32>>(6),
                 "enrollments":enrollments, "recentAttendance":recent
             }));
         }
@@ -299,6 +300,7 @@ struct AdminStudent<'a> {
     has_location: bool,
     has_year: bool,
     has_father: bool,
+    contacts: Value,
     allow_duplicate: bool,
 }
 
@@ -316,7 +318,7 @@ impl AdminStudent<'_> {
     }
 }
 
-fn parse_student(student: &Value) -> Result<AdminStudent<'_>, Error> {
+fn parse_student(student: &Value, include_contacts: bool) -> Result<AdminStudent<'_>, Error> {
     let split = student.get("name").is_none();
     let mut keys = vec![
         "studentId",
@@ -333,6 +335,9 @@ fn parse_student(student: &Value) -> Result<AdminStudent<'_>, Error> {
         keys.extend(["firstName", "lastName"]);
     } else {
         keys.push("name");
+    }
+    if include_contacts {
+        keys.extend(contact_keys());
     }
     strict(student, &keys)?;
     let id = uuid(student, "studentId")?;
@@ -381,6 +386,7 @@ fn parse_student(student: &Value) -> Result<AdminStudent<'_>, Error> {
         has_location: student.get("location").is_some(),
         has_year: student.get("birthYear").is_some(),
         has_father: student.get("fatherName").is_some(),
+        contacts: contact_patch(student)?,
         allow_duplicate: allow_duplicate(student)?,
     })
 }
@@ -395,19 +401,162 @@ async fn lock_course(tx: &Transaction<'_>, course: &str) -> Result<(), Error> {
 }
 
 async fn assigned_teacher(tx: &Transaction<'_>, teacher: &str) -> Result<bool, Error> {
-    Ok(tx.query_opt("SELECT t.id FROM teachers t JOIN app_accounts a ON a.teacher_id = t.id WHERE t.id = $1::text::uuid AND a.role = 'teacher' AND a.active AND (a.expires_at IS NULL OR a.expires_at > now()) AND t.active AND (t.expires_at IS NULL OR t.expires_at > now()) FOR SHARE OF t, a", &[&teacher]).await?.is_some())
+    // Staff grant loading locks the account before the teacher.
+    Ok(tx
+        .query_opt(
+            "WITH assigned_account AS MATERIALIZED (
+               SELECT teacher_id FROM app_accounts WHERE teacher_id = $1::text::uuid
+                 AND role = 'teacher' AND active AND (expires_at IS NULL OR expires_at > now())
+               FOR SHARE
+             )
+             SELECT t.id FROM teachers t JOIN assigned_account a ON a.teacher_id = t.id
+             WHERE t.active AND (t.expires_at IS NULL OR t.expires_at > now()) FOR SHARE OF t",
+            &[&teacher],
+        )
+        .await?
+        .is_some())
 }
 
-pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Result<Value, Error> {
+pub(crate) async fn desktop_enrollment_teachers(tx: &Transaction<'_>) -> Result<Value, Error> {
+    let teachers = tx
+        .query(
+            "SELECT t.id::text, t.name FROM teachers t
+             WHERE t.active AND (t.expires_at IS NULL OR t.expires_at > now())
+               AND EXISTS (SELECT 1 FROM app_accounts a WHERE a.teacher_id = t.id
+                   AND a.role = 'teacher' AND a.active AND (a.expires_at IS NULL OR a.expires_at > now()))
+             ORDER BY t.name, t.id",
+            &[],
+        )
+        .await?
+        .into_iter()
+        .map(|row| json!({"id": row.get::<_, String>(0), "name": row.get::<_, String>(1)}))
+        .collect::<Vec<_>>();
+    Ok(json!({"teachers": teachers}))
+}
+
+async fn provision_student(tx: &Transaction<'_>, id: &str) -> Result<(), Error> {
+    tx.query_one(
+        "SELECT ashbal_provision_roster_student($1::text::uuid)",
+        &[&id],
+    )
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn create_desktop_student(
+    tx: &Transaction<'_>,
+    mut input: Value,
+) -> Result<Value, Error> {
+    let legacy = input.get("name").is_some();
+    if legacy {
+        strict(
+            &input,
+            &[
+                "studentId",
+                "name",
+                "fatherName",
+                "birthYear",
+                "allowDuplicate",
+            ],
+        )?;
+        let name = input["name"].as_str().ok_or(Error::Invalid)?;
+        if name != js_trim(name) {
+            return Err(Error::Invalid);
+        }
+    } else {
+        strict(
+            &input,
+            &[
+                "studentId",
+                "firstName",
+                "lastName",
+                "fatherName",
+                "birthYear",
+                "whatsapp",
+                "location",
+                "teacherId",
+                "active",
+                "allowDuplicate",
+            ],
+        )?;
+    }
+    let fields = input.as_object_mut().ok_or(Error::Invalid)?;
+    fields.insert("group".into(), json!(""));
+    fields.entry("teacherId").or_insert(Value::Null);
+    fields.entry("active").or_insert(Value::Bool(true));
+    let student = parse_student(&input, false)?;
+    lock_student_id(tx, student.id).await?;
+    let result = json!({"studentId": student.id, "name": student.name});
+    let year = validate_birth_year(tx, student.birth_year).await?;
+    let existing = tx
+        .query_opt(
+            "SELECT name, first_name, last_name, father_name, birth_year, whatsapp, location,
+                    teacher_id IS NOT DISTINCT FROM $2::text::uuid AS same_teacher, active, deleted_at IS NOT NULL
+             FROM students WHERE id = $1::text::uuid FOR UPDATE",
+            &[&student.id, &student.teacher],
+        )
+        .await?;
+    if let Some(row) = existing {
+        if row.get::<_, bool>(9) {
+            return Err(Error::Conflict);
+        }
+        let same_profile = legacy
+            || (row.get::<_, Option<String>>(1).as_deref() == student.first
+                && row.get::<_, Option<String>>(2).as_deref() == student.last
+                && row.get::<_, Option<String>>(3).as_deref() == student.father
+                && row.get::<_, Option<i32>>(4) == year
+                && row.get::<_, Option<String>>(5).as_deref() == student.whatsapp
+                && row.get::<_, Option<String>>(6).as_deref() == student.location
+                && row.get::<_, bool>(7)
+                && row.get::<_, bool>(8) == student.active);
+        return if same_profile && row.get::<_, String>(0) == student.name {
+            Ok(result)
+        } else {
+            Err(Error::Conflict)
+        };
+    }
+
+    if student.first.is_some() && student.last.is_none_or(str::is_empty) {
+        return Err(StudentNameError::LastNameRequired.into());
+    }
+    let candidates =
+        check_student_name(tx, student.name_check(student.father, year), None, true).await?;
+    if let Some(teacher) = student.teacher
+        && !assigned_teacher(tx, teacher).await?
+    {
+        return Err(Error::Invalid);
+    }
+    tx.execute(
+        "INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, father_name)
+         VALUES ($1::text::uuid, $2::text::uuid, $3, '', $4, $5, $6, $7, $8, $9, $10)",
+        &[&student.id, &student.teacher, &student.name, &student.active, &student.first,
+          &student.last, &student.whatsapp, &student.location, &year, &student.father],
+    )
+    .await?;
+    provision_student(tx, student.id).await?;
+    Ok(with_duplicate_candidates(result, candidates))
+}
+
+pub(crate) async fn apply(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    path: &str,
+    body: Value,
+    update_only: bool,
+) -> Result<Value, Error> {
     let combined = path == "/api/admin/students/enroll";
     if combined {
         strict(&body, &["student", "enrollment"])?;
     }
-    let student = parse_student(if combined {
-        body.get("student").ok_or(Error::Invalid)?
-    } else {
-        &body
-    })?;
+    let include_contacts = grant.has_browser_scope();
+    let student = parse_student(
+        if combined {
+            body.get("student").ok_or(Error::Invalid)?
+        } else {
+            &body
+        },
+        include_contacts,
+    )?;
     let year = validate_birth_year(tx, student.birth_year).await?;
     let mut enrollment = if combined {
         let value = body.get("enrollment").ok_or(Error::Invalid)?;
@@ -420,13 +569,17 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Resu
         None
     };
     lock_student_id(tx, student.id).await?;
+    crate::student_writes::lock_student_account(tx, student.id).await?;
     let current = tx
         .query_opt(
-            "SELECT teacher_id::text, name, first_name, last_name, active, father_name, birth_year
+            "SELECT teacher_id::text, name, first_name, last_name, active, father_name, birth_year, deleted_at IS NOT NULL
              FROM students WHERE id = $1::text::uuid FOR UPDATE",
             &[&student.id],
         )
         .await?;
+    if (update_only && current.is_none()) || current.as_ref().is_some_and(|r| r.get::<_, bool>(7)) {
+        return Err(Error::Conflict);
+    }
     if current.is_none() && student.first.is_some() && student.last.is_none_or(str::is_empty) {
         return Err(StudentNameError::LastNameRequired.into());
     }
@@ -470,18 +623,30 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Resu
         }
     }
     tx.execute(
-        "INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, father_name)
-         VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        "INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, father_name,
+                               personal_phone, father_phone, mother_phone, other_phone, other_phone_label, unspecified_phone)
+         VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                 $16::jsonb ->> 'personalPhone', $16::jsonb ->> 'fatherPhone', $16::jsonb ->> 'motherPhone',
+                 $16::jsonb ->> 'otherPhone', $16::jsonb ->> 'otherPhoneLabel', $16::jsonb ->> 'unspecifiedPhone')
          ON CONFLICT (id) DO UPDATE SET teacher_id = EXCLUDED.teacher_id, name = EXCLUDED.name, active = EXCLUDED.active,
             first_name = CASE WHEN EXCLUDED.first_name IS NULL AND students.name = EXCLUDED.name THEN students.first_name ELSE EXCLUDED.first_name END,
             last_name = CASE WHEN EXCLUDED.first_name IS NULL AND students.name = EXCLUDED.name THEN students.last_name ELSE EXCLUDED.last_name END,
             whatsapp = CASE WHEN $12 THEN EXCLUDED.whatsapp ELSE students.whatsapp END,
             location = CASE WHEN $13 THEN EXCLUDED.location ELSE students.location END,
             birth_year = CASE WHEN $14 THEN EXCLUDED.birth_year ELSE students.birth_year END,
-            father_name = CASE WHEN $15 THEN EXCLUDED.father_name ELSE students.father_name END",
+            father_name = CASE WHEN $15 THEN EXCLUDED.father_name ELSE students.father_name END,
+            personal_phone = CASE WHEN $16 ? 'personalPhone' THEN EXCLUDED.personal_phone ELSE students.personal_phone END,
+            father_phone = CASE WHEN $16 ? 'fatherPhone' THEN EXCLUDED.father_phone ELSE students.father_phone END,
+            mother_phone = CASE WHEN $16 ? 'motherPhone' THEN EXCLUDED.mother_phone ELSE students.mother_phone END,
+            other_phone = CASE WHEN $16 ? 'otherPhone' THEN EXCLUDED.other_phone ELSE students.other_phone END,
+            other_phone_label = CASE WHEN $16 ? 'otherPhoneLabel' THEN EXCLUDED.other_phone_label ELSE students.other_phone_label END,
+            unspecified_phone = CASE WHEN $16 ? 'unspecifiedPhone' THEN EXCLUDED.unspecified_phone ELSE students.unspecified_phone END",
         &[&student.id, &student.teacher, &student.name, &student.group, &student.active, &student.first, &student.last, &student.whatsapp, &student.location, &year, &student.father,
-          &student.has_whatsapp, &student.has_location, &student.has_year, &student.has_father],
+          &student.has_whatsapp, &student.has_location, &student.has_year, &student.has_father, &student.contacts],
     ).await?;
+    if current.is_none() {
+        provision_student(tx, student.id).await?;
+    }
     if let Some(ref mut membership) = enrollment {
         membership["studentId"] = json!(student.id);
         membership["active"] = json!(true);
@@ -493,26 +658,21 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, body: Value) -> Resu
         )
         .await?;
     }
-    let board = crate::staff_reads::admin_board(tx)
+    let board = crate::staff_reads::admin_board(tx, include_contacts)
         .await
         .map_err(Error::Other)?;
     Ok(with_duplicate_candidates(board, candidates))
 }
 
-pub(crate) async fn apply_attendance(
-    tx: &Transaction<'_>,
-    grant: &Grant,
-    body: Value,
-) -> Result<Value, Error> {
-    strict(&body, &["student", "enrollment", "attendance"])?;
-    let student = parse_student(body.get("student").ok_or(Error::Invalid)?)?;
-    let enrollment = body.get("enrollment").ok_or(Error::Invalid)?;
-    strict(enrollment, &["id", "courseId"])?;
-    let course = uuid(enrollment, "courseId")?;
-    let enrollment_id = uuid(enrollment, "id")?;
-    let attendance = body.get("attendance").ok_or(Error::Invalid)?;
+struct PresentAttendance<'a> {
+    id: &'a str,
+    client_time: &'a str,
+    date: &'a str,
+}
+
+fn present_attendance(attendance: &Value) -> Result<PresentAttendance<'_>, Error> {
     strict(attendance, &["id", "date", "clientTime"])?;
-    let attendance_id = uuid(attendance, "id")?;
+    let id = uuid(attendance, "id")?;
     let date = attendance
         .get("date")
         .and_then(Value::as_str)
@@ -523,21 +683,124 @@ pub(crate) async fn apply_attendance(
         .and_then(Value::as_str)
         .filter(|value| crate::ledger::iso_datetime(value))
         .ok_or(Error::Invalid)?;
+    Ok(PresentAttendance {
+        id,
+        client_time,
+        date,
+    })
+}
+
+impl PresentAttendance<'_> {
+    fn event(&self, student_id: &str, enrollment_id: &str) -> Value {
+        json!({
+            "id": self.id,
+            "clientTime": self.client_time,
+            "payload": {
+                "kind": "attendance",
+                "studentId": student_id,
+                "date": self.date,
+                "status": "present",
+                "enrollmentId": enrollment_id,
+            },
+        })
+    }
+}
+
+pub(crate) async fn enroll_present(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    body: Value,
+) -> Result<Value, Error> {
+    strict(&body, &["courseId", "studentId", "attendance"])?;
+    let course = uuid(&body, "courseId")?.to_ascii_lowercase();
+    let student_id = uuid(&body, "studentId")?.to_ascii_lowercase();
+    let attendance = present_attendance(&body["attendance"])?;
+    crate::ledger_writes::lock_event_ids(tx, &[attendance.id]).await?;
+    crate::ledger_writes::lock_students(tx, &[&student_id]).await?;
+    lock_course(tx, &course).await?;
+    lock_student_id(tx, &student_id).await?;
+    // Membership changes lock the student for update. Ordinary attendance takes a share lock
+    // before checking eligibility, so it cannot mark this student while we enroll them.
+    let student = tx
+        .query_opt(
+            "SELECT active AND deleted_at IS NULL FROM students WHERE id = $1::text::uuid FOR UPDATE",
+            &[&student_id],
+        )
+        .await?;
+    if tx
+        .query_opt(
+            "SELECT 1 FROM events WHERE id = $1::text::uuid",
+            &[&attendance.id],
+        )
+        .await?
+        .is_some()
+    {
+        let enrollment = tx.query_opt(
+            "SELECT id::text FROM course_enrollments WHERE course_id = $1::text::uuid AND student_id = $2::text::uuid",
+            &[&course, &student_id],
+        ).await?.ok_or(Error::Conflict)?;
+        let event = attendance.event(&student_id, enrollment.get(0));
+        if !crate::ledger_writes::same_stored_event(tx, grant, &event, &event["payload"]).await? {
+            return Err(Error::Conflict);
+        }
+        return Ok(json!({"saved": true}));
+    }
+    if !student.is_some_and(|row| row.get::<_, bool>(0)) {
+        return Err(Error::Conflict);
+    }
+    let course_row = tx
+        .query_opt(
+            "SELECT open, CASE WHEN requires_enrollment THEN gen_random_uuid()
+                               ELSE ashbal_provisional_enrollment(id, $2::text::uuid) END::text
+             FROM courses WHERE id = $1::text::uuid FOR SHARE",
+            &[&course, &student_id],
+        )
+        .await?
+        .ok_or(Error::Invalid)?;
+    if !course_row.get::<_, bool>(0) {
+        return Err(Error::Conflict);
+    }
+    let new_enrollment: &str = course_row.get(1);
+    let enrollment = tx
+        .query_opt(
+            "INSERT INTO course_enrollments (id, course_id, student_id, active)
+             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, true)
+             ON CONFLICT (course_id, student_id) DO UPDATE SET active = true
+               WHERE NOT course_enrollments.active
+             RETURNING id::text",
+            &[&new_enrollment, &course, &student_id],
+        )
+        .await?
+        .ok_or(Error::Conflict)?;
+    let event = attendance.event(&student_id, enrollment.get(0));
+    crate::ledger_writes::insert(tx, grant, &event, &event["payload"], false, None).await?;
+    Ok(json!({"saved": true}))
+}
+
+pub(crate) async fn apply_attendance(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    body: Value,
+) -> Result<Value, Error> {
+    strict(&body, &["student", "enrollment", "attendance"])?;
+    let include_contacts = grant.has_browser_scope();
+    let student = parse_student(body.get("student").ok_or(Error::Invalid)?, include_contacts)?;
+    let enrollment = body.get("enrollment").ok_or(Error::Invalid)?;
+    strict(enrollment, &["id", "courseId"])?;
+    let course = uuid(enrollment, "courseId")?;
+    let enrollment_id = uuid(enrollment, "id")?;
+    let attendance = present_attendance(&body["attendance"])?;
     let year = validate_birth_year(tx, student.birth_year).await?;
-    let payload = json!({
-        "kind": "attendance",
-        "studentId": student.id,
-        "date": date,
-        "status": "present",
-        "enrollmentId": enrollment_id,
-    });
-    let event = json!({
-        "id": attendance_id,
-        "clientTime": client_time,
-        "payload": payload,
-    });
-    // The request already holds the caller's teacher and account locks. Do not take the
-    // attendance-ledger lock: a teacher marking attendance holds this grant and waits on it.
+    let event = attendance.event(student.id, enrollment_id);
+    let payload = &event["payload"];
+    // Acquire the assigned teacher/account locks before the ledger locks, as their own
+    // attendance writes take the grant locks first. A retry can still succeed after revocation.
+    let teacher_available = match student.teacher {
+        Some(teacher) => assigned_teacher(tx, teacher).await?,
+        None => true,
+    };
+    crate::ledger_writes::lock_event_ids(tx, &[attendance.id]).await?;
+    crate::ledger_writes::lock_students(tx, &[student.id]).await?;
     lock_course(tx, course).await?;
     lock_student_id(tx, student.id).await?;
     let current = tx
@@ -550,12 +813,12 @@ pub(crate) async fn apply_attendance(
     if tx
         .query_opt(
             "SELECT 1 FROM events WHERE id = $1::text::uuid",
-            &[&attendance_id],
+            &[&attendance.id],
         )
         .await?
         .is_some()
     {
-        if !crate::ledger_writes::same_stored_event(tx, grant, &event, &payload).await? {
+        if !crate::ledger_writes::same_stored_event(tx, grant, &event, payload).await? {
             return Err(Error::Conflict);
         }
         let matched = tx
@@ -567,7 +830,7 @@ pub(crate) async fn apply_attendance(
         if matched.is_none() {
             return Err(Error::Conflict);
         }
-        return crate::staff_reads::admin_board(tx)
+        return crate::staff_reads::admin_board(tx, include_contacts)
             .await
             .map_err(Error::Other);
     }
@@ -582,9 +845,7 @@ pub(crate) async fn apply_attendance(
     }
     let candidates =
         check_student_name(tx, student.name_check(student.father, year), None, true).await?;
-    if let Some(teacher) = student.teacher
-        && !assigned_teacher(tx, teacher).await?
-    {
+    if !teacher_available {
         return Err(Error::Invalid);
     }
     let open = tx
@@ -600,8 +861,11 @@ pub(crate) async fn apply_attendance(
         return Err(Error::Conflict);
     }
     tx.execute(
-        "INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, father_name)
-         VALUES ($1::text::uuid, $2::text::uuid, $3, $4, true, $5, $6, $7, $8, $9, $10)",
+        "INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, father_name,
+                               personal_phone, father_phone, mother_phone, other_phone, other_phone_label, unspecified_phone)
+         VALUES ($1::text::uuid, $2::text::uuid, $3, $4, true, $5, $6, $7, $8, $9, $10,
+                 $11::jsonb ->> 'personalPhone', $11::jsonb ->> 'fatherPhone', $11::jsonb ->> 'motherPhone',
+                 $11::jsonb ->> 'otherPhone', $11::jsonb ->> 'otherPhoneLabel', $11::jsonb ->> 'unspecifiedPhone')",
         &[
             &student.id,
             &student.teacher,
@@ -613,9 +877,11 @@ pub(crate) async fn apply_attendance(
             &student.location,
             &year,
             &student.father,
+            &student.contacts,
         ],
     )
     .await?;
+    provision_student(tx, student.id).await?;
     crate::catalog::apply(
         tx,
         "/api/admin/enrollments/membership",
@@ -630,8 +896,8 @@ pub(crate) async fn apply_attendance(
         }),
     )
     .await?;
-    crate::ledger_writes::insert(tx, grant, &event, &payload, false, None).await?;
-    let board = crate::staff_reads::admin_board(tx)
+    crate::ledger_writes::insert(tx, grant, &event, payload, false, None).await?;
+    let board = crate::staff_reads::admin_board(tx, include_contacts)
         .await
         .map_err(Error::Other)?;
     Ok(with_duplicate_candidates(board, candidates))

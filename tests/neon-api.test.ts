@@ -31,12 +31,14 @@ function setup(
     received_at: Date
     payload: unknown
   }> = []
+  const studentCourses: { id: string; name: string }[] = []
+  const peerDates: { enrollment_id: string; day: string }[] = []
   let whatsapp: string | null = null
   const client = {
     async query(sql: string, values: unknown[] = []) {
       if (sql.startsWith('UPDATE students SET whatsapp')) {
         whatsapp = typeof values[1] === 'string' ? values[1] : null
-        return { rows: [], rowCount: 1 }
+        return { rows: [{ whatsapp }], rowCount: 1 }
       }
       if (sql.startsWith('SELECT whatsapp FROM students'))
         return { rows: options.assigned === false ? [] : [{ whatsapp }] }
@@ -92,6 +94,22 @@ function setup(
         }
       if (sql.startsWith('SELECT c.id, c.name, c.open'))
         return { rows: [{ id: courseId, name: 'Course', open: true }] }
+      if (sql.startsWith('SELECT ce.id AS enrollment_id, c.id'))
+        return {
+          rows: studentCourses.map(({ id, name }) => ({
+            enrollment_id: id,
+            id: courseId,
+            name,
+            open: true,
+            enrolled: true,
+            flagged: false,
+            points_enabled: true,
+          })),
+        }
+      if (sql.startsWith('WITH own AS MATERIALIZED')) {
+        expect(values).toEqual([studentId])
+        return { rows: peerDates }
+      }
       if (sql.startsWith('SELECT e.id'))
         return {
           rows: rows.filter((row) => !JSON.stringify(row.payload).includes('contact_receipt')),
@@ -143,12 +161,25 @@ function setup(
       new Request(`https://api.example${path}`, {
         method: body ? 'POST' : 'GET',
         headers: { Authorization: `Bearer ${token}`, Origin: 'https://app.example' },
-        body: body ? JSON.stringify(body) : undefined,
+        ...(body ? { body: JSON.stringify(body) } : {}),
       }),
     )
-  return { call, rows, handler }
+  return { call, rows, handler, studentCourses, peerDates }
 }
 describe('Neon API boundary', () => {
+  test('route and method checks precede authentication', async () => {
+    const { handler } = setup()
+    const status = async (path: string, method: string) =>
+      (await handler(new Request(`https://api.example${path}`, { method }))).status
+    expect(await status('/api/admin/unknown', 'POST')).toBe(404)
+    expect(await status('/api/mcp/profile', 'OPTIONS')).toBe(404)
+    expect(await status('/api/admin', 'POST')).toBe(405)
+    expect(await status('/api/admin', 'GET')).toBe(401)
+    expect(await status('/api/admin/enrollments/save', 'GET')).toBe(405)
+    expect(await status('/api/admin/enrollments/save', 'POST')).toBe(401)
+    expect(await status('/api/admin/enrollments/save', 'OPTIONS')).toBe(204)
+  })
+
   test('sync detects conflicts and retries exact IDs after later changes', async () => {
     const { call } = setup()
     const sync = (record: { event: LedgerEvent; expectedEventId: string | null }) =>
@@ -321,6 +352,7 @@ describe('Neon API boundary', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
       student: { studentId, name: 'Student', group: '' },
+      courses: [],
       attendance: [{ date: '2026-11-13', status: 'present' }],
     })
     rows.push({
@@ -334,6 +366,44 @@ describe('Neon API boundary', () => {
     expect((await call('/api/notebook')).status).toBe(403)
     expect((await call('/api/events', 'valid', { events: [event] })).status).toBe(403)
     expect((await call('/api/admin')).status).toBe(403)
+  })
+  test('student attendance fills a shared course date and preserves an explicit mark', async () => {
+    const { call, rows, studentCourses, peerDates } = setup({ role: 'student' })
+    studentCourses.push({ id: enrollmentId, name: 'Synthetic course' })
+    peerDates.push(
+      { enrollment_id: enrollmentId, day: '2026-11-12' },
+      { enrollment_id: enrollmentId, day: '2026-11-13' },
+    )
+    rows.push({
+      id: eventId,
+      actor: 'Private teacher',
+      client_time: new Date(event.clientTime),
+      received_at: new Date(),
+      payload: { ...event.payload, status: 'excused' },
+    })
+    const response = await call('/api/student/attendance')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      student: { studentId, name: 'Student', group: '' },
+      courses: [{ id: courseId, name: 'Synthetic course', open: true, enrolled: true }],
+      attendance: [
+        {
+          date: '2026-11-13',
+          status: 'excused',
+          enrollmentId,
+          courseId,
+          course: 'Synthetic course',
+        },
+        {
+          date: '2026-11-12',
+          status: 'absent',
+          enrollmentId,
+          courseId,
+          course: 'Synthetic course',
+        },
+      ],
+    })
+    expect(rows).toHaveLength(1)
   })
   test('teachers cannot manage accounts and admins cannot change themselves', async () => {
     expect((await setup().call('/api/admin')).status).toBe(403)

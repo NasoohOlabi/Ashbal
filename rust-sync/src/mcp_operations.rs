@@ -1,4 +1,6 @@
+use base64::{Engine, engine::general_purpose::STANDARD};
 use deadpool_postgres::Pool;
+use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
 use tokio_postgres::{IsolationLevel, Transaction};
 
@@ -6,9 +8,9 @@ use crate::{
     access::{self, Grant},
     admin_accounts, auth_invitation_profile, auth_profile, catalog, catalog_legacy, ledger,
     ledger_writes,
-    mcp_tools::{Access, EditVersion, Operation, ResponseMapping, Role, map_failure, map_success},
-    oauth, roster_admin, staff_reads, student_duplicates, student_flags, student_writes,
-    telegram_teacher,
+    mcp_tools::{Access, Operation, ResponseMapping, Role, map_failure, map_success},
+    memorization, oauth, qr_card_download, roster_admin, session_identity, staff_reads,
+    student_duplicates, student_flags, student_writes, telegram_teacher,
     writes::Error,
 };
 
@@ -16,6 +18,143 @@ use crate::{
 pub(crate) enum Identity<'a> {
     Telegram(&'a telegram_teacher::Credential),
     OAuth(&'a oauth::Grant),
+    Browser(&'a BrowserSession),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct BrowserAccess {
+    role: Role,
+    roster_id: String,
+    read: bool,
+    write: bool,
+    expires_at: Option<String>,
+    assignments: Vec<String>,
+}
+
+impl BrowserAccess {
+    pub(crate) fn role(&self) -> Role {
+        self.role
+    }
+
+    pub(crate) fn can_manage(&self) -> bool {
+        self.role == Role::Administrator && self.read && self.write
+    }
+
+    pub(crate) fn chat_fingerprint(&self) -> Vec<u8> {
+        let role = match self.role {
+            Role::Administrator => "administrator",
+            Role::Teacher => "teacher",
+            Role::Student => "student",
+        };
+        // A versioned encoding of permission values only, independent of login and signing key.
+        let scope = json!([1, role, self.roster_id, self.read, self.write]);
+        digest(&SHA256, scope.to_string().as_bytes())
+            .as_ref()
+            .to_vec()
+    }
+
+    pub(crate) fn teacher_scope(&self) -> &[String] {
+        &self.assignments
+    }
+}
+
+pub(crate) struct BrowserSession {
+    token: String,
+    pub session_id: String,
+    pub user_id: String,
+    pub access: BrowserAccess,
+}
+
+impl BrowserSession {
+    pub(crate) async fn authenticate(
+        pool: &Pool,
+        token: String,
+        expected: &str,
+    ) -> Result<Option<Self>, Error> {
+        let mut db = pool
+            .get()
+            .await
+            .map_err(|error| Error::Other(error.into()))?;
+        if session_identity::user_id(&**db, &token).await?.as_deref() != Some(expected) {
+            return Ok(None);
+        }
+        let tx = db.transaction().await?;
+        let Some(grant) = access::load(&tx, expected).await? else {
+            return Ok(None);
+        };
+        let Some(access) = Self::permissions(&tx, &grant).await? else {
+            return Ok(None);
+        };
+        let Some(session_id) = Self::session_id(&tx, &token, expected).await? else {
+            return Ok(None);
+        };
+        tx.commit().await?;
+        Ok(Some(Self {
+            token,
+            session_id,
+            user_id: expected.to_owned(),
+            access,
+        }))
+    }
+
+    async fn permissions(
+        tx: &Transaction<'_>,
+        grant: &Grant,
+    ) -> Result<Option<BrowserAccess>, Error> {
+        if grant.requires_setup() || !grant.can_read() {
+            return Ok(None);
+        }
+        let role = role(grant);
+        // A change in the Teacher's roster invalidates draft and conversation data read
+        // with earlier permissions, even when the Teacher's application role is unchanged.
+        let assignments = if role == Role::Teacher {
+            tx.query_one(
+                "SELECT coalesce(array_agg(id::text ORDER BY id), '{}'::text[])
+                 FROM students WHERE active AND deleted_at IS NULL AND teacher_id = $1::text::uuid",
+                &[&grant.id()],
+            )
+            .await?
+            .get(0)
+        } else {
+            Vec::new()
+        };
+        Ok(Some(BrowserAccess {
+            role,
+            roster_id: grant.id().to_owned(),
+            read: grant.can_read(),
+            write: grant.can_write(),
+            expires_at: grant.expires_at().map(str::to_owned),
+            assignments,
+        }))
+    }
+
+    async fn session_id(
+        tx: &Transaction<'_>,
+        token: &str,
+        subject: &str,
+    ) -> Result<Option<String>, Error> {
+        Ok(tx.query_opt(
+            r#"SELECT s.id::text FROM neon_auth.session s JOIN neon_auth."user" u ON u.id = s."userId"
+               WHERE s.token = $1 AND s."userId" = $2::text::uuid AND s."expiresAt" > statement_timestamp()
+               FOR SHARE OF s"#,
+            &[&token, &subject],
+        ).await?.map(|row| row.get(0)))
+    }
+
+    pub(crate) async fn authorize(&self, tx: &Transaction<'_>) -> Result<Option<Grant>, Error> {
+        let Some(grant) = access::load(tx, &self.user_id).await? else {
+            return Ok(None);
+        };
+        if Self::permissions(tx, &grant).await?.as_ref() != Some(&self.access)
+            || Self::session_id(tx, &self.token, &self.user_id)
+                .await?
+                .as_deref()
+                != Some(&self.session_id)
+        {
+            return Ok(None);
+        }
+        Ok(Some(grant))
+    }
 }
 
 impl Identity<'_> {
@@ -23,6 +162,7 @@ impl Identity<'_> {
         match self {
             Self::Telegram(credential) => credential.subject(),
             Self::OAuth(grant) => &grant.user_id,
+            Self::Browser(session) => &session.user_id,
         }
     }
 
@@ -39,6 +179,7 @@ impl Identity<'_> {
                 }
                 Ok(access::load_with_lock(tx, self.subject(), lock).await?)
             }
+            Self::Browser(session) => session.authorize(tx).await,
         }
     }
 
@@ -46,6 +187,7 @@ impl Identity<'_> {
         match self {
             Self::Telegram(_) => true,
             Self::OAuth(grant) => grant.scopes.iter().any(|scope| scope == wanted),
+            Self::Browser(_) => matches!(wanted, "mcp:read" | "mcp:write"),
         }
     }
 }
@@ -55,7 +197,21 @@ pub(crate) struct Session {
     pub year: i32,
 }
 
-pub(crate) async fn open(pool: &Pool, identity: Identity<'_>) -> Result<Option<Session>, Error> {
+fn role(grant: &Grant) -> Role {
+    if grant.is_admin() {
+        Role::Administrator
+    } else if grant.is_student() {
+        Role::Student
+    } else {
+        Role::Teacher
+    }
+}
+
+pub(crate) async fn open(
+    pool: &Pool,
+    identity: Identity<'_>,
+    teacher_workflow: bool,
+) -> Result<Option<Session>, Error> {
     let mut db = pool
         .get()
         .await
@@ -69,21 +225,15 @@ pub(crate) async fn open(pool: &Pool, identity: Identity<'_>) -> Result<Option<S
         .await?
         .get(0);
     tx.commit().await?;
-    let role = if grant.is_admin() {
-        Role::Administrator
-    } else if grant.is_student() {
-        Role::Student
-    } else {
-        Role::Teacher
-    };
     Ok(Some(Session {
         access: Access {
-            role,
+            role: role(&grant),
             read_scope: identity.has_scope("mcp:read"),
             write_scope: identity.has_scope("mcp:write"),
             can_read: grant.can_read(),
             can_write: grant.can_write(),
             ready: identity.telegram() || !grant.requires_setup(),
+            teacher_workflow,
             invitation: !identity.telegram()
                 && grant.me()["account"].get("invitationProfile").is_some(),
             user_id: identity.subject().to_owned(),
@@ -115,6 +265,9 @@ pub(crate) async fn call(
                 ResponseMapping::Invitation => return invitation_result(value, origin),
                 ResponseMapping::Handoff => return text(value.as_str().unwrap_or_default(), false),
                 ResponseMapping::CourseExport(filter) => crate::mcp_courses::export(&value, filter),
+                ResponseMapping::QrCardPdf { ar } => {
+                    return qr_card_pdf_result(&value, *ar, origin, identity).await;
+                }
                 mapping => map_success(mapping, value, origin).map(|value| {
                     let mut response = text(&value.to_string(), false);
                     if value.get("duplicateCandidates").is_some() {
@@ -125,12 +278,43 @@ pub(crate) async fn call(
             };
             result.unwrap_or_else(|message| text(message, true))
         }
+        Err(Error::Conflict)
+            if operation.path == "/api/admin/students/merge"
+                && matches!(identity, Identity::Browser(_)) =>
+        {
+            text(r#"{"merged":false}"#, false)
+        }
+        Err(Error::Conflict | Error::Forbidden | Error::Invalid | Error::NotFound)
+            if operation.path == memorization::AWQAF =>
+        {
+            text(r#"{"saved":0}"#, false)
+        }
+        Err(Error::Conflict) if operation.path == memorization::RECORD => {
+            text(r#"{"kind":"conflict"}"#, false)
+        }
+        Err(Error::Forbidden | Error::Invalid | Error::NotFound)
+            if operation.path == memorization::RECORD =>
+        {
+            text(r#"{"kind":"unavailable"}"#, false)
+        }
         Err(problem) => {
             let message = match problem {
                 Error::Invalid if operation.path == "/api/mcp/profile" => "Invalid account data",
                 Error::Invalid => "Invalid request",
                 Error::Forbidden => "Forbidden",
+                Error::Conflict if operation.path == "/api/admin/qr-cards/export" => {
+                    "QR cards require active student records"
+                }
                 Error::Conflict => "Conflict",
+                Error::NotFound if operation.path == "/api/admin/qr-cards/export" => {
+                    "One or more studentIds were not found"
+                }
+                Error::NotFound if operation.path == "/api/admin/qr-cards/status" => {
+                    "Course not found"
+                }
+                Error::NotFound if operation.path == "/api/admin/qr-cards/lookup" => {
+                    "No student found for this QR payload"
+                }
                 Error::TooLarge => "Request too large",
                 Error::StudentName(problem) => return text(problem.message(), true),
                 Error::StudentDuplicate(problem, candidates) => {
@@ -148,6 +332,54 @@ pub(crate) async fn call(
             )
         }
     }
+}
+
+async fn qr_card_pdf_result(
+    value: &Value,
+    ar: bool,
+    origin: &str,
+    identity: Identity<'_>,
+) -> Value {
+    let Some(cards) = value["cards"].as_array() else {
+        return text("QR card export returned invalid data", true);
+    };
+    let Ok(pdf) = crate::qr_card_pdf::render(&value["cards"], ar).await else {
+        return text("Unable to render the QR card PDF", true);
+    };
+    let included: Vec<_> = cards.iter().map(|card| {
+        json!({"studentId":card["studentId"],"displayName":card["name"],"qrPayload":card["qr"]})
+    }).collect();
+    let pdf = axum::body::Bytes::from(pdf);
+    let filename = qr_card_download::FILENAME;
+    let mut metadata = json!({"filename":filename,"cards":included});
+    let download = match identity {
+        Identity::OAuth(grant) => qr_card_download::keep(origin, grant, pdf.clone()),
+        Identity::Telegram(_) | Identity::Browser(_) => None,
+    };
+    if let Some(url) = &download {
+        metadata["downloadUrl"] = json!(url);
+    }
+    let mut content = vec![
+        json!({"type":"text","text":metadata.to_string()}),
+        json!({"type":"resource","resource":{
+            "uri":"ashbal://exports/qr-cards.pdf",
+            "mimeType":"application/pdf",
+            "blob":STANDARD.encode(pdf)
+        }}),
+    ];
+    if let Some(url) = download {
+        content.push(json!({
+            "type":"text", "text":format!("[Download QR card PDF]({url})")
+        }));
+        content.push(json!({
+            "type":"resource_link", "uri":url, "name":filename,
+            "title":"Download QR card PDF", "mimeType":"application/pdf"
+        }));
+    }
+    json!({
+        "structuredContent":metadata,
+        "content":content
+    })
 }
 
 fn link(origin: &str, options: &[(&str, &str)]) -> Result<String, Error> {
@@ -198,13 +430,20 @@ async fn execute(
         .get()
         .await
         .map_err(|error| Error::Other(error.into()))?;
+    // A repeatable snapshot keeps each assistant read consistent. Locking each course
+    // as well can abort the read if an unrelated course changes during the scan.
+    // Browser tools revalidate the session and assignments again after dispatch.
+    let browser_read = matches!(identity, Identity::Browser(_)) && operation.method == "GET";
     let subject = identity.subject();
     let path = operation.path;
     let snapshot_read = path == student_duplicates::PATH && !identity.telegram();
-    let tx = if snapshot_read {
+    let tx = if snapshot_read
+        || browser_read
+        || operation.edit.as_ref().is_some_and(|e| e.base.is_some())
+    {
         db.build_transaction()
             .isolation_level(IsolationLevel::RepeatableRead)
-            .read_only(true)
+            .read_only(snapshot_read && matches!(identity, Identity::OAuth(_)))
             .start()
             .await?
     } else {
@@ -226,13 +465,22 @@ async fn execute(
         .ok_or(Error::Forbidden)?;
     let profile_pending = grant.requires_setup() && !identity.telegram();
     let staff = !grant.is_student() && !profile_pending;
+    let classroom =
+        staff && !grant.is_admin() && grant.can_read() && identity.has_scope("mcp:read");
     let admin = staff && grant.is_admin() && grant.can_read() && grant.can_write();
     let flags_read = admin && identity.has_scope("mcp:read");
     let flags_write = flags_read && identity.has_scope("mcp:write");
     let body = &operation.body;
     let input = || body.as_ref().ok_or(Error::Invalid);
     if let Some(edit) = &operation.edit {
-        apply_edit_version(&tx, edit).await?;
+        if let Some(base) = &edit.base {
+            if !admin {
+                return Err(Error::Forbidden);
+            }
+            crate::writes::check_revisions(&tx, path, input()?, base).await?;
+        }
+        tx.query_one("SELECT set_config('wartaq.edit_id', $1, true)", &[&edit.id])
+            .await?;
     }
     let result = match (operation.method, path) {
         ("GET", "/api/me") if identity.telegram() => {
@@ -270,9 +518,38 @@ async fn execute(
             ))
         }
         ("GET", "/api/notebook") if staff && grant.can_read() => {
-            staff_reads::snapshot(&tx, &grant, true)
+            let mut snapshot = staff_reads::snapshot_with_locks(&tx, &grant, true, !browser_read)
                 .await
-                .map_err(Error::Other)?
+                .map_err(Error::Other)?;
+            if !grant.all_students()
+                && matches!(
+                    operation.response,
+                    ResponseMapping::Courses(Some(_)) | ResponseMapping::AttendanceView(_)
+                )
+            {
+                let dates =
+                    crate::notebook_student::outside_roster_course_dates(&tx, &grant).await?;
+                snapshot["peerCourseDates"] = json!(dates);
+            }
+            snapshot
+        }
+        ("GET", memorization::TELEGRAM_STATUS) if classroom => {
+            memorization::telegram_status(&tx, &grant, input()?).await?
+        }
+        ("POST", memorization::AWQAF)
+            if staff
+                && grant.can_read()
+                && grant.can_write()
+                && identity.has_scope("mcp:read")
+                && identity.has_scope("mcp:write") =>
+        {
+            memorization::record_awqaf(&tx, subject, &grant, input()?).await?
+        }
+        ("POST", memorization::RECORD)
+            if classroom && grant.can_write() && identity.has_scope("mcp:write") =>
+        {
+            memorization::record_telegram(&tx, subject, &grant, input()?).await?;
+            json!({"kind":"saved"})
         }
         ("GET", "/api/student/attendance") if !profile_pending && grant.is_student() => {
             let (name, group) = grant.student_name_and_group().ok_or(Error::Forbidden)?;
@@ -280,9 +557,9 @@ async fn execute(
                 .await
                 .map_err(Error::Other)?
         }
-        ("GET", "/api/admin") if admin => {
-            staff_reads::admin_board(&tx).await.map_err(Error::Other)?
-        }
+        ("GET", "/api/admin") if admin => staff_reads::admin_board(&tx, false)
+            .await
+            .map_err(Error::Other)?,
         ("GET", student_duplicates::PATH)
             if !identity.telegram()
                 && staff
@@ -296,10 +573,12 @@ async fn execute(
             student_duplicates::find(&tx, page).await?
         }
         ("GET", "/mcp/course-workflow" | "/mcp/course-report") if admin => {
-            let snapshot = staff_reads::snapshot(&tx, &grant, true)
+            let snapshot = staff_reads::snapshot_with_locks(&tx, &grant, true, !browser_read)
                 .await
                 .map_err(Error::Other)?;
-            let board = staff_reads::admin_board(&tx).await.map_err(Error::Other)?;
+            let board = staff_reads::admin_board(&tx, false)
+                .await
+                .map_err(Error::Other)?;
             json!({"notebook":snapshot,"admin":board})
         }
         ("POST", "/api/student/update") if staff && grant.can_write() => {
@@ -332,11 +611,26 @@ async fn execute(
             )
             .await?
         }
+        ("POST", "/api/admin/students/merge") if flags_write => {
+            crate::student_trash::merge(&tx, input()?.clone()).await?
+        }
         ("POST", "/api/admin/students" | "/api/admin/students/enroll") if admin => {
-            roster_admin::apply(&tx, path, input()?.clone()).await?
+            roster_admin::apply(&tx, &grant, path, input()?.clone(), false).await?
         }
         ("POST", "/api/admin/enrollments/decision" | "/api/admin/courses/status") if admin => {
             catalog_legacy::apply(&tx, path, subject, input()?.clone()).await?
+        }
+        ("POST", "/api/admin/qr-cards/status" | "/api/admin/qr-cards/lookup") => {
+            if !flags_read {
+                return Err(Error::Forbidden);
+            }
+            crate::qr_cards::apply(&tx, path, input()?.clone()).await?
+        }
+        ("POST", "/api/admin/qr-cards/export") => {
+            if !flags_write {
+                return Err(Error::Forbidden);
+            }
+            crate::qr_cards::apply(&tx, path, input()?.clone()).await?
         }
         ("POST", path) if admin && path.starts_with("/api/admin/") => {
             catalog::apply(&tx, path, subject, input()?.clone()).await?
@@ -353,25 +647,6 @@ async fn execute(
     };
     tx.commit().await?;
     Ok(result)
-}
-
-async fn apply_edit_version(tx: &Transaction<'_>, edit: &EditVersion) -> Result<(), Error> {
-    if tx
-        .query_one(
-            "SELECT $1::text::timestamptz > clock_timestamp() + interval '5 minutes'",
-            &[&edit.time],
-        )
-        .await?
-        .get::<_, bool>(0)
-    {
-        return Err(Error::Conflict);
-    }
-    tx.query_one(
-        "SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)",
-        &[&edit.time, &edit.id],
-    )
-    .await?;
-    Ok(())
 }
 
 async fn profile(

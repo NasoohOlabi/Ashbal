@@ -1,9 +1,13 @@
-use crate::{
-    ledger::{js_trim, valid_uuid},
-    writes::Error,
+use crate::{ledger::valid_uuid, writes::Error};
+use sanad_core::{
+    sync,
+    wire::{bounded, encoded_scalar, js_trim},
 };
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
+
+#[cfg(test)]
+mod course_points_tests;
 
 fn id(body: &Value) -> Result<&str, Error> {
     body.get("id")
@@ -24,12 +28,66 @@ fn percentage(body: &Value, key: &str) -> Result<f64, Error> {
         .filter(|n| (0.0..=100.0).contains(n))
         .ok_or(Error::Invalid)
 }
-fn grade(body: &Value, key: &str) -> Result<Option<f64>, Error> {
+fn grade(body: &Value, key: &str) -> Result<Option<String>, Error> {
     match body.get(key) {
         Some(Value::Null) => Ok(None),
-        Some(_) => percentage(body, key).map(Some),
+        Some(value) => {
+            percentage(body, key)?;
+            encoded_scalar(value).map(Some).ok_or(Error::Invalid)
+        }
         None => Err(Error::Invalid),
     }
+}
+
+// Preserve the raw key and seed used by existing catalog writers.
+pub(crate) async fn lock_catalog_key(tx: &Transaction<'_>, key: &str) -> Result<(), Error> {
+    Ok(sync::lock_ordered_keys(tx, &[key.to_owned()], 0).await?)
+}
+
+pub(crate) async fn lock_enrollment(
+    tx: &Transaction<'_>,
+    id: &str,
+    student: &str,
+    course: &str,
+    teacher: Option<&str>,
+) -> Result<(), Error> {
+    lock_catalog_key(tx, course).await?;
+    tx.query_opt(
+        "SELECT id FROM students WHERE id = $1::text::uuid FOR UPDATE",
+        &[&student],
+    )
+    .await?
+    .ok_or(Error::Invalid)?;
+    if tx
+        .query_opt(
+            "SELECT id FROM courses WHERE id = $1::text::uuid FOR SHARE",
+            &[&course],
+        )
+        .await?
+        .is_none()
+    {
+        return Err(Error::Invalid);
+    }
+    let rows = tx.query("SELECT id::text, student_id::text, course_id::text FROM course_enrollments WHERE id = $1::text::uuid OR (student_id = $2::text::uuid AND course_id = $3::text::uuid) FOR UPDATE", &[&id, &student, &course]).await?;
+    if rows.iter().any(|row| {
+        row.get::<_, String>(0) != id
+            || row.get::<_, String>(1) != student
+            || row.get::<_, String>(2) != course
+    }) {
+        return Err(Error::Conflict);
+    }
+    if let Some(teacher) = teacher
+        && tx
+            .query_opt(
+                "SELECT id FROM teachers WHERE id = $1::text::uuid FOR SHARE",
+                &[&teacher],
+            )
+            .await?
+            .is_none()
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
 }
 
 pub(crate) async fn apply(
@@ -38,6 +96,9 @@ pub(crate) async fn apply(
     _subject: &str,
     body: Value,
 ) -> Result<Value, Error> {
+    if path == "/api/admin/courses/default" {
+        return set_global_default(tx, &body).await;
+    }
     let id = if path == "/api/admin/enrollments/assignment"
         && body.get("kind").and_then(Value::as_str) == Some("group")
     {
@@ -51,13 +112,25 @@ pub(crate) async fn apply(
                 .get("name")
                 .and_then(Value::as_str)
                 .map(js_trim)
-                .filter(|s| !s.is_empty() && s.encode_utf16().count() <= 200)
+                .filter(|s| bounded(s, 1, 200))
                 .ok_or(Error::Invalid)?;
             let requires_enrollment = match body.get("requiresEnrollment") {
                 Some(value) => Some(value.as_bool().ok_or(Error::Invalid)?),
                 None => None,
             };
-            tx.execute("INSERT INTO courses (id, name, requires_enrollment) VALUES ($1::text::uuid, $2, COALESCE($3, true)) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, requires_enrollment = COALESCE($3, courses.requires_enrollment)", &[&id, &name, &requires_enrollment]).await?;
+            let points_enabled = match body.get("pointsEnabled") {
+                Some(value) => Some(value.as_bool().ok_or(Error::Invalid)?),
+                None => None,
+            };
+            tx.execute(
+                "INSERT INTO courses (id, name, requires_enrollment, points_enabled)
+                 VALUES ($1::text::uuid, $2, COALESCE($3, true), COALESCE($4, true))
+                 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name,
+                     requires_enrollment = COALESCE($3, courses.requires_enrollment),
+                     points_enabled = COALESCE($4, courses.points_enabled)",
+                &[&id, &name, &requires_enrollment, &points_enabled],
+            )
+            .await?;
         }
         "/api/admin/courses/settings" => {
             strict(
@@ -90,19 +163,30 @@ pub(crate) async fn apply(
                 .ok_or(Error::Invalid)?;
             let (select, update) = match body.get("item").and_then(Value::as_str) {
                 Some("folder") => (
-                    "SELECT folder_received_on IS NOT NULL FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
-                    "UPDATE course_enrollments SET folder_received_on = CASE WHEN $2 THEN (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date ELSE NULL END WHERE id = $1::text::uuid",
+                    "SELECT folder_received_on IS NOT NULL, COALESCE(edit_id::text=current_setting('wartaq.edit_id',true) AND edit_xid<>txid_current(),false) FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
+                    "UPDATE course_enrollments SET folder_received_on = CASE WHEN $2 THEN COALESCE(NULLIF(current_setting('ashbal.received_on',true),'')::date,(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date) ELSE NULL END WHERE id = $1::text::uuid",
                 ),
                 Some("quranJuz") => (
-                    "SELECT quran_juz_received_on IS NOT NULL FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
-                    "UPDATE course_enrollments SET quran_juz_received_on = CASE WHEN $2 THEN (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date ELSE NULL END WHERE id = $1::text::uuid",
+                    "SELECT quran_juz_received_on IS NOT NULL, COALESCE(edit_id::text=current_setting('wartaq.edit_id',true) AND edit_xid<>txid_current(),false) FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE",
+                    "UPDATE course_enrollments SET quran_juz_received_on = CASE WHEN $2 THEN COALESCE(NULLIF(current_setting('ashbal.received_on',true),'')::date,(clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date) ELSE NULL END WHERE id = $1::text::uuid",
                 ),
                 _ => return Err(Error::Invalid),
             };
             let mut row = tx.query_opt(select, &[&id]).await?;
             if row.is_none() && received {
-                let student = body.get("studentId").and_then(Value::as_str).filter(|value| valid_uuid(value)).ok_or(Error::Invalid)?;
-                if tx.query_opt("SELECT id FROM students WHERE id=$1::text::uuid AND active FOR SHARE", &[&student]).await?.is_none() {
+                let student = body
+                    .get("studentId")
+                    .and_then(Value::as_str)
+                    .filter(|value| valid_uuid(value))
+                    .ok_or(Error::Invalid)?;
+                if tx
+                    .query_opt(
+                        "SELECT id FROM students WHERE id=$1::text::uuid AND active FOR SHARE",
+                        &[&student],
+                    )
+                    .await?
+                    .is_none()
+                {
                     return Err(Error::Invalid);
                 }
                 crate::automatic_enrollment::materialize(tx, student, id).await?;
@@ -110,15 +194,16 @@ pub(crate) async fn apply(
             }
             let row = row.ok_or(Error::Invalid)?;
             if row.get::<_, bool>(0) != received {
+                if row.get::<_, bool>(1) {
+                    return Err(Error::Conflict);
+                }
                 tx.execute(update, &[&id, &received]).await?;
             }
         }
         "/api/admin/enrollments/grades" => {
             strict(&body, &["id", "practical", "theory", "notes"])?;
-            let practical = grade(&body, "practical")?
-                .map(|value| ryu_js::Buffer::new().format_finite(value).to_owned());
-            let theory = grade(&body, "theory")?
-                .map(|value| ryu_js::Buffer::new().format_finite(value).to_owned());
+            let practical = grade(&body, "practical")?;
+            let theory = grade(&body, "theory")?;
             let notes = match body.get("notes") {
                 None => None,
                 Some(Value::String(s)) => Some(s.as_str()),
@@ -161,52 +246,13 @@ pub(crate) async fn apply(
                     level
                         .as_str()
                         .map(js_trim)
-                        .filter(|level| level.encode_utf16().count() <= 200)
+                        .filter(|level| bounded(level, 0, 200))
                         .ok_or(Error::Invalid)
                 })
                 .transpose()?;
             let explicit_level = explicit_level.filter(|_| path == "/api/admin/enrollments/save");
-            tx.query_one(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                &[&course],
-            )
-            .await?;
-            tx.query_opt(
-                "SELECT id FROM students WHERE id = $1::text::uuid FOR UPDATE",
-                &[&student],
-            )
-            .await?
-            .ok_or(Error::Invalid)?;
+            lock_enrollment(tx, id, student, course, teacher).await?;
             let level = explicit_level.unwrap_or_default();
-            if tx
-                .query_opt(
-                    "SELECT id FROM courses WHERE id = $1::text::uuid FOR SHARE",
-                    &[&course],
-                )
-                .await?
-                .is_none()
-            {
-                return Err(Error::Invalid);
-            }
-            let existing = tx.query("SELECT id::text, student_id::text, course_id::text FROM course_enrollments WHERE id = $1::text::uuid OR (student_id = $2::text::uuid AND course_id = $3::text::uuid) FOR UPDATE", &[&id, &student, &course]).await?;
-            if existing.iter().any(|row| {
-                !row.get::<_, String>(0).eq(id)
-                    || !row.get::<_, String>(1).eq(student)
-                    || !row.get::<_, String>(2).eq(course)
-            }) {
-                return Err(Error::Conflict);
-            }
-            if let Some(teacher) = teacher
-                && tx
-                    .query_opt(
-                        "SELECT id FROM teachers WHERE id = $1::text::uuid FOR SHARE",
-                        &[&teacher],
-                    )
-                    .await?
-                    .is_none()
-            {
-                return Err(Error::Invalid);
-            }
             let teacher_present = body.get("teacherId").is_some();
             tx.execute("INSERT INTO course_enrollments (id, course_id, student_id, level, active, teacher_id) VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5, $6::text::uuid) ON CONFLICT (course_id, student_id) DO UPDATE SET active = EXCLUDED.active, teacher_id = CASE WHEN $7 THEN EXCLUDED.teacher_id ELSE course_enrollments.teacher_id END, level = COALESCE($8, course_enrollments.level)", &[&id, &course, &student, &level, &active, &teacher, &teacher_present, &explicit_level]).await?;
         }
@@ -259,7 +305,7 @@ pub(crate) async fn apply(
             };
             if let Some(level) = body.get("level") {
                 let level = level.as_str().ok_or(Error::Invalid)?;
-                if js_trim(level).encode_utf16().count() > 200 {
+                if !bounded(js_trim(level), 0, 200) {
                     return Err(Error::Invalid);
                 }
             }
@@ -267,11 +313,7 @@ pub(crate) async fn apply(
             if !teacher_present && body.get("level").is_none() && active.is_none() {
                 return Err(Error::Invalid);
             }
-            tx.query_one(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                &[&course],
-            )
-            .await?;
+            lock_catalog_key(tx, course).await?;
             if let Some(teacher) = teacher
                 && tx
                     .query_opt(
@@ -291,4 +333,47 @@ pub(crate) async fn apply(
         _ => return Err(Error::NotFound),
     }
     Ok(json!({"saved": true}))
+}
+
+async fn set_global_default(tx: &Transaction<'_>, body: &Value) -> Result<Value, Error> {
+    strict(body, &["courseId"])?;
+    let course_id = match body.get("courseId") {
+        Some(Value::Null) => None,
+        Some(Value::String(value)) if valid_uuid(value) => Some(value.as_str()),
+        _ => return Err(Error::Invalid),
+    };
+    lock_catalog_key(tx, "ashbal-global-default-course").await?;
+    let rows = tx
+        .query(
+            "SELECT open, global_default, id IS NOT DISTINCT FROM $1::text::uuid AS chosen FROM courses WHERE global_default OR id = $1::text::uuid ORDER BY btrim(name) COLLATE \"en-US-x-icu\", id FOR NO KEY UPDATE",
+            &[&course_id],
+        )
+        .await?;
+    if course_id.is_some() {
+        let target = rows
+            .iter()
+            .find(|row| row.get::<_, bool>("chosen"))
+            .ok_or(Error::Invalid)?;
+        if !target.get::<_, bool>("open") {
+            return Err(Error::Invalid);
+        }
+        if target.get::<_, bool>("global_default") {
+            return Ok(json!({ "courseId": course_id }));
+        }
+    }
+    if rows.iter().any(|row| row.get::<_, bool>("global_default")) {
+        tx.execute(
+            "UPDATE courses SET global_default = false WHERE global_default",
+            &[],
+        )
+        .await?;
+    }
+    if let Some(id) = course_id {
+        tx.execute(
+            "UPDATE courses SET global_default = true WHERE id = $1::text::uuid",
+            &[&id],
+        )
+        .await?;
+    }
+    Ok(json!({ "courseId": course_id }))
 }

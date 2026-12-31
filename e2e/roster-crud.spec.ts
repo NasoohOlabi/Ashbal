@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { z } from 'zod'
 import type { RosterGroup } from '../src/rosterGroupCatalog'
+import { verifyStudentTrash } from './studentTrashJourney'
+import { verifyStudentContacts } from './studentContactJourney'
+import { verifyRosterPhotos } from './rosterPhotoJourney'
+import { stripedProfilePhoto } from './profilePhotoFixture'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const groupId = '40000000-0000-4000-8000-000000000018'
@@ -12,6 +16,33 @@ const teacherEdit = idSchema.extend({
   phone: z.string().nullable(),
   email: z.string().nullable(),
   notes: z.string().nullable(),
+})
+
+for (const language of ['en', 'ar'] as const) {
+  test(`roster photos in ${language}`, async ({ page }, info) =>
+    verifyRosterPhotos(page, info, language))
+  test(`additional student phones on create and edit (${language})`, async ({ page }, testInfo) => {
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
+    await verifyStudentContacts(page, testInfo, language)
+  })
+
+  test(`students require approval to delete or purge and can be restored (${language})`, async ({
+    page,
+  }, testInfo) => {
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
+    await verifyStudentTrash(page, testInfo, language)
+  })
+}
+
+test('teachers can view student photos without editing them', async ({ page }) => {
+  const { students } = await mockSyntheticNotebook(page, { role: 'teacher' })
+  const photo = await stripedProfilePhoto(page)
+  await page.route('**/api/roster-photos?*', (route) =>
+    route.fulfill({ json: { image: 'data:image/png;base64,' + photo.buffer.toString('base64') } }),
+  )
+  await page.goto(`/?page=app&view=student&student=${students[0].studentId}&course=${courseId}`)
+  await expect(page.locator('.student-details-overview img')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Profile photo', exact: true })).toHaveCount(0)
 })
 
 test('teacher contact profile can be created, edited and removed from Settings', async ({
@@ -77,10 +108,11 @@ for (const language of ['en', 'ar']) {
       { id: courseId, name: 'Course A', open: true },
       { id: otherCourseId, name: 'Course B', open: false },
     ]
-    const { students } = await mockSyntheticNotebook(page, {
+    const { students, enrollments } = await mockSyntheticNotebook(page, {
       courses,
       names: ['Synthetic Student'],
     })
+    enrollments[0].groupId = groupId
     const [student] = students
     await page.route('**/api/admin', (route) =>
       route.fulfill({
@@ -116,11 +148,9 @@ for (const language of ['en', 'ar']) {
         courseName: 'Course B',
       },
     ]
-    let transferOpen = false
     await page.route(/\/api\/groups(?:\?.*)?$/, (route) => {
       const scope = new URL(route.request().url()).searchParams.get('courseId')
-      if (scope === null) expect(transferOpen).toBe(true)
-      else expect(scope).toBe(courseId)
+      if (scope !== null) expect(scope).toBe(courseId)
       return route.fulfill({ json: { groups, courses } })
     })
     await page.route('**/api/groups/save', (route) => {
@@ -137,15 +167,23 @@ for (const language of ['en', 'ar']) {
       ]
       return route.fulfill({ json: { ok: true } })
     })
+    let permanentMove = false
     await page.route('**/api/groups/transfer', (route) => {
       expect(route.request().postDataJSON()).toEqual({
         studentId: student.studentId,
         groupId: otherGroupId,
       })
-      groups = groups.map((group) => ({
-        ...group,
-        studentIds: group.id === otherGroupId ? [student.studentId] : [],
-      }))
+      permanentMove = true
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.route('**/api/groups/enrollments', (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        courseId,
+        studentIds: [student.studentId],
+        groupId: null,
+      })
+      enrollments[0].groupId = null
+      groups = groups.map((group) => ({ ...group, studentIds: [] }))
       return route.fulfill({ json: { ok: true } })
     })
     await page.route('**/api/groups/remove', (route) => {
@@ -156,10 +194,9 @@ for (const language of ['en', 'ar']) {
     await page.goto(`/?page=app&view=settings&settingsSection=groups&rosterGroup=${otherGroupId}`)
     await expect(page).toHaveURL(/view=courses/)
     await expect(page).not.toHaveURL(/(?:settingsSection|rosterGroup)=/)
-    const settings = page.getByRole('navigation', {
-      name: label('Settings sections', 'أقسام الإعدادات'),
-    })
-    await expect(settings.getByText(label('Groups', 'المجموعات'), { exact: true })).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: label('Back to settings', 'العودة إلى الإعدادات') }),
+    ).toBeVisible()
     await page.getByRole('link', { name: 'Course A', exact: true }).click()
     await page
       .getByRole('link', { name: label('Manage groups', 'إدارة المجموعات'), exact: true })
@@ -187,20 +224,36 @@ for (const language of ['en', 'ar']) {
     const save = page.getByRole('button', { name: label('Save', 'حفظ'), exact: true })
     await save.click()
     await expect(page.getByRole('heading', { name: 'Renamed Group', exact: true })).toBeVisible()
-    transferOpen = true
     await page.getByRole('button', { name: label('Move student', 'نقل طالب'), exact: true }).click()
     await page
-      .getByRole('textbox', { name: label('Find a student', 'ابحث عن طالب'), exact: true })
+      .getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب'), exact: true })
       .fill('Synthetic')
     await page
       .getByRole('combobox', { name: label('Student', 'الطالب'), exact: true })
       .selectOption(student.studentId)
-    await page
-      .getByRole('combobox', { name: label('Destination group', 'المجموعة الجديدة'), exact: true })
-      .selectOption(otherGroupId)
+    const destination = page.getByRole('combobox', {
+      name: label('Destination group', 'المجموعة الجديدة'),
+      exact: true,
+    })
+    await expect(destination.locator(`option[value="${otherGroupId}"]`)).toHaveCount(0)
+    await destination.selectOption('unassigned')
     await save.click()
     await expect(page.getByRole('heading', { name: 'Renamed Group', exact: true })).toBeVisible()
-    transferOpen = false
+    expect(enrollments[0].groupId).toBeNull()
+    await page.getByRole('button', { name: label('Move student', 'نقل طالب'), exact: true }).click()
+    const scope = page.getByRole('combobox', { name: label('Assignment', 'التعيين'), exact: true })
+    await scope.selectOption('roster')
+    await expect(scope).toHaveValue('roster')
+    await page
+      .getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب') })
+      .fill('Synthetic')
+    await page
+      .getByRole('combobox', { name: label('Student', 'الطالب'), exact: true })
+      .selectOption(student.studentId)
+    await destination.selectOption(otherGroupId)
+    await save.click()
+    await expect.poll(() => permanentMove).toBe(true)
+    await expect(page.getByRole('heading', { name: 'Renamed Group', exact: true })).toBeVisible()
     await page
       .getByRole('button', { name: label('Remove group', 'حذف المجموعة'), exact: true })
       .click()

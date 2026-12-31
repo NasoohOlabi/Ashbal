@@ -1,7 +1,7 @@
 ﻿.install-strip {
-  background: #f1efdf;
-  border-block-end: 1px solid #d5d0b8;
-  color: #393d28;
+  background: var(--site-strip);
+  border-block-end: 1px solid var(--site-line);
+  color: var(--site-nav);
   padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
 }
 
@@ -30,7 +30,7 @@
 
 .install-button:focus-visible,
 .install-close:focus-visible {
-  outline: 3px solid #625d30;
+  outline: 3px solid var(--site-primary);
   outline-offset: -3px;
 }
 
@@ -40,4 +40,30 @@
   padding-block: 0 0.75rem;
   font-size: 1rem;
   line-height: 1.5;
+}
+
+.install-station {
+  padding-inline: 0;
+  background: transparent;
+  border-block-start: 1px solid var(--station-border);
+  border-block-end: 0;
+  color: inherit;
+}
+
+.install-station .install-strip-inner {
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 0 0.75rem;
+}
+
+.install-station :is(.install-button, .install-close, .install-guidance, .install-benefit) {
+  font-size: 0.875rem;
+}
+
+.install-station .install-button {
+  padding-inline: 0;
+}
+
+.install-station .install-benefit {
+  color: var(--station-muted);
 }

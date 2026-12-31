@@ -11,6 +11,17 @@ pub(crate) struct ScanOutcome {
     pub status: Option<String>,
 }
 
+pub(crate) enum ScanMode {
+    Record,
+    Submit,
+    Revalidate,
+}
+
+enum StudentSelector<'a> {
+    Card(&'a str),
+    Id(&'a str),
+}
+
 fn unavailable() -> ScanOutcome {
     ScanOutcome {
         outcome: "unavailable",
@@ -28,41 +39,8 @@ pub(crate) async fn scan(
     course_id: &str,
     date: &str,
     qr: &str,
+    mode: ScanMode,
 ) -> Result<ScanOutcome, Error> {
-    scan_inner(tx, grant, course_id, date, qr, false).await
-}
-
-// On replay, recheck eligibility without writing; the caller must additionally compare
-// the returned student ID to the one stored with the terminal outcome.
-pub(crate) async fn revalidate(
-    tx: &Transaction<'_>,
-    grant: &Grant,
-    course_id: &str,
-    date: &str,
-    qr: &str,
-) -> Result<ScanOutcome, Error> {
-    scan_inner(tx, grant, course_id, date, qr, true).await
-}
-
-async fn scan_inner(
-    tx: &Transaction<'_>,
-    grant: &Grant,
-    course_id: &str,
-    date: &str,
-    qr: &str,
-    only_validate: bool,
-) -> Result<ScanOutcome, Error> {
-    if grant.is_student() || !grant.can_read() || !grant.can_write() || grant.requires_setup() {
-        return Err(Error::Forbidden);
-    }
-    if !ledger::valid_uuid(course_id) || !ledger::date(date) {
-        return Err(Error::Invalid);
-    }
-    tx.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
-        &[],
-    )
-    .await?;
     let Some(encoded) = qr.strip_prefix("ABQ1.") else {
         return Ok(unavailable());
     };
@@ -75,14 +53,64 @@ async fn scan_inner(
     if bytes.len() != 16 || URL_SAFE_NO_PAD.encode(&bytes) != encoded {
         return Ok(unavailable());
     }
+    process(tx, grant, course_id, date, StudentSelector::Card(qr), mode).await
+}
+
+pub(crate) async fn approve(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    course_id: &str,
+    date: &str,
+    student_id: &str,
+) -> Result<bool, Error> {
+    let outcome = process(
+        tx,
+        grant,
+        course_id,
+        date,
+        StudentSelector::Id(student_id),
+        ScanMode::Record,
+    )
+    .await?;
+    Ok(outcome.outcome == "saved")
+}
+
+async fn process(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    course_id: &str,
+    date: &str,
+    selector: StudentSelector<'_>,
+    mode: ScanMode,
+) -> Result<ScanOutcome, Error> {
+    if grant.is_student() || !grant.can_read() || !grant.can_write() || grant.requires_setup() {
+        return Err(Error::Forbidden);
+    }
+    if !ledger::valid_uuid(course_id) || !ledger::date(date) {
+        return Err(Error::Invalid);
+    }
+    let (student_id, card) = match selector {
+        StudentSelector::Card(token) => {
+            let Some(row) = tx
+                .query_opt("SELECT id::text FROM students WHERE qr_token=$1", &[&token])
+                .await?
+            else {
+                return Ok(unavailable());
+            };
+            (row.get::<_, String>(0), Some(token))
+        }
+        StudentSelector::Id(id) => (id.to_owned(), None),
+    };
+    ledger_writes::lock_students(tx, &[&student_id]).await?;
+    // Recheck the token after the lock so a concurrent card replacement cannot use an old card.
     let Some(student) = tx.query_opt(
-        "SELECT id::text, name,
-                public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year)
-         FROM students WHERE qr_token=$1 AND active AND ($2 OR teacher_id=$3::text::uuid) FOR SHARE",
-        &[&qr, &grant.all_students(), &grant.id()],
+        "SELECT name, first_name, last_name,
+                public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year) AS qualifier
+         FROM students WHERE id=$1::text::uuid AND active AND ($2 OR teacher_id=$3::text::uuid)
+           AND ($4::text IS NULL OR qr_token=$4) FOR SHARE",
+        &[&student_id, &grant.all_students(), &grant.id(), &card],
     ).await? else { return Ok(unavailable()) };
-    let student_id: String = student.get("id");
-    let name = crate::staff_reads::student_display_name(student.get(1), student.get(2));
+    let name = crate::student_names::qualified_student_name(&student, student.get("name"));
     let membership = tx.query_opt("SELECT id::text,active FROM course_enrollments WHERE course_id=$1::text::uuid AND student_id=$2::text::uuid FOR SHARE", &[&course_id, &student_id]).await?;
     let Some(course) = tx.query_opt("SELECT open,requires_enrollment,ashbal_provisional_enrollment(id,$2::text::uuid)::text AS provisional FROM courses WHERE id=$1::text::uuid FOR SHARE", &[&course_id, &student_id]).await? else { return Ok(unavailable()) };
     if !course.get::<_, bool>("open") {
@@ -96,7 +124,7 @@ async fn scan_inner(
         }
         None => return Ok(unavailable()),
     };
-    if only_validate {
+    if matches!(mode, ScanMode::Revalidate) {
         return Ok(ScanOutcome {
             outcome: "eligible",
             student_id: Some(student_id),
@@ -111,6 +139,7 @@ async fn scan_inner(
         Some("present") => "already_present",
         Some("absent" | "excused") => "already_marked",
         Some(_) => return Err(Error::Invalid),
+        None if matches!(mode, ScanMode::Submit) => "submitted",
         None => {
             automatic_enrollment::materialize(tx, &student_id, &enrollment).await?;
             let row = tx.query_one("SELECT gen_random_uuid()::text AS id, to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS time", &[]).await?;

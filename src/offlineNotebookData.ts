@@ -5,9 +5,16 @@ import {
   type NeonTeacher,
 } from '../shared/neon'
 import type { EditableProfile } from '../shared/offlineStudent'
-import type { OfflineSnapshot, PendingAttendance, PendingStudent } from './offlineAttendanceStore'
+import type {
+  OfflineSnapshot,
+  PendingAttendance,
+  PendingStudent,
+  StoredNotebook,
+} from './offlineAttendanceStore'
 
-export function applyStudentProfile(student: NeonRosterStudent, patch: Partial<EditableProfile>) {
+type EditableProfilePatch = { [K in keyof EditableProfile]?: EditableProfile[K] | undefined }
+
+export function applyStudentProfile(student: NeonRosterStudent, patch: EditableProfilePatch) {
   const updated = { ...student, ...patch }
   if (patch.firstName !== undefined || patch.lastName !== undefined)
     updated.name = [updated.firstName ?? student.name, updated.lastName].filter(Boolean).join(' ')
@@ -15,12 +22,15 @@ export function applyStudentProfile(student: NeonRosterStudent, patch: Partial<E
 }
 
 export function offlineNotebook(
-  snapshot: OfflineSnapshot,
+  snapshot: StoredNotebook,
   teacher: NeonTeacher,
   attendance: PendingAttendance[],
   students: PendingStudent[],
 ) {
-  const confirmed = snapshot.notebook ?? legacyNotebook(snapshot, teacher)
+  const confirmed =
+    'students' in snapshot
+      ? (snapshot.notebook ?? legacyNotebook(snapshot, teacher))
+      : snapshot.notebook
   return overlayNotebook(confirmed, attendance, students)
 }
 
@@ -29,12 +39,13 @@ export function overlayNotebook(
   attendance: PendingAttendance[],
   students: PendingStudent[],
 ): NeonSnapshot {
+  if (!attendance.length && !students.length) return confirmed
   const rosterIds = new Set(confirmed.students.map((student) => student.studentId))
   const enrollmentIds = new Set(confirmed.enrollments.map(({ id }) => id))
   const eventIds = new Set(confirmed.events.map(({ id }) => id))
   const eligible = (event: { id: string; payload: { studentId?: string } }) =>
     !eventIds.has(event.id) && !!event.payload.studentId && rosterIds.has(event.payload.studentId)
-  const profiles = new Map<string, Partial<EditableProfile>>()
+  const profiles = new Map<string, EditableProfilePatch>()
   for (const { operation, outcome } of students) {
     if (operation.kind === 'note' || outcome?.kind === 'duplicate') continue
     const patch =

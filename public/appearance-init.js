@@ -1,4 +1,12 @@
 // Restore the saved appearance before styles paint and follow device changes in system mode.
+try {
+  if (localStorage.getItem('halaqa-language-preference') === 'en') {
+    document.documentElement.lang = 'en'
+    document.documentElement.dir = 'ltr'
+  }
+} catch {
+  // Keep the Arabic document defaults when storage is unavailable.
+}
 const preference = matchMedia('(prefers-color-scheme: dark)')
 function readChoice() {
   try {
@@ -28,7 +36,7 @@ if (themeColor) {
   const lightThemeColor = themeColor.content
   const syncThemeColor = () => {
     themeColor.content =
-      document.documentElement.dataset.theme === 'dark' ? '#211f1a' : lightThemeColor
+      document.documentElement.dataset.theme === 'dark' ? themeColor.dataset.dark : lightThemeColor
   }
   syncThemeColor()
   new MutationObserver(syncThemeColor).observe(document.documentElement, {

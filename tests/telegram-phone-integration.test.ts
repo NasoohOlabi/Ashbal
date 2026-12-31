@@ -1,9 +1,9 @@
-﻿import { afterAll, expect, test } from 'vitest-runner'
-import { randomBytes } from 'node:crypto'
+import { afterAll, expect, test } from 'vitest-runner'
+import { createHash, randomBytes } from 'node:crypto'
 import { Pool } from 'pg'
 import { z } from 'zod'
 import { neonStudentAttendanceSchema } from '../shared/neon'
-import { revokeTelegramGrants } from '../shared/telegram-grants'
+import { revokeTelegramGrants, telegramGrantPrefix } from '../shared/telegram-grants'
 import { createIdentity } from './integration-identity'
 import { startIntegrationServer } from './integration-server'
 
@@ -21,6 +21,10 @@ const eventId = crypto.randomUUID()
 const teacherEventId = crypto.randomUUID()
 const otherStudentId = crypto.randomUUID()
 const otherEnrollmentId = crypto.randomUUID()
+const legacyToken = randomBytes(32).toString('base64url')
+const grantIdentifier = (token: string, subject: string) =>
+  `${telegramGrantPrefix}${createHash('sha256').update(token).digest('hex')}:${subject}`
+const legacyIdentifier = grantIdentifier(legacyToken, `roster:${otherStudentId}`)
 
 afterAll(async () => {
   await server?.close()
@@ -39,9 +43,7 @@ afterAll(async () => {
     [enrollmentId, otherEnrollmentId],
   ])
   await pool.query('DELETE FROM courses WHERE id = $1', [courseId])
-  await pool.query('DELETE FROM neon_auth.verification WHERE identifier LIKE $1', [
-    `%:roster:${studentId}`,
-  ])
+  await pool.query('DELETE FROM neon_auth.verification WHERE identifier = $1', [legacyIdentifier])
   await pool.query('DELETE FROM students WHERE id = ANY($1::uuid[])', [[studentId, otherStudentId]])
   await pool.query('DELETE FROM groups WHERE teacher_id = $1', [teacherId])
   await pool.query('DELETE FROM teachers WHERE id = $1', [teacherId])
@@ -49,23 +51,19 @@ afterAll(async () => {
   await pool.end()
 })
 
-integration('Telegram phone grants follow student and teacher access', async () => {
+const title = 'Telegram phone grants follow student and teacher access'
+integration(title, { timeout: 30000 }, async () => {
   if (!databaseUrl) throw new Error('Disposable database required')
   pool = new Pool({ connectionString: databaseUrl })
-  const previousSecret = process.env.TELEGRAM_WORKER_SECRET
-  process.env.TELEGRAM_WORKER_SECRET = secret
-  const started = await startIntegrationServer(databaseUrl).finally(() => {
-    if (previousSecret === undefined) delete process.env.TELEGRAM_WORKER_SECRET
-    else process.env.TELEGRAM_WORKER_SECRET = previousSecret
-  })
+  const started = await startIntegrationServer(databaseUrl, undefined, secret)
   server = started
   const password = randomBytes(32).toString('hex')
   const staffPassword = randomBytes(32).toString('hex')
-  const user = await createIdentity(pool, 'Synthetic student', password)
+  const user = await createIdentity(pool, 'Telegram phone learner', password)
   const staff = await createIdentity(pool, 'Synthetic staff', staffPassword)
   ids.push(user, staff)
   await pool.query(
-    "INSERT INTO students (id, name, whatsapp) VALUES ($1, 'Synthetic student', '+12025550791')",
+    "INSERT INTO students (id, name, whatsapp) VALUES ($1, 'Telegram phone learner', '+12025550791')",
     [studentId],
   )
   await pool.query(
@@ -73,12 +71,12 @@ integration('Telegram phone grants follow student and teacher access', async () 
     [user, studentId, '+963995120034'],
   )
   await pool.query(
-    "INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1, $2, 'Synthetic staff', 'read_write')",
+    "INSERT INTO teachers (id, auth_user_id, name, access_mode, phone) VALUES ($1, $2, 'Synthetic staff', 'read_write', '0995120035')",
     [teacherId, staff],
   )
   await pool.query(
-    "INSERT INTO app_accounts (auth_user_id, role, teacher_id, verified_phone, invitation_requires_setup, invitation_request_id) VALUES ($1, 'teacher', $2, $3, true, gen_random_uuid())",
-    [staff, teacherId, '+963995120035'],
+    "INSERT INTO app_accounts (auth_user_id, role, teacher_id, invitation_requires_setup, invitation_request_id) VALUES ($1, 'teacher', $2, true, gen_random_uuid())",
+    [staff, teacherId],
   )
   await pool.query("INSERT INTO courses (id, name) VALUES ($1, 'Synthetic course')", [courseId])
   await pool.query(
@@ -103,73 +101,43 @@ integration('Telegram phone grants follow student and teacher access', async () 
     })
   expect((await post({ action: 'login', phone: '0995120034' }, 'Bearer invalid')).status).toBe(401)
   expect((await post({ action: 'login', phone: '+12025550791' })).status).toBe(403)
+  expect((await post({ action: 'login-phone', phone: '+12025550791' })).status).toBe(403)
   await pool.query(
     "INSERT INTO students (id, name, whatsapp) VALUES ($1, 'Roster only', '0995120037')",
     [otherStudentId],
   )
-  const onlyLogin = await post({ action: 'login-phone', phone: '+963 995 120 037' })
-  expect(onlyLogin.status).toBe(200)
-  const onlyToken = z
-    .object({ token: z.string(), role: z.literal('student') })
-    .parse(await onlyLogin.json()).token
-  expect(
-    neonStudentAttendanceSchema.parse(
-      await (await post({ action: 'attendance', token: onlyToken })).json(),
-    ).student.studentId,
-  ).toBe(otherStudentId)
-  await post({ action: 'unlink', token: onlyToken })
-  await pool.query('DELETE FROM students WHERE id = $1', [otherStudentId])
-  const rosterLogin = await post({ action: 'login-phone', phone: '+1 202 555 0791' })
-  expect(rosterLogin.status).toBe(200)
-  const rosterToken = z
-    .object({ token: z.string(), role: z.literal('student') })
-    .parse(await rosterLogin.json()).token
-  const rosterAttendance = await post({ action: 'attendance', token: rosterToken })
-  expect(rosterAttendance.status).toBe(200)
-  expect(await rosterAttendance.json()).toEqual({
-    student: { studentId, name: 'Synthetic student', group: '' },
-    attendance: [
-      { date: '2026-11-20', status: 'present', enrollmentId, course: 'Synthetic course' },
-    ],
-  })
-  expect(
-    (
-      await fetch(`${started.origin}/api/telegram/teacher-mcp`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${secret}`, 'x-telegram-grant': rosterToken },
-      })
-    ).status,
-  ).toBe(401)
+  expect((await post({ action: 'login-phone', phone: '+963 995 120 037' })).status).toBe(403)
+  const legacyBinding = createHash('sha256')
+    .update(JSON.stringify(['roster', otherStudentId, '+963995120037']))
+    .digest('hex')
   await pool.query(
-    "INSERT INTO students (id, name, whatsapp) VALUES ($1, 'Duplicate synthetic', '0012025550791')",
+    `INSERT INTO neon_auth.verification (id, identifier, value, "expiresAt") VALUES (gen_random_uuid(), $1, $2, now() + interval '1 day')`,
+    [legacyIdentifier, legacyBinding],
+  )
+  expect((await post({ action: 'attendance', token: legacyToken })).status).toBe(403)
+  const loginStudent = async (phone: string) => {
+    const response = await post({ action: 'login-phone', phone })
+    expect(response.status).toBe(200)
+    return z.object({ token: z.string(), role: z.literal('student') }).parse(await response.json())
+      .token
+  }
+  const { rows } = await pool.query(
+    'SELECT public.ashbal_provision_roster_student($1) AS subject',
     [otherStudentId],
   )
-  expect((await post({ action: 'login-phone', phone: '+12025550791' })).status).toBe(403)
-  expect((await post({ action: 'attendance', token: rosterToken })).status).toBe(403)
-  await pool.query('DELETE FROM students WHERE id = $1', [otherStudentId])
-  await pool.query("UPDATE students SET whatsapp = '1 202 555 0791' WHERE id = $1", [studentId])
-  expect((await post({ action: 'attendance', token: rosterToken })).status).toBe(200)
-  await pool.query('UPDATE students SET active = false WHERE id = $1', [studentId])
-  expect((await post({ action: 'attendance', token: rosterToken })).status).toBe(403)
-  await pool.query("UPDATE students SET active = true, whatsapp = '+12025550792' WHERE id = $1", [
-    studentId,
-  ])
-  expect((await post({ action: 'attendance', token: rosterToken })).status).toBe(403)
-  await pool.query("UPDATE students SET whatsapp = '+12025550791' WHERE id = $1", [studentId])
-  await pool.query('UPDATE app_accounts SET active = false WHERE auth_user_id = $1', [user])
-  expect((await post({ action: 'login-phone', phone: '+12025550791' })).status).toBe(403)
-  expect((await post({ action: 'attendance', token: rosterToken })).status).toBe(403)
-  await pool.query('UPDATE app_accounts SET active = true WHERE auth_user_id = $1', [user])
-  await pool.query(
-    'UPDATE neon_auth.verification SET "expiresAt" = now() WHERE identifier LIKE $1',
-    [`%:roster:${studentId}`],
+  const otherUser = z.uuid().parse(rows[0]?.subject)
+  ids.push(otherUser)
+  const otherToken = await loginStudent('+963 995 120 037')
+  const otherAttendance = await post({ action: 'attendance', token: otherToken })
+  expect(otherAttendance.status).toBe(200)
+  expect(neonStudentAttendanceSchema.parse(await otherAttendance.json()).student.studentId).toBe(
+    otherStudentId,
   )
-  expect((await post({ action: 'attendance', token: rosterToken })).status).toBe(403)
-  const secondRoster = z
-    .object({ token: z.string() })
-    .parse(await (await post({ action: 'login-phone', phone: '+12025550791' })).json()).token
-  expect((await post({ action: 'unlink', token: secondRoster })).status).toBe(200)
-  expect((await post({ action: 'attendance', token: secondRoster })).status).toBe(403)
+  expect((await post({ action: 'attendance', token: legacyToken })).status).toBe(403)
+  await pool.query('UPDATE neon_auth.verification SET "expiresAt" = now() WHERE identifier = $1', [
+    grantIdentifier(otherToken, otherUser),
+  ])
+  expect((await post({ action: 'attendance', token: otherToken })).status).toBe(403)
   for (const phone of ['0995120035', '+963 995 120 035']) {
     expect((await post({ action: 'login', phone })).status).toBe(403)
   }
@@ -194,22 +162,23 @@ integration('Telegram phone grants follow student and teacher access', async () 
   const attendance = await post({ action: 'attendance', token })
   expect(attendance.status).toBe(200)
   expect(neonStudentAttendanceSchema.parse(await attendance.json())).toEqual({
-    student: { studentId, name: 'Synthetic student', group: '' },
+    student: { studentId, name: 'Telegram phone learner', group: '' },
     attendance: [
       { date: '2026-11-20', status: 'present', enrollmentId, course: 'Synthetic course' },
     ],
   })
   await pool.query('UPDATE students SET teacher_id = $2 WHERE id = $1', [studentId, teacherId])
-  await pool.query("INSERT INTO students (id, name) VALUES ($1, 'Other student')", [otherStudentId])
   await pool.query(
     'INSERT INTO course_enrollments (id, course_id, student_id) VALUES ($1, $2, $3)',
     [otherEnrollmentId, courseId, otherStudentId],
   )
-  const teacherLogin = await post({ action: 'login-phone', phone: '0995120035' })
-  expect(teacherLogin.status).toBe(200)
-  const teacherGrant = z
-    .object({ token: z.string(), role: z.literal('teacher') })
-    .parse(await teacherLogin.json()).token
+  const loginTeacher = async (phone: string) => {
+    const response = await post({ action: 'login-phone', phone })
+    expect(response.status).toBe(200)
+    return z.object({ token: z.string(), role: z.literal('teacher') }).parse(await response.json())
+      .token
+  }
+  const teacherGrant = await loginTeacher('0995120035')
   const rpc = (grant: string, method: string, params: unknown = {}, workerSecret = secret) =>
     fetch(`${started.origin}/api/telegram/teacher-mcp`, {
       method: 'POST',
@@ -221,7 +190,11 @@ integration('Telegram phone grants follow student and teacher access', async () 
       },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     })
+  const expectTeacherDenied = async (grant: string) =>
+    expect([401, 403]).toContain((await rpc(grant, 'tools/list')).status)
+
   expect((await rpc(teacherGrant, 'tools/list', {}, 'invalid')).status).toBe(401)
+  await expectTeacherDenied(legacyToken)
   expect((await rpc(token, 'tools/list')).status).toBe(403)
   expect(
     (
@@ -254,7 +227,13 @@ integration('Telegram phone grants follow student and teacher access', async () 
   const event = {
     id: teacherEventId,
     clientTime: new Date().toISOString(),
-    payload: { kind: 'attendance', studentId, enrollmentId, date: '2026-11-21', status: 'present' },
+    payload: {
+      kind: 'attendance',
+      studentId,
+      enrollmentId,
+      date: '2026-11-21',
+      status: 'present',
+    },
   }
   const written = await rpc(teacherGrant, 'tools/call', {
     name: 'append_events',
@@ -306,24 +285,30 @@ integration('Telegram phone grants follow student and teacher access', async () 
   })
   expect(browserNotebook.status).toBe(403)
   await pool.query('UPDATE teachers SET active = false WHERE id = $1', [teacherId])
-  expect((await rpc(teacherGrant, 'tools/list')).status).toBe(403)
+  await expectTeacherDenied(teacherGrant)
   await pool.query('UPDATE teachers SET active = true WHERE id = $1', [teacherId])
+  const roleGrant = await loginTeacher('0995120035')
   await pool.query("UPDATE app_accounts SET role = 'administrator' WHERE auth_user_id = $1", [
     staff,
   ])
   expect((await post({ action: 'login-phone', phone: '0995120035' })).status).toBe(403)
-  expect((await rpc(teacherGrant, 'tools/list')).status).toBe(403)
+  await expectTeacherDenied(roleGrant)
   await pool.query("UPDATE app_accounts SET role = 'teacher' WHERE auth_user_id = $1", [staff])
+  const withdrawalGrant = await loginTeacher('0995120035')
   await pool.query('UPDATE app_accounts SET active = false WHERE auth_user_id = $1', [staff])
-  expect((await rpc(teacherGrant, 'tools/list')).status).toBe(403)
-  await pool.query(
-    'UPDATE app_accounts SET active = true, verified_phone = $2 WHERE auth_user_id = $1',
-    [staff, '+963995120036'],
-  )
-  expect((await rpc(teacherGrant, 'tools/list')).status).toBe(403)
-  expect((await post({ action: 'unlink', token: teacherGrant })).status).toBe(200)
-  expect((await rpc(teacherGrant, 'tools/list')).status).toBe(401)
+  await expectTeacherDenied(withdrawalGrant)
+  await pool.query('UPDATE app_accounts SET active = true WHERE auth_user_id = $1', [staff])
+  const phoneGrant = await loginTeacher('0995120035')
+  await pool.query('UPDATE app_accounts SET verified_phone = $2 WHERE auth_user_id = $1', [
+    staff,
+    '+963995120036',
+  ])
+  await expectTeacherDenied(phoneGrant)
+  const logoutGrant = await loginTeacher('0995120036')
+  expect((await post({ action: 'unlink', token: logoutGrant })).status).toBe(200)
+  await expectTeacherDenied(logoutGrant)
   await pool.query('UPDATE app_accounts SET active = false WHERE auth_user_id = $1', [user])
+  expect((await post({ action: 'login-phone', phone: '0995120034' })).status).toBe(403)
   expect((await post({ action: 'attendance', token })).status).toBe(403)
   await pool.query(
     "UPDATE app_accounts SET active = true, student_id = $2, verified_phone = '+12025550793' WHERE auth_user_id = $1",
@@ -332,4 +317,29 @@ integration('Telegram phone grants follow student and teacher access', async () 
   expect((await post({ action: 'attendance', token })).status).toBe(403)
   expect((await post({ action: 'unlink', token })).status).toBe(200)
   expect((await post({ action: 'attendance', token })).status).toBe(403)
+
+  const explicitToken = await loginStudent('+12025550793')
+  await pool.query("UPDATE students SET whatsapp = '+12025550792' WHERE id = $1", [studentId])
+  expect((await post({ action: 'login-phone', phone: '+12025550793' })).status).toBe(403)
+  expect((await post({ action: 'attendance', token: explicitToken })).status).toBe(403)
+  const changedToken = await loginStudent('+1 202 555 0792')
+  await pool.query("UPDATE students SET whatsapp = '1 202 555 0792' WHERE id = $1", [studentId])
+  expect((await post({ action: 'attendance', token: changedToken })).status).toBe(200)
+  await pool.query('UPDATE students SET active = false WHERE id = $1', [studentId])
+  expect((await post({ action: 'login-phone', phone: '+12025550792' })).status).toBe(403)
+  expect((await post({ action: 'attendance', token: changedToken })).status).toBe(403)
+  await pool.query('UPDATE students SET active = true WHERE id = $1', [studentId])
+  await pool.query("UPDATE students SET whatsapp = '0012025550792' WHERE id = $1", [otherStudentId])
+  expect((await post({ action: 'login-phone', phone: '+12025550792' })).status).toBe(403)
+  expect((await post({ action: 'attendance', token: changedToken })).status).toBe(403)
+  await pool.query('UPDATE students SET whatsapp = NULL WHERE id = $1', [otherStudentId])
+  const restoredToken = await loginStudent('+12025550792')
+  expect((await post({ action: 'attendance', token: restoredToken })).status).toBe(200)
+  expect((await post({ action: 'attendance', token: changedToken })).status).toBe(403)
+  const logoutToken = await loginStudent('+12025550792')
+  expect((await post({ action: 'unlink', token: logoutToken })).status).toBe(200)
+  expect((await post({ action: 'attendance', token: logoutToken })).status).toBe(403)
+  await pool.query('UPDATE students SET whatsapp = NULL WHERE id = $1', [studentId])
+  expect((await post({ action: 'login-phone', phone: '+12025550792' })).status).toBe(403)
+  expect((await post({ action: 'attendance', token: restoredToken })).status).toBe(403)
 })

@@ -52,18 +52,18 @@ function Get-Fingerprint($Files) {
 $fixtureFingerprint = Get-Fingerprint @('scripts/performance/fixture.sql', 'scripts/performance/prepare.ps1' | ForEach-Object { Get-Item -LiteralPath (Join-Path $snapshot $_) })
 $schemaFingerprint = Get-Fingerprint @(Get-ChildItem -LiteralPath (Join-Path $snapshot 'railway'), (Join-Path $snapshot 'neon') -Filter '*.sql' | Sort-Object FullName)
 $sourceFingerprint = Get-Fingerprint @(Get-ChildItem -LiteralPath $snapshot -File -Recurse)
-$workloadPaths = @('scripts/performance/benchmark.ps1', 'scripts/performance/benchmark-harness.Dockerfile', 'scripts/performance/benchmark-rust.Dockerfile', 'scripts/performance/benchmark-python.Dockerfile', 'scripts/performance/run.ps1', 'scripts/performance/prepare.ps1', 'scripts/performance/fixture.sql', 'scripts/performance/journey.mjs', 'scripts/performance/audit.mjs', 'scripts/performance/stress.mjs', 'scripts/performance/meter.mjs', 'scripts/performance/resources.mjs')
+$workloadPaths = @('scripts/performance/benchmark.ps1', 'scripts/performance/benchmark-harness.Dockerfile', 'scripts/performance/benchmark-rust.Dockerfile', 'scripts/performance/benchmark-python.Dockerfile', 'scripts/performance/run.ps1', 'scripts/performance/prepare.ps1', 'scripts/performance/fixture.sql', 'scripts/performance/journey.mjs', 'scripts/performance/audit.mjs', 'scripts/performance/staff-tabs.mjs', 'scripts/performance/stress.mjs', 'scripts/performance/meter.mjs', 'scripts/performance/resources.mjs')
 $workloadFingerprint = Get-Fingerprint @($workloadPaths | ForEach-Object { Get-Item -LiteralPath (Join-Path $snapshot $_) })
 $lockText = [IO.File]::ReadAllText((Join-Path $snapshot 'bun.lock'))
 $playwrightMatch = [regex]::Match($lockText, '"@playwright/test@([^" ]+)"')
 if (!$playwrightMatch.Success) { throw 'Could not determine Playwright version from bun.lock.' }
 $manifest = [ordered]@{
     label = $Label; commit = (git rev-parse HEAD); branch = (git branch --show-current)
-    dirty = [bool](git status --porcelain); profile = $Profile; protocol = 'ashbal-benchmark-v1'
+    dirty = [bool](git status --porcelain); profile = $Profile; protocol = 'ashbal-benchmark-v2'
     host = [ordered]@{ computer = [Environment]::MachineName; os = [Environment]::OSVersion.VersionString; docker = (docker version --format '{{.Server.Version}}'); resources = (docker info --format '{{.OperatingSystem}};{{.NCPU}};{{.MemTotal}}'); chromium = ('playwright-' + $playwrightMatch.Groups[1].Value + ';revision-unavailable'); wsBlackhole = ($env:ASHBAL_PERF_BLACKHOLE_WS -eq '1'); harnessBase = $HarnessBase }
     fixtureFingerprint = $fixtureFingerprint; schemaFingerprint = $schemaFingerprint; workloadFingerprint = $workloadFingerprint; sourceFingerprint = $sourceFingerprint; stages = @(); disk = $null; log = "$Label-run.log"
 }
-$planned = @('image', 'harness-image', 'dependencies', 'build', 'verify', 'workspace-sync', 'fixtures', 'sql-fixtures', 'audit', 'hplus', 'source-consistency')
+$planned = @('image', 'harness-image', 'dependencies', 'build', 'verify', 'workspace-sync', 'fixtures', 'sql-fixtures', 'audit', 'staff-tabs', 'hplus', 'source-consistency')
 if ($Profile -eq 'full') { $planned += @('e2e', 'rust-parity', 'rust-endpoints', 'agent-fixtures', 'python-image', 'python-fixtures', 'rust-image', 'rust-sync', 'rust-telegram', 'stress', 'hplus-dashboard', 'hplus-warm', 'hplus-admin', 'lan', 'lan-preparation') }
 $manifest.stages = @($planned | ForEach-Object { [ordered]@{ name = $_; status = 'skipped'; seconds = 0 } })
 function Save-Manifest { [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 8)) }
@@ -81,7 +81,16 @@ function Stage([string]$Name, [scriptblock]$Action, [string]$Report = '') {
 }
 function Docker-Check { $ErrorActionPreference = 'Continue'; & docker @args 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { Write-Host $_.Exception.Message } else { Write-Host $_ } }; if ($LASTEXITCODE) { throw "Docker failed: $($args[0])" } }
 function Harness([string]$Command, [string]$Kind = 'standard') {
-    $args = @('run', '--rm', '--network', $network, '--mount', "type=volume,source=$volume,target=/workspace", '-e', "TEST_RAILWAY_DATABASE_URL=postgres://postgres@${db}:5432/notebook_test", '-e', "TEST_STUDENT_NAMES_DATABASE_URL=postgres://postgres@${db}:5432/student_names_test", '-e', "TEST_STUDENT_TRANSFER_DATABASE_URL=postgres://postgres@${db}:5432/postgres", '-e', "TEST_RUST_BROWSER_BINARY=/workspace/.artifacts/performance/ashbal-web")
+    # Share only the disposable database's network namespace. The integration
+    # suite requires loopback and no database ports are published to the host.
+    $args = @(
+        'run', '--rm', '--network', "container:$db",
+        '--mount', "type=volume,source=$volume,target=/workspace",
+        '-e', "TEST_RAILWAY_DATABASE_URL=postgres://postgres@127.0.0.1:5432/notebook_test",
+        '-e', "TEST_STUDENT_NAMES_DATABASE_URL=postgres://postgres@127.0.0.1:5432/student_names_test",
+        '-e', "TEST_STUDENT_TRANSFER_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres",
+        '-e', "TEST_RUST_BROWSER_BINARY=/workspace/.artifacts/performance/ashbal-web"
+    )
     if ($Kind -eq 'sync') { $args += @('-e', 'TEST_RUST_SYNC_BINARY=/workspace/.artifacts/performance/ashbal-web') }
     if ($Kind -eq 'web') { $args += @('-e', 'TEST_RUST_WEB_BINARY=/workspace/.artifacts/performance/ashbal-web') }
     $args += @($harness, 'sh', '-ec', $Command)
@@ -115,6 +124,9 @@ try {
             Docker-Check cp $file.FullName "${db}:/tmp/migration.sql"
             Docker-Check exec $db psql -U postgres -d notebook_test -v ON_ERROR_STOP=1 -q -f /tmp/migration.sql
         }
+        if ($Profile -eq 'full') {
+            Docker-Check exec $db createdb -U postgres -T notebook_test session_outage_test
+        }
         Docker-Check exec $db createdb -U postgres student_names_test
         Docker-Check create --name $extract $image
         try { Docker-Check cp "${extract}:/usr/local/bin/ashbal-web" $binary } finally { docker rm $extract | Out-Null }
@@ -124,16 +136,28 @@ try {
             $null = Stage 'build' { Harness 'bun run build' }
             if ($Profile -eq 'full') {
                 $null = Stage 'verify' { Harness 'bun run verify' }
-                $null = Stage 'e2e' { Harness 'set +e; bun run verify:ui --trace=off; result=$?; mkdir -p .artifacts/benchmark-e2e; cp -a .artifacts/playwright-report .artifacts/test-results .artifacts/benchmark-e2e/ 2>/dev/null; exit $result' }
+                # The browser shards cover all ordinary specs. These two need the
+                # migrated DB and Rust binary. The workspace-sync stage runs the other one.
+                $null = Stage 'e2e' { Harness 'set +e; bun x --no-install playwright test e2e/attendance-oauth.spec.ts --project=chromium --trace=off; result=$?; mkdir -p .artifacts/benchmark-e2e; cp -a .artifacts/playwright-report .artifacts/test-results .artifacts/benchmark-e2e/ 2>/dev/null; exit $result' }
                 $null = Stage 'rust-parity' { Harness 'bun run test tests/rust-backend-parity.test.ts tests/sync-transport.test.ts' 'sync' }
                 $null = Stage 'rust-endpoints' { Harness 'bun run test tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts' 'web' }
-                $null = Stage 'agent-fixtures' { Harness 'bun run agent:lab --json' }
+                $null = Stage 'agent-fixtures' { Harness 'bun run --no-env-file scripts/agent-fixtures.ts --json' }
                 $pythonBuilt = Stage 'python-image' { Docker-Check build -f (Join-Path $snapshot 'scripts/performance/benchmark-python.Dockerfile') -t $pythonHarness $snapshot }
                 if ($pythonBuilt) { $null = Stage 'python-fixtures' { Docker-Check run --rm --network $network --mount "type=volume,source=$volume,target=/workspace" $pythonHarness sh -ec 'ruff check . && ruff format --check . && python -m unittest discover -s tests -p ''test_*.py''' } }
                 $rustBuilt = Stage 'rust-image' { Docker-Check build -f (Join-Path $snapshot 'scripts/performance/benchmark-rust.Dockerfile') -t $rustHarness $snapshot }
-                if ($rustBuilt) { foreach ($crate in @('rust-sync', 'rust-telegram')) { $null = Stage $crate { Docker-Check run --rm --network $network --mount "type=volume,source=$volume,target=/workspace" -e "TEST_RAILWAY_DATABASE_URL=postgres://postgres@${db}:5432/notebook_test" $rustHarness cargo test --offline --locked --manifest-path "$crate/Cargo.toml" } } }
+                if ($rustBuilt) {
+                    $null = Stage 'rust-sync' {
+                        Docker-Check run --rm --network $network --mount "type=volume,source=$volume,target=/workspace" `
+                            -e "TEST_RAILWAY_DATABASE_URL=postgres://postgres@${db}:5432/notebook_test" `
+                            -e "TEST_SESSION_OUTAGE_DATABASE_URL=postgres://postgres@${db}:5432/session_outage_test" `
+                            $rustHarness cargo test --offline --locked --manifest-path rust-sync/Cargo.toml -- --include-ignored
+                    }
+                    $null = Stage 'rust-telegram' {
+                        Docker-Check run --rm --network $network --mount "type=volume,source=$volume,target=/workspace" $rustHarness cargo test --offline --locked --manifest-path rust-telegram/Cargo.toml
+                    }
+                }
             } else { $null = Stage 'verify' { Harness 'bun run test tests/sync-transport.test.ts' 'sync' } }
-            $null = Stage 'workspace-sync' { Harness 'bun run build && (set +e; bun x --no-install playwright test e2e/workspace-sync.spec.ts --project=chromium --trace=off; result=$?; mkdir -p .artifacts/benchmark-workspace-sync; cp -a .artifacts/playwright-report .artifacts/test-results .artifacts/benchmark-workspace-sync/ 2>/dev/null; exit $result)' }
+            $null = Stage 'workspace-sync' { Harness 'set +e; bun x --no-install playwright test e2e/workspace-sync.spec.ts --project=chromium --trace=off; result=$?; mkdir -p .artifacts/benchmark-workspace-sync; cp -a .artifacts/playwright-report .artifacts/test-results .artifacts/benchmark-workspace-sync/ 2>/dev/null; exit $result' }
         }
     }
     if ($built) {
@@ -142,6 +166,7 @@ try {
         if ($prepared) {
             $null = Stage 'sql-fixtures' { Docker-Check exec $labDatabase createdb -U postgres compact_test; Docker-Check cp (Join-Path $snapshot 'tests') "${labDatabase}:/tmp/tests"; Docker-Check cp (Join-Path $snapshot 'neon') "${labDatabase}:/tmp/neon"; Docker-Check exec $labDatabase psql -U postgres -d compact_test -v ON_ERROR_STOP=1 -f /tmp/tests/compact-attendance.sql }
             $null = Stage 'audit' { & ./scripts/performance/run.ps1 @workload -Label "$Label-audit" -Mode audit } "$Label-audit-audit.json"
+            $null = Stage 'staff-tabs' { & ./scripts/performance/run.ps1 @workload -Label $Label -Mode staff-tabs -Fixture large } "$Label-staff-tabs.json"
             $null = Stage 'hplus' { & ./scripts/performance/run.ps1 @workload -Label "$Label-hplus" -Mode hplus } "$Label-hplus-hplus.json"
             $journeyPath = Join-Path $artifacts "$Label-hplus-hplus.json"
             if (Test-Path -LiteralPath $journeyPath) {

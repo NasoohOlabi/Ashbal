@@ -193,7 +193,7 @@ impl Auth {
             self.http
                 .post(provider.registration_endpoint.clone())
                 .json(&json!({
-                    "client_name": "Al-Bouti Mosque Youth Course on Telegram",
+                    "client_name": format!("{} on Telegram", ashbal_common::SITE_NAME_EN),
                     "redirect_uris": [&self.redirect],
                     "token_endpoint_auth_method": "none",
                     "grant_types": ["authorization_code", "refresh_token"]
@@ -481,6 +481,7 @@ impl Auth {
         let active = format!("oauth-active:{chat}");
         let attempts = format!("attempts:{chat}");
         let refreshing = format!("oauth-refresh:{chat}");
+        let course = format!("teacher-course:{chat}");
         let tokens = [self.get::<String>(&student)?, self.get(&teacher)?];
         let grant = self
             .get::<Credentials>(&credentials)?
@@ -496,6 +497,7 @@ impl Auth {
             &active,
             &attempts,
             &refreshing,
+            &course,
         ];
         removed.extend(state.as_deref());
         self.store.replace(&removed, &[])?;
@@ -509,10 +511,10 @@ impl Auth {
                     .phone::<Value>(json!({ "action": "unlink", "token": token }))
                     .await;
             }
-            if let Some(grant) = grant {
-                if let Ok(provider) = self.provider().await {
-                    self.revoke(grant, provider.revocation_endpoint).await;
-                }
+            if let Some(grant) = grant
+                && let Ok(provider) = self.provider().await
+            {
+                self.revoke(grant, provider.revocation_endpoint).await;
             }
         })
         .await;

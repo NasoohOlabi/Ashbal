@@ -46,14 +46,11 @@ export function StudentDuplicateWarning({
           const recordId = `${titleId}-${candidate.studentId}`
           const destination = studentRecordView(candidate.studentId)
           return (
-            <li
-              key={candidate.studentId}
-              className="min-w-0 rounded-lg bg-black/5 p-3 dark:bg-white/5"
-            >
+            <li key={candidate.studentId} className="min-w-0">
               <a
-                className="inline-flex min-h-11 items-center font-semibold underline"
+                className="block h-full rounded-lg bg-black/5 p-3 text-inherit focus-visible:outline-2 dark:bg-white/5"
                 href={queryHref(destination)}
-                aria-label={ar ? `فتح سجل ${candidate.name}` : `Open record for ${candidate.name}`}
+                aria-labelledby={recordId}
                 aria-describedby={`${recordId}-status ${recordId}-group`}
                 onClick={(event) => {
                   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
@@ -61,71 +58,78 @@ export function StudentDuplicateWarning({
                   openChildView(destination)
                 }}
               >
-                <bdi>{candidate.name}</bdi>
+                <bdi
+                  id={recordId}
+                  className="inline-flex min-h-11 items-center font-semibold underline"
+                >
+                  {candidate.name}
+                </bdi>
+                <dl className="grid grid-cols-[fit-content(43%)_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 text-sm">
+                  <dt>{ar ? 'الحالة' : 'Status'}</dt>
+                  <dd id={`${recordId}-status`}>
+                    {candidate.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive'}
+                  </dd>
+                  <dt>{ar ? 'المجموعة' : 'Group'}</dt>
+                  <dd id={`${recordId}-group`}>
+                    <bdi>{candidate.group || none}</bdi>
+                  </dd>
+                  <dt>{ar ? 'المعلم' : 'Teacher'}</dt>
+                  <dd>
+                    <bdi>
+                      {candidate.teacher === undefined ? missing : candidate.teacher || none}
+                    </bdi>
+                  </dd>
+                  {candidate.fatherName && (
+                    <>
+                      <dt>{ar ? 'اسم الأب' : 'Father’s name'}</dt>
+                      <dd>
+                        <bdi>{candidate.fatherName}</bdi>
+                      </dd>
+                    </>
+                  )}
+                  {candidate.birthYear !== null && (
+                    <>
+                      <dt>{ar ? 'سنة الميلاد' : 'Birth year'}</dt>
+                      <dd>
+                        <bdi>{candidate.birthYear}</bdi>
+                      </dd>
+                    </>
+                  )}
+                  <dt>{ar ? 'الدورات' : 'Enrollments'}</dt>
+                  <dd>
+                    {candidate.enrollments?.length ? (
+                      <ul>
+                        {candidate.enrollments.map((entry) => (
+                          <li key={entry.courseId}>
+                            <bdi>{entry.name}</bdi>
+                            {!entry.active && (ar ? ' (غير نشط)' : ' (Inactive)')}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : candidate.enrollments === undefined ? (
+                      missing
+                    ) : (
+                      none
+                    )}
+                  </dd>
+                  <dt>{ar ? 'الحضور الأخير' : 'Recent attendance'}</dt>
+                  <dd>
+                    {candidate.recentAttendance?.length ? (
+                      <ul>
+                        {candidate.recentAttendance.map(({ date, status }, index) => (
+                          <li key={`${date}-${index}`}>
+                            <bdi className="whitespace-nowrap">{date}</bdi> · {t(status)}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : candidate.recentAttendance === undefined ? (
+                      missing
+                    ) : (
+                      none
+                    )}
+                  </dd>
+                </dl>
               </a>
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-sm">
-                <dt>{ar ? 'الحالة' : 'Status'}</dt>
-                <dd id={`${recordId}-status`}>
-                  {candidate.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive'}
-                </dd>
-                <dt>{ar ? 'المجموعة' : 'Group'}</dt>
-                <dd id={`${recordId}-group`}>
-                  <bdi>{candidate.group || none}</bdi>
-                </dd>
-                <dt>{ar ? 'المعلم' : 'Teacher'}</dt>
-                <dd>
-                  <bdi>{candidate.teacher === undefined ? missing : candidate.teacher || none}</bdi>
-                </dd>
-                {candidate.fatherName && (
-                  <>
-                    <dt>{ar ? 'اسم الأب' : 'Father’s name'}</dt>
-                    <dd>
-                      <bdi>{candidate.fatherName}</bdi>
-                    </dd>
-                  </>
-                )}
-                {candidate.birthYear !== null && (
-                  <>
-                    <dt>{ar ? 'سنة الميلاد' : 'Birth year'}</dt>
-                    <dd>
-                      <bdi>{candidate.birthYear}</bdi>
-                    </dd>
-                  </>
-                )}
-                <dt>{ar ? 'الدورات' : 'Enrollments'}</dt>
-                <dd>
-                  {candidate.enrollments?.length ? (
-                    <ul>
-                      {candidate.enrollments.map((entry) => (
-                        <li key={entry.courseId}>
-                          <bdi>{entry.name}</bdi>
-                          {!entry.active && (ar ? ' (غير نشط)' : ' (Inactive)')}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : candidate.enrollments === undefined ? (
-                    missing
-                  ) : (
-                    none
-                  )}
-                </dd>
-                <dt>{ar ? 'الحضور الأخير' : 'Recent attendance'}</dt>
-                <dd>
-                  {candidate.recentAttendance?.length ? (
-                    <ul>
-                      {candidate.recentAttendance.map(({ date, status }, index) => (
-                        <li key={`${date}-${index}`}>
-                          <bdi>{date}</bdi> · {t(status)}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : candidate.recentAttendance === undefined ? (
-                    missing
-                  ) : (
-                    none
-                  )}
-                </dd>
-              </dl>
             </li>
           )
         })}

@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { deepStrictEqual, equal, ok } from 'node:assert/strict'
 import { get } from 'node:http'
+import { z } from 'zod'
 
 const [label, ...ports] = process.argv.slice(2)
 if (
@@ -293,9 +294,16 @@ try {
     200,
   )
   await request('/api/admin/courses/status', { id: courseId, open: false }, 200)
-  const closed = await request('/api/notebook', undefined, 200, ({ courses }) =>
-    courses.find(({ id }) => id === courseId),
-  )
+  const closed = await request('/api/notebook', undefined, 200, ({ courses }) => {
+    // Independent writes get different PostgreSQL transaction IDs.
+    const saved = courses.find(({ id }) => id === courseId)
+    ok(saved, 'Closed fixture course is still visible')
+    const { revision, ...course } = saved
+    z.string()
+      .regex(/^[1-9]\d*$/)
+      .parse(revision)
+    return course
+  })
   equal(closed.open, false)
   const invitation = {
     requestId: randomUUID(),
@@ -309,12 +317,23 @@ try {
       },
     ],
   }
-  await request('/api/admin/accounts/invite', invitation, 200, ({ invitations }) =>
-    invitations.map(({ temporaryPassword, ...person }) => {
-      ok(temporaryPassword.length >= 8)
-      return person
-    }),
-  )
+  const invited = z.strictObject({
+    firstName: z.string(),
+    lastName: z.string(),
+    role: z.literal('teacher'),
+    phone: z.string(),
+    code: z.string().regex(/^[A-Za-z0-9]{32}$/),
+  })
+  await request('/api/admin/accounts/invite', invitation, 200, ({ invitations }) => {
+    const [person] = z.array(invited).length(1).parse(invitations)
+    // The single-use code is random. Compare the recipient without logging it.
+    return {
+      firstName: person.firstName,
+      lastName: person.lastName,
+      role: person.role,
+      phone: person.phone,
+    }
+  })
   await request('/api/admin/accounts/invite', invitation, 409)
   const state = randomUUID()
   const verifier = randomBytes(32).toString('base64url')

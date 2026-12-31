@@ -40,7 +40,7 @@ export function TableToolbar<T>({
   recording,
 }: {
   model?: ReturnType<typeof useDataTable<T>>
-  children: ReactNode
+  children?: ReactNode
   actions?: ReactNode
   className?: string
   recording?: RecordingFilter

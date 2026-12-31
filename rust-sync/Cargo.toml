@@ -2,28 +2,49 @@
 name = "ashbal-workspace-relay"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
 
 [dependencies]
 axum = "0.8"
 base64 = "0.22"
-chacha20poly1305 = "0.10"
 deadpool-postgres = "0.14"
 futures-util = "0.3"
 flate2 = { version = "1", features = ["zlib-rs"] }
 httpdate = "1"
-p521 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 ring = "0.17"
-ryu-js = "1"
+sanad-core = { git = "https://github.com/NasoohOlabi/sanad-core.git", tag = "v0.1.0" }
 scrypt = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 socketioxide = "0.18"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "signal", "sync", "time"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["compression-gzip"] }
 unicode-normalization = "0.1"
 url = "2"
+ashbal-agent = { path = "../rust-agent" }
 ashbal-common = { path = "../rust-common" }
+webpush = "0.1.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+cloned_instead_of_copied = "deny"
+dbg_macro = "deny"
+explicit_iter_loop = "deny"
+implicit_clone = "deny"
+inefficient_to_string = "deny"
+manual_let_else = "deny"
+mem_forget = "deny"
+print_stdout = "deny"
+redundant_clone = "deny"
+todo = "deny"
+unimplemented = "deny"

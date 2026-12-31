@@ -1,4 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { verifyOfflinePoints } from './offlinePointsJourney'
+import { disconnect, prepareOfflineShell, reconnect } from './offlineCheckpoint'
+import { verifyPageEntry, verifySurahEntry } from './pageEntryJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const student = { id: '40000000-0000-4000-8000-000000000010', name: 'أحمد الحموي' }
@@ -29,7 +32,9 @@ async function pointsFixtures(
     courses,
   }: { retryManual?: boolean; courses?: (typeof secondCourse)[] } = {},
 ) {
-  await mockSyntheticNotebook(page, { courses })
+  await mockSyntheticNotebook(page, courses ? { courses } : {})
+  await page.route('**/api/points/usage', (route) => route.fulfill({ json: { ok: true } }))
+  await page.route('**/api/memorization?*', (route) => route.fulfill({ json: { pages: [] } }))
   const writes: unknown[] = []
   const pages = [12, 11].map((pageNumber) => ({ ...sheet, id: crypto.randomUUID(), pageNumber }))
   await page.route('**/api/points/records?*', (route) => {
@@ -87,7 +92,121 @@ async function pointsFixtures(
   return writes
 }
 
+for (const interruption of ['late receipt', 'closed tab', 'connection reset'] as const) {
+  const restart = interruption === 'closed tab'
+  const reset = interruption === 'connection reset'
+  test(
+    reset
+      ? 'a Points save survives an immediate connection reset while the browser is online'
+      : `a stalled Points save survives ${restart ? 'closing the tab and restarting offline' : 'a late receipt without replay'}`,
+    { tag: '@offline' },
+    async ({ page, context }) => {
+      const roster = await mockSyntheticNotebook(page)
+      const [learner] = roster.students
+      const [credit] = roster.enrollments
+      const reason = 'Stalled connection bonus'
+      const delivery = Promise.withResolvers<void>()
+      const writes: unknown[] = []
+      const records = new Map<string, unknown>()
+      let dropping = reset
+      async function intercept(current: Page) {
+        await current.route('**/api/points/records?*', (route) =>
+          route.fulfill({ json: { records: [...records.values()], nextBefore: null } }),
+        )
+        await current.route('**/api/points/manual', async (route) => {
+          const entry = route.request().postDataJSON()
+          writes.push(entry)
+          records.set(entry.id, { ...entry, studentName: learner.name, teacherName: teacher.name })
+          if (dropping) return route.abort('connectionreset')
+          if (writes.length === 1) await delivery.promise
+          if (!current.isClosed()) await route.fulfill({ json: { ok: true } })
+        })
+      }
+      await intercept(page)
+      await page.route('**/api/points/options', (route) =>
+        route.fulfill({
+          json: {
+            students: [{ id: learner.studentId, name: learner.name, teacherId: teacher.id }],
+            teachers: [teacher],
+            enrollments: [{ ...credit, courseName: 'Synthetic course' }],
+          },
+        }),
+      )
+      await page.goto(`/?page=app&view=points&pointsView=manual&course=${courseId}`)
+      // Take control before starting the POST so disconnect never reloads
+      // the page in the middle of the delivery under test.
+      if (restart) await prepareOfflineShell(page)
+      await page.getByRole('button', { name: 'Add manual points' }).click()
+      await page.getByRole('combobox', { name: 'Student' }).click()
+      await page.getByRole('option', { name: learner.name, exact: true }).click()
+      await page.getByLabel('Points', { exact: true }).fill('7')
+      await page.getByLabel('Reason').fill(reason)
+      const pending = (tab: Page) => tab.getByRole('list', { name: 'Pending point entries' })
+      let current = page
+      try {
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(page.getByText('Saved on this device.')).toBeVisible()
+        await page.getByRole('button', { name: 'Back to points records' }).click()
+        await expect(pending(page)).toContainText(reason)
+        await expect(page.getByText(reason, { exact: true })).toHaveCount(1)
+        if (reset) {
+          expect(await page.evaluate(() => navigator.onLine)).toBe(true)
+          const retry = page.getByRole('button', { name: 'Retry sync' })
+          await expect(retry).toBeEnabled()
+          dropping = false
+          await retry.click()
+        } else expect(writes).toHaveLength(1)
+        if (restart) {
+          await disconnect(page, 'signed-in')
+          current = await context.newPage()
+          const url = page.url()
+          await page.close()
+          await current.goto(url)
+          await expect(pending(current)).toContainText(reason)
+          await mockSyntheticNotebook(current, { sharedRoster: roster })
+          await intercept(current)
+          await reconnect(current)
+        }
+      } finally {
+        delivery.resolve()
+      }
+      await expect(pending(current)).toHaveCount(0)
+      await expect(current.getByText(reason, { exact: true })).toHaveCount(1)
+      expect(records.size).toBe(1)
+      if (reset) expect(writes.length).toBeGreaterThan(1)
+      else expect(writes).toHaveLength(restart ? 2 : 1)
+      for (const retry of writes.slice(1)) expect(retry).toEqual(writes[0])
+    },
+  )
+}
+
 for (const ar of [false, true]) {
+  test(
+    `opens cached Points lists and saves all three kinds offline in ${ar ? 'Arabic' : 'English'}`,
+    { tag: '@offline' },
+    async ({ page }, info) => verifyOfflinePoints(page, info, ar ? 'ar' : 'en'),
+  )
+
+  test(`records whole surahs by number and name in ${ar ? 'Arabic' : 'English'}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({
+      width: testInfo.project.name === 'mobile' ? 320 : 1440,
+      height: 844,
+    })
+    await verifySurahEntry(page, testInfo, ar ? 'ar' : 'en')
+  })
+
+  test(`previews and saves pages by pointer in ${ar ? 'Arabic' : 'English'}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({
+      width: testInfo.project.name === 'mobile' ? 320 : 1440,
+      height: 844,
+    })
+    await verifyPageEntry(page, testInfo, ar ? 'ar' : 'en')
+  })
+
   test(`records pages through the keyboard in ${ar ? 'Arabic' : 'English'}`, async ({
     page,
   }, testInfo) => {
@@ -120,7 +239,7 @@ for (const ar of [false, true]) {
     await studentField.press('Tab')
     await expect(teacherField).toBeFocused()
     await expect(teacherField).toHaveValue(teacher.name)
-    await expect(courseCreditField).toHaveValue(courseCredit)
+    await expect(courseCreditField).toHaveCount(0)
     await teacherField.press('ArrowUp')
     await teacherField.press('Enter')
     await expect(teacherField).toHaveValue(other.name)
@@ -140,8 +259,15 @@ for (const ar of [false, true]) {
     await date.press('Tab')
     await expect(save).toBeFocused()
     expect(writes).toHaveLength(0)
+    const recording = page.waitForRequest('**/api/memorization/record')
+    const counters = page.waitForRequest('**/api/points/usage')
     await save.press('Enter')
     await expect(page.getByText(t('Saved.', 'تم الحفظ.'))).toBeVisible()
+    const account = (await recording).headers()['x-user-id']
+    expect(account).toBeTruthy()
+    const usage = await counters
+    expect(usage.headers()['x-user-id']).toBe(account)
+    expect(usage.postDataJSON()).toMatchObject({ saved: 1 })
     expect(writes).toEqual([
       expect.objectContaining({
         studentId: student.id,
@@ -160,6 +286,13 @@ for (const ar of [false, true]) {
     await from.fill('سورة الكهف')
     await from.press('Enter')
     await expect(to).toHaveValue('304')
+    await from.fill('٢٩٣')
+    await expect(to).toHaveValue('293')
+    await to.fill('304')
+    await from.fill('294')
+    await expect(to).toHaveValue('304')
+    await from.fill('سورة الكهف')
+    await expect(to).toHaveValue('304')
     await save.click()
     await expect.poll(() => writes.length).toBe(2)
     expect(writes[1]).toEqual(
@@ -172,7 +305,7 @@ for (const ar of [false, true]) {
   test(`selects and switches Points courses in ${ar ? 'Arabic' : 'English'}`, async ({
     page,
   }, testInfo) => {
-    await pointsFixtures(page, {
+    const writes = await pointsFixtures(page, {
       courses: [closedCourse, { id: courseId, name: 'Synthetic course', open: true }, secondCourse],
     })
     const t = (en: string, arabic: string) => (ar ? arabic : en)
@@ -199,26 +332,91 @@ for (const ar of [false, true]) {
     await changeCourse.click()
     await expect(page.getByRole('button', { name: closedCourse.name })).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.getByRole('button', { name: secondCourse.name }).click()
+    await page.getByRole('button', { name: secondCourse.name, exact: true }).click()
     await expect(page.getByText(t('No records yet.', 'لا توجد سجلات بعد.'))).toBeVisible()
     await page.getByRole('tab', { name: t('Manual points', 'نقاط يدوية') }).click()
     await expect(page.getByText(t('No records yet.', 'لا توجد سجلات بعد.'))).toBeVisible()
     await page.reload()
     await expect(page).toHaveURL(new RegExp(`course=${secondCourse.id}`))
     await changeCourse.click()
-    await page.getByRole('button', { name: t('All points', 'كل النقاط') }).click()
+    await expect(page.getByRole('button', { name: t('All points', 'كل النقاط') })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Synthetic course', exact: true }).click()
     await expect(page.getByText('Earlier bonus')).toBeVisible()
-    await page.reload()
-    await expect(page).toHaveURL(/course=all/)
-    await expect(page.getByText('Earlier bonus')).toBeVisible()
+    await page.getByRole('tab', { name: t('Pages', 'الصفحات'), exact: true }).click()
+    await page.getByRole('button', { name: t('Add pages', 'إضافة صفحات'), exact: true }).click()
+    const studentField = page.getByRole('combobox', { name: t('Student', 'الطالب') })
+    const from = page.getByLabel(t('From page or surah', 'من صفحة أو سورة'))
+    const save = page.getByRole('button', { name: t('Save', 'حفظ'), exact: true })
+    await studentField.click()
+    await page.getByRole('option', { name: student.name, exact: true }).click()
+    await from.fill('5')
+    await save.click()
+    await expect(studentField).toBeFocused()
+    expect(writes).toEqual([
+      expect.objectContaining({ studentId: student.id, fromPage: 5, enrollmentId: courseCredit }),
+    ])
   })
 }
 
-test('keeps Points usable when all courses are closed', async ({ page }) => {
+test('prefills the signed-in teacher and allows another instructor when history fails', async ({
+  page,
+}) => {
+  const { teacher: signedIn } = await mockSyntheticNotebook(page, { role: 'teacher' })
+  await page.route('**/api/points/options', (route) =>
+    route.fulfill({
+      json: {
+        students: [{ ...student, teacherId: other.id }],
+        teachers: [other, signedIn],
+        enrollments: [
+          { id: courseCredit, studentId: student.id, courseId, courseName: 'Synthetic course' },
+        ],
+      },
+    }),
+  )
+  await page.route('**/api/memorization?*', (route) => route.fulfill({ status: 503 }))
+  const writes: unknown[] = []
+  await page.route('**/api/memorization/record', (route) => {
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/?page=app&view=points&pointsAction=add&studentScope=all')
+  const instructor = page.getByRole('combobox', { name: 'Teacher' })
+  const learner = page.getByRole('combobox', { name: 'Student', exact: true })
+  await expect(instructor).toHaveValue(signedIn.name)
+  await learner.click()
+  await page.getByRole('option', { name: student.name }).click()
+  await expect(instructor).toHaveValue(signedIn.name)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await instructor.click()
+  await instructor.evaluate((field) => {
+    const viewport = window.visualViewport!
+    Object.defineProperty(viewport, 'height', { value: field.getBoundingClientRect().bottom + 30 })
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  const list = page.getByRole('listbox')
+  await expect(list).toBeVisible()
+  expect((await list.boundingBox())!.y).toBeLessThan((await instructor.boundingBox())!.y)
+  await page.getByRole('option', { name: other.name }).click()
+  await page.getByLabel('From page or surah').fill('42')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(learner).toBeFocused()
+  await expect(instructor).toHaveValue(signedIn.name)
+  expect(writes).toEqual([
+    expect.objectContaining({ teacherId: other.id, fromPage: 42, toPage: 42 }),
+  ])
+})
+
+test('a teacher without courses cannot open aggregate records', async ({ page }) => {
+  await mockSyntheticNotebook(page, { role: 'teacher', courses: [] })
+  await page.goto('/?page=app&view=points&course=all')
+  await expect(page.getByText('No courses available yet.')).toBeVisible()
+  await expect(page.locator('.points, .workspace-course-switcher')).toHaveCount(0)
+})
+
+test('does not open unscoped Points when all courses are closed', async ({ page }) => {
   await pointsFixtures(page, { courses: [closedCourse] })
   await page.goto('/?page=app&view=points')
-  await expect(page.getByLabel('Change course')).toHaveText('All points')
-  await expect(page.getByText('11 → 12', { exact: true })).toBeVisible()
+  await expect(page.getByText('No courses available yet.')).toBeVisible()
 })
 
 test('records manual points with exact retry and an Awqaf assessment with a blank mark', async ({
@@ -238,7 +436,6 @@ test('records manual points with exact retry and an Awqaf assessment with a blan
   await teacherField.press('Tab')
   await page.getByLabel('Points', { exact: true }).fill('٧')
   await page.getByLabel('Reason').fill('Helped a classmate')
-  await page.getByLabel('Course credit').selectOption(courseCredit)
   await save.click()
   await expect(page.locator('[data-workspace-toast][data-kind="error"]:visible')).toContainText(
     'Retry the same request',
@@ -272,7 +469,6 @@ test('records manual points with exact retry and an Awqaf assessment with a blan
   await studentField.press('Tab')
   await expect(page.getByLabel('Assessment', { exact: true })).toBeFocused()
   await page.getByLabel('Assessment', { exact: true }).fill('Revision assessment')
-  await page.getByLabel('Course credit').selectOption(courseCredit)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => writes.length).toBe(3)
   expect(writes[2]).toEqual(
@@ -345,7 +541,7 @@ for (const ar of [false, true]) {
         }
       })
     }
-    const checkSpacing = async (items: Locator, count: number, wrap = false) => {
+    const checkSpacing = async (items: Locator, count: number) => {
       await expect(items).toHaveCount(count)
       await items.first().scrollIntoViewIfNeeded()
       const bounds = await items.evaluateAll((elements) =>
@@ -358,7 +554,7 @@ for (const ar of [false, true]) {
         }),
       )
       const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth)
-      if (!wrap) expect(new Set(bounds.map(({ top }) => top)).size).toBe(1)
+      expect(new Set(bounds.map(({ top }) => top)).size).toBe(1)
       for (const [index, item] of bounds.entries()) {
         expect(item.left).toBeGreaterThanOrEqual(0)
         expect(item.right).toBeLessThanOrEqual(viewportWidth)
@@ -377,7 +573,7 @@ for (const ar of [false, true]) {
     const line = await style(points.getByRole('tab', { selected: true }))
     expect(line.borderBlockEndWidth).toBe('3px')
     expect(line.minHeight).toBe('44px')
-    await checkSpacing(points.getByRole('tab'), 3)
+    await checkSpacing(points.getByRole('tab'), 4)
 
     await page.getByRole('button', { name: ar ? 'الحضور' : 'Attendance', exact: true }).click()
     const attendance = page.getByRole('navigation', {
@@ -385,17 +581,17 @@ for (const ar of [false, true]) {
     })
     expect(
       await style(attendance.getByRole('button', { name: ar ? 'الجلسة' : 'Session' })),
-    ).toEqual(line)
+    ).toEqual({ ...line, borderBlockEndColor: 'rgb(242, 199, 112)' })
     await checkSpacing(attendance.getByRole('button').or(attendance.getByRole('link')), 3)
 
     await page.getByRole('button', { name: ar ? 'الإعدادات' : 'Settings', exact: true }).click()
-    const settings = page.getByRole('navigation', {
-      name: ar ? 'أقسام الإعدادات' : 'Settings sections',
-    })
-    expect(await style(settings.getByRole('link', { name: ar ? 'الحسابات' : 'Accounts' }))).toEqual(
-      line,
-    )
-    await checkSpacing(settings.getByRole('link'), 7, true)
+    await page.getByRole('link', { name: ar ? 'الطلاب' : 'Students', exact: true }).click()
+    await expect(
+      page.getByRole('navigation', { name: ar ? 'أقسام الإعدادات' : 'Settings sections' }),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: ar ? 'العودة إلى الإعدادات' : 'Back to settings' }),
+    ).toBeVisible()
 
     await page.getByRole('button', { name: ar ? 'الطلاب' : 'Students', exact: true }).click()
     const roster = page.getByRole('navigation', { name: ar ? 'عرض الطلاب' : 'Student view' })
@@ -404,6 +600,6 @@ for (const ar of [false, true]) {
     await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
     const course = page.getByRole('navigation', { name: ar ? 'أقسام الدورة' : 'Course sections' })
     await expect(course.locator('[aria-current="page"]')).toHaveCSS('border-block-end-width', '3px')
-    await checkSpacing(course.getByRole('link'), 5)
+    await checkSpacing(course.getByRole('link'), 6)
   })
 }

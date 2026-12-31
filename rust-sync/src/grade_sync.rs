@@ -1,5 +1,11 @@
 use crate::{access::Grant, writes::Error};
+use sanad_core::{
+    sync::{self, FieldDecision, ReceiptDecision},
+    wire,
+};
 use serde_json::{Value, json};
+
+const GRADE_FIELDS: [&str; 3] = ["practical", "theory", "notes"];
 
 fn keys(v: &Value, names: &[&str]) -> bool {
     v.as_object()
@@ -11,7 +17,7 @@ fn grant(v: &Value) -> bool {
         && (v.get("expiresAt").is_some_and(Value::is_null)
             || v["expiresAt"]
                 .as_str()
-                .is_some_and(crate::ledger::iso_datetime))
+                .is_some_and(wire::iso_datetime_allow_year_zero))
 }
 fn operation(v: &Value) -> bool {
     if !keys(
@@ -23,16 +29,16 @@ fn operation(v: &Value) -> bool {
             .is_some_and(crate::ledger::valid_uuid)
         || !v["id"].as_str().is_some_and(crate::ledger::valid_uuid)
         || v.get("editTime")
-            .is_some_and(|t| !t.as_str().is_some_and(crate::ledger::iso_datetime))
+            .is_some_and(|t| !t.as_str().is_some_and(wire::iso_datetime_allow_year_zero))
         || !grant(&v["grant"])
     {
         return false;
     }
     let f = &v["fields"];
-    if !keys(f, &["practical", "theory", "notes"]) || f.as_object().is_none_or(|o| o.is_empty()) {
+    if !keys(f, &GRADE_FIELDS) || f.as_object().is_none_or(|o| o.is_empty()) {
         return false;
     }
-    ["practical", "theory", "notes"].iter().all(|name| {
+    GRADE_FIELDS.iter().all(|name| {
         f.get(name).is_none_or(|c| {
             keys(c, &["previous", "next"])
                 && ["previous", "next"].iter().all(|k| {
@@ -47,17 +53,17 @@ fn operation(v: &Value) -> bool {
         })
     })
 }
-fn encoded(v: &Value) -> String {
-    if let Some(n) = v.as_f64() {
-        ryu_js::Buffer::new().format_finite(n).to_owned()
-    } else {
-        serde_json::to_string(v).unwrap()
-    }
-}
 fn fingerprint_input(subject: &str, op: &Value) -> String {
+    if let Some(input) = wire::edit_fingerprint_input(subject, op, &GRADE_FIELDS) {
+        return input;
+    }
+
+    // Existing Ashbal receipts also accept year-zero edit times and grant
+    // expiries. Keep their original wire text when Sanad rejects those dates.
+    let encoded = |value: &Value| wire::encoded_scalar(value).expect("validated grade scalar");
     let g = &op["grant"];
     let mut fields = Vec::new();
-    for name in ["practical", "theory", "notes"] {
+    for name in GRADE_FIELDS {
         if let Some(c) = op["fields"].get(name) {
             fields.push(format!(
                 "\"{}\":{{\"previous\":{},\"next\":{}}}",
@@ -82,6 +88,16 @@ fn fingerprint_input(subject: &str, op: &Value) -> String {
     )
 }
 
+fn grade_field_decision(name: &str, current: &Value, change: &Value) -> FieldDecision {
+    let previous = &change["previous"];
+    let next = &change["next"];
+    if name == "notes" {
+        sync::field_decision(current, previous, next)
+    } else {
+        sync::field_decision(&current.as_f64(), &previous.as_f64(), &next.as_f64())
+    }
+}
+
 pub(crate) async fn apply(
     tx: &tokio_postgres::Transaction<'_>,
     subject: &str,
@@ -99,95 +115,79 @@ pub(crate) async fn apply(
     } else {
         return Ok(None);
     };
-    let edit_time = op.get("editTime").and_then(Value::as_str);
     let request = op["requestId"].as_str().unwrap();
-    if let Some(time) = edit_time {
-        let future: bool = tx
-            .query_one(
-                "SELECT $1::text::timestamptz > clock_timestamp() + interval '5 minutes'",
-                &[&time],
-            )
-            .await?
-            .get(0);
-        if future {
-            return Err(Error::Conflict);
-        }
-        tx.query_one("SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)", &[&time, &request]).await?;
-    }
-    if op["grant"]["id"].as_str() != Some(access.id())
-        || submitted["id"].as_str() != Some(access.id())
-        || submitted["expiresAt"].as_str() != access.expires_at()
-    {
+    if !sync::recovered_grant_matches(
+        &op["grant"]["id"].as_str(),
+        &submitted["id"].as_str(),
+        submitted["expiresAt"].as_str().as_ref(),
+        &Some(access.id()),
+        access.expires_at().as_ref(),
+    ) {
         return Ok(Some(json!({"status":"blocked"})));
     }
     let id = op["id"].as_str().unwrap();
-    let serialized = fingerprint_input(subject, op);
-    let fingerprint: String = tx
-        .query_one(
-            "SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')",
-            &[&serialized],
-        )
-        .await?
-        .get(0);
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('grade-sync:' || $1, 0))",
-        &[&request],
+    let fingerprint = wire::receipt_fingerprint(&fingerprint_input(subject, op));
+    // Older Ashbal writers hash the submitted text, including UUID casing.
+    sync::lock_ordered_keys(tx, &[format!("grade-sync:{request}")], 0).await?;
+    let existing = sync::find_receipt(
+        tx,
+        "SELECT fingerprint FROM grade_sync_receipts WHERE request_id = $1::text::uuid",
+        request,
     )
     .await?;
-    if let Some(row) = tx
-        .query_opt(
-            "SELECT fingerprint FROM grade_sync_receipts WHERE request_id = $1::text::uuid",
-            &[&request],
-        )
-        .await?
-    {
-        let existing: String = row.get(0);
-        return Ok(Some(
-            json!({"status": if existing == fingerprint { "accepted" } else { "blocked" }}),
-        ));
+    match sync::receipt_decision(existing.as_ref(), &fingerprint) {
+        ReceiptDecision::Replay => return Ok(Some(json!({"status":"accepted"}))),
+        ReceiptDecision::Conflict => return Ok(Some(json!({"status":"blocked"}))),
+        ReceiptDecision::New => {}
     }
-    let Some(row) = tx.query_opt("SELECT practical::float8, theory::float8, notes, COALESCE((edit_time, edit_id) >= ($2::text::timestamptz, $3::text::uuid), false) FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE", &[&id, &edit_time, &request]).await? else { return Ok(Some(json!({"status":"blocked"}))) };
+    let Some(row) = tx.query_opt("SELECT practical::float8, theory::float8, notes FROM course_enrollments WHERE id = $1::text::uuid FOR UPDATE", &[&id]).await? else { return Ok(Some(json!({"status":"blocked"}))) };
     let practical: Option<f64> = row.get(0);
     let theory: Option<f64> = row.get(1);
     let notes: String = row.get(2);
     let current = json!({"practical": practical, "theory": theory, "notes": notes});
-    if edit_time.is_some() && row.get::<_, bool>(3) {
-        return Ok(Some(json!({"status":"conflict", "current":current})));
-    }
-    let mut next = current.clone();
-    let mut changed = false;
-    for name in ["practical", "theory", "notes"] {
+    let mut changes = [None; 3];
+    for (name, value) in GRADE_FIELDS.into_iter().zip(&mut changes) {
         if let Some(change) = op["fields"].get(name) {
-            let equal = |a: &Value, b: &Value| {
-                if name == "notes" {
-                    a == b
-                } else {
-                    a.as_f64() == b.as_f64()
+            match grade_field_decision(name, &current[name], change) {
+                FieldDecision::Apply => *value = Some(&change["next"]),
+                FieldDecision::AlreadyApplied => {}
+                FieldDecision::Conflict => {
+                    return Ok(Some(json!({"status":"conflict", "current":current})));
                 }
-            };
-            if edit_time.is_none()
-                && !equal(&current[name], &change["previous"])
-                && !equal(&current[name], &change["next"])
-            {
-                return Ok(Some(json!({"status":"conflict", "current":current})));
-            }
-            if !equal(&current[name], &change["next"]) {
-                next[name] = change["next"].clone();
-                changed = true;
             }
         }
     }
-    if changed || edit_time.is_some() {
-        let p = next["practical"]
-            .as_f64()
-            .map(|_| encoded(&next["practical"]));
-        let t = next["theory"].as_f64().map(|_| encoded(&next["theory"]));
-        let n = next["notes"].as_str().unwrap();
-        tx.execute("UPDATE course_enrollments SET practical = $2::text::numeric, theory = $3::text::numeric, notes = $4 WHERE id = $1::text::uuid", &[&id, &p, &t, &n]).await?;
+    let [practical, theory, notes] = changes;
+    if changes.iter().any(Option::is_some) {
+        tx.query_one("SELECT set_config('wartaq.edit_time', '', true), set_config('wartaq.edit_id', $1, true)", &[&request]).await?;
+        // Keep untouched numeric values in PostgreSQL at their original precision.
+        let score = |value: Option<&Value>| {
+            value
+                .filter(|v| !v.is_null())
+                .and_then(wire::encoded_scalar)
+        };
+        tx.execute(
+            "UPDATE course_enrollments
+             SET practical = CASE WHEN $2 THEN $3::text::numeric ELSE practical END,
+                 theory = CASE WHEN $4 THEN $5::text::numeric ELSE theory END,
+                 notes = COALESCE($6, notes)
+             WHERE id = $1::text::uuid",
+            &[
+                &id,
+                &practical.is_some(),
+                &score(practical),
+                &theory.is_some(),
+                &score(theory),
+                &notes.and_then(Value::as_str),
+            ],
+        )
+        .await?;
     }
-    tx.execute(
+    sync::insert_receipt(
+        tx,
         "INSERT INTO grade_sync_receipts (request_id, fingerprint) VALUES ($1::text::uuid, $2)",
-        &[&request, &fingerprint],
+        request,
+        &fingerprint,
     )
     .await?;
     Ok(Some(json!({"status":"accepted"})))
@@ -212,5 +212,52 @@ mod tests {
         );
         op["editTime"] = Value::Null;
         assert!(!operation(&op));
+    }
+
+    #[test]
+    fn legacy_grade_fingerprint_preserves_wire_numbers_strings_and_uuid_spelling() {
+        let op = json!({
+            "kind": "grade-edit",
+            "requestId": "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+            "id": "00000000-0000-4000-8000-000000000002",
+            "grant": {
+                "id": "00000000-0000-4000-8000-000000000003",
+                "expiresAt": "2026-11-27T12:00:00.012300Z"
+            },
+            "fields": {
+                "notes": {"previous": "old\n\u{1f408}", "next": "new"},
+                "theory": {"previous": null, "next": 99.75},
+                "practical": {"previous": -0.0, "next": 1e-7}
+            }
+        });
+        assert!(operation(&op));
+        let input = fingerprint_input("subject", &op);
+        assert_eq!(
+            wire::receipt_fingerprint(&input),
+            "9c400a5791f2e8a1f0a9bb1458165da620744fd80c044c0f93fca64566111213"
+        );
+
+        let mut year_zero = op.clone();
+        year_zero["editTime"] = json!("0000-02-29T12:25:00.00Z");
+        year_zero["grant"]["expiresAt"] = json!("0000-01-01T00:00:00Z");
+        assert!(operation(&year_zero));
+        assert_eq!(
+            wire::receipt_fingerprint(&fingerprint_input("subject", &year_zero)),
+            "77de4902fffec32d4326396e241c51fd605ef0af773a983a1da2b55c6a5c578f"
+        );
+
+        let change = &op["fields"]["practical"];
+        assert_eq!(
+            grade_field_decision("practical", &json!(0), change),
+            FieldDecision::Apply
+        );
+        assert_eq!(
+            grade_field_decision("practical", &json!(1e-7), change),
+            FieldDecision::AlreadyApplied
+        );
+        assert_eq!(
+            grade_field_decision("practical", &Value::Null, change),
+            FieldDecision::Conflict
+        );
     }
 }

@@ -3,7 +3,13 @@ import { readFile } from 'node:fs/promises'
 import { Pool } from 'pg'
 import { createHandler } from '../functions/notebook-service'
 import { makeEvent, projectEvents } from '../shared/ledger'
-import { courseBoardSchema, neonSnapshotSchema, neonStudentAttendanceSchema } from '../shared/neon'
+import {
+  courseBoardSchema,
+  courseInputSchema,
+  courseSchema,
+  neonSnapshotSchema,
+  neonStudentAttendanceSchema,
+} from '../shared/neon'
 import { offlineAttendanceResponseSchema } from '../shared/offlineAttendance'
 import {
   offlineStudentOutcomeSchema,
@@ -13,6 +19,14 @@ import type { z } from 'zod'
 
 const databaseUrl = process.env.TEST_RAILWAY_DATABASE_URL
 const integration = databaseUrl ? test : test.skip
+
+test('legacy course snapshots enable Points and legacy writes omit the setting', () => {
+  const legacy = { id: crypto.randomUUID(), name: 'Course' }
+  expect(courseSchema.parse(legacy).pointsEnabled).toBe(true)
+  expect(courseSchema.parse({ ...legacy, pointsEnabled: false }).pointsEnabled).toBe(false)
+  expect(courseInputSchema.parse(legacy)).toEqual(legacy)
+  expect(courseInputSchema.safeParse({ ...legacy, pointsEnabled: null }).success).toBe(false)
+})
 
 integration(
   'Postgres persists independent course enrollments and enforces attendance ownership',
@@ -37,13 +51,14 @@ integration(
       student: `course-student-${studentId}`,
     }
     const handler = createHandler(pool, async (token) => token, ['https://course.example'])
-    const call = async (path: string, subject: string, body?: unknown) =>
+    const call = async (path: string, subject: string, body?: unknown, base?: string) =>
       handler(
         new Request(`https://course.example${path}`, {
           method: body === undefined ? 'GET' : 'POST',
           headers: {
             authorization: `Bearer ${subject}`,
             origin: 'https://course.example',
+            ...(base ? { 'X-Edit-Base': base } : {}),
             'content-type': 'application/json',
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -109,10 +124,12 @@ integration(
           await (await call('/api/notebook', subjects.admin)).json(),
         )
         expect(withoutEnrollment.courses).toContainEqual({
+          revision: expect.stringMatching(/^\d+$/),
           id: courseIds[i],
           name: `Synthetic course ${i + 1}`,
           open: true,
           requiresEnrollment: true,
+          pointsEnabled: true,
           attendanceMinimum: 70,
           practicalMinimum: 80,
           theoryMinimum: 80,
@@ -219,6 +236,21 @@ integration(
       const settingsSnapshot = neonSnapshotSchema.parse(
         await (await call('/api/notebook', subjects.admin)).json(),
       )
+      const revision = settingsSnapshot.courses.find((item) => item.id === courseIds[0])?.revision
+      expect(revision).toMatch(/^\d+$/)
+      expect(
+        (await call('/api/admin/courses/settings', subjects.admin, settings, revision)).status,
+      ).toBe(200)
+      expect(
+        (
+          await call(
+            '/api/admin/courses/settings',
+            subjects.admin,
+            { ...settings, theoryMinimum: 95 },
+            revision,
+          )
+        ).status,
+      ).toBe(409)
       expect(settingsSnapshot.courses.find((item) => item.id === courseIds[0])).toMatchObject(
         settings,
       )
@@ -744,6 +776,13 @@ integration(
       expect(privateResponse).not.toContain('whatsapp')
       expect(privateResponse).not.toContain('location')
       await pool.query('DELETE FROM course_enrollments WHERE student_id = $1', [newStudent])
+      const removed = await pool.query(
+        `WITH removed AS (
+           DELETE FROM app_accounts WHERE student_id = $1 AND roster_provisioned RETURNING auth_user_id
+         ) DELETE FROM neon_auth."user" WHERE id::text IN (SELECT auth_user_id FROM removed)`,
+        [newStudent],
+      )
+      expect(removed.rowCount).toBe(1)
       await pool.query('DELETE FROM students WHERE id = $1', [newStudent])
       const count = await pool.query(
         'SELECT enrollment_id FROM events WHERE student_id = $1 ORDER BY sequence',
@@ -820,7 +859,7 @@ integration(
       const studentResponse = await call('/api/student/attendance', subjects.student)
       expect(studentResponse.status).toBe(200)
       const studentBody: unknown = await studentResponse.json()
-      expect(Object.keys(Object(studentBody)).sort()).toEqual(['attendance', 'student'])
+      expect(Object.keys(Object(studentBody)).sort()).toEqual(['attendance', 'courses', 'student'])
       const student = neonStudentAttendanceSchema.parse(studentBody)
       expect(student.attendance).toHaveLength(1)
       expect(student.attendance.map((entry) => entry.status)).toEqual(['absent'])
@@ -911,7 +950,7 @@ integration(
       ).toBe(200)
       expect((await call('/api/events', subjects.teacher, { events: [stale] })).status).toBe(200)
 
-      // Timestamped edits converge on the later edit in either delivery order.
+      // Two edits based on the same revision cannot overwrite each other, even with clock skew.
       const editBase = Date.now() + 10_000
       for (const [date, reverse] of [
         ['2026-12-18', false],
@@ -949,11 +988,13 @@ integration(
           expect(response.status).toBe(200)
           kinds.push(offlineAttendanceResponseSchema.parse(await response.json()).outcomes[0]?.kind)
         }
-        expect(kinds).toEqual(reverse ? ['saved', 'conflict'] : ['saved', 'saved'])
+        expect(kinds).toEqual(['saved', 'conflict'])
         const board = neonStudentAttendanceSchema.parse(
           await (await call('/api/student/attendance', subjects.student)).json(),
         )
-        expect(board.attendance.find((entry) => entry.date === date)?.status).toBe('present')
+        expect(board.attendance.find((entry) => entry.date === date)?.status).toBe(
+          reverse ? 'present' : 'absent',
+        )
       }
 
       const rawMark = makeEvent('Synthetic course teacher', {
@@ -981,7 +1022,7 @@ integration(
         date: '2026-12-20',
         status: 'absent',
       })
-      delayed.editTime = new Date(editBase + 1000).toISOString()
+      delayed.editTime = new Date(editBase + 90000).toISOString()
       expect((await call('/api/events', subjects.teacher, { events: [delayed] })).status).toBe(409)
       expect(
         (await call('/api/events', subjects.teacher, { events: [rawCorrection] })).status,

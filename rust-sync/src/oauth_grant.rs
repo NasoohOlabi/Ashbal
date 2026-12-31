@@ -8,11 +8,13 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use sanad_core::auth::oauth::verify_pkce_s256;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_postgres::{GenericClient, Row};
 use url::form_urlencoded;
 
+#[derive(Clone)]
 pub(crate) struct Grant {
     pub(crate) user_id: String,
     pub(crate) scopes: Vec<String>,
@@ -26,8 +28,22 @@ pub(crate) fn allows_attendance_scopes(grant: &crate::access::Grant, scopes: &[S
             || (!grant.is_student() && grant.can_read()))
         && (!scopes.iter().any(|scope| scope == "attendance:students")
             || (grant.is_admin() && grant.can_read() && grant.can_write()))
-        && (!scopes.iter().any(|scope| scope == "attendance:fingerprints")
-            || grant.can_upload_fingerprints())
+        && (!scopes
+            .iter()
+            .any(|scope| scope == "attendance:fingerprints")
+            || grant.can_write_desktop())
+        && (!scopes
+            .iter()
+            .any(|scope| scope == oauth_client::ATTENDANCE_CHECKINS)
+            || can_sync_attendance(grant))
+}
+
+pub(crate) fn can_sync_attendance(grant: &crate::access::Grant) -> bool {
+    !grant.requires_setup()
+        && !grant.is_student()
+        && grant.can_read()
+        && grant.can_write()
+        && grant.can_write_desktop()
 }
 
 impl Grant {
@@ -71,7 +87,7 @@ pub(crate) async fn validate_resource(
     origin: &str,
     headers: &HeaderMap,
     method: &Method,
-) -> Result<Option<Grant>, tokio_postgres::Error> {
+) -> Result<Option<Grant>, Error> {
     let Ok(Some(value)) = oauth_dpop::one_header(headers, "authorization", 4096) else {
         return Ok(None);
     };
@@ -87,7 +103,7 @@ pub(crate) async fn validate_resource(
     let Some(row) = access_row(db, &hash, Some(&resource)).await? else {
         return Ok(None);
     };
-    if !access_client_active(db, origin, &resource, &row).await {
+    if !access_client_active(db, origin, &resource, &row).await? {
         return Ok(None);
     }
     let value: Option<Value> = row.get("confirmation");
@@ -124,15 +140,17 @@ async fn access_client_active(
     origin: &str,
     resource: &str,
     row: &Row,
-) -> bool {
+) -> Result<bool, Error> {
     let discovery: Option<String> = row.get("discovery");
     if discovery.is_none() {
-        return true;
+        return Ok(true);
     }
     let client_id: String = row.get("client");
-    oauth_client::lookup(db, origin, resource, &client_id)
-        .await
-        .is_ok_and(|client| client.is_some_and(|c| c.disabled != Some(true)))
+    match oauth_client::lookup(db, origin, resource, &client_id).await {
+        Ok(client) => Ok(client.is_some_and(|client| client.disabled != Some(true))),
+        Err(Error::Protocol(..)) => Ok(false),
+        Err(error @ Error::Internal) => Err(error),
+    }
 }
 
 pub(crate) struct Policy {
@@ -168,7 +186,16 @@ pub(crate) async fn policy(
         }
         result.access_ttl = 300;
     } else if scopes.iter().any(|scope| scope == "identity")
-        || scopes.iter().any(|scope| scope == "attendance:courses" || scope == "attendance:fingerprints" || scope == "attendance:students")
+        || scopes.iter().any(|scope| {
+            matches!(
+                scope.as_str(),
+                "attendance:courses"
+                    | "attendance:fingerprints"
+                    | "attendance:students"
+                    | oauth_client::ATTENDANCE_CHECKINS
+                    | oauth_client::ATTENDANCE_PROFILES
+            )
+        })
         || resources.iter().any(|resource| resource == &identity)
     {
         return Err(invalid());
@@ -208,7 +235,10 @@ pub(crate) async fn policy(
         result.dpop |= row.get::<_, bool>(3);
     }
     if client_id == oauth_client::ATTENDANCE && result.scopes != scopes {
-        return Err(Error::bad("invalid_scope", "Requested scope is unavailable"));
+        return Err(Error::bad(
+            "invalid_scope",
+            "Requested scope is unavailable",
+        ));
     }
     Ok(result)
 }
@@ -224,6 +254,7 @@ struct MachineRequest {
     code_verifier: Option<String>,
     redirect_uri: Option<String>,
     refresh_token: Option<String>,
+    desktop_retry: Option<String>,
     token: Option<String>,
     token_type_hint: Option<String>,
     resource: Option<Resources>,
@@ -534,6 +565,18 @@ async fn guard_session_mutations(db: &impl GenericClient) -> Result<(), Error> {
     Ok(())
 }
 
+fn renewable(client: &Client, scopes: &[String]) -> bool {
+    client.allows_grant("refresh_token")
+        && (scopes.iter().any(|scope| scope == "offline_access")
+            || (client.client_id == oauth_client::ATTENDANCE
+                && scopes.iter().any(|scope| {
+                    matches!(
+                        scope.as_str(),
+                        "attendance:courses" | "attendance:fingerprints"
+                    )
+                })))
+}
+
 struct TokenIssue<'a> {
     client_id: &'a str,
     user_id: &'a str,
@@ -544,7 +587,9 @@ struct TokenIssue<'a> {
     confirmation: Option<Value>,
     resources: &'a [String],
     refresh_resources: &'a [String],
-    refresh: bool,
+    refresh: Option<String>,
+    recovered_id: Option<String>,
+    persistent: bool,
     policy: Policy,
 }
 
@@ -554,15 +599,18 @@ impl TokenIssue<'_> {
         let access_expires = now + f64::from(self.policy.access_ttl);
         let refresh_expires = now + f64::from(self.policy.refresh_ttl);
         let scope = json!(self.policy.scopes);
-        let (refresh, refresh_id): (Option<String>, Option<String>) = if self.refresh {
-            let refresh = oauth::random_token()?;
+        let (refresh, refresh_id): (Option<String>, Option<String>) = if let Some(id) =
+            self.recovered_id
+        {
+            (self.refresh, Some(id))
+        } else if let Some(refresh) = self.refresh {
             let id = db.query_one(
                 r#"INSERT INTO neon_auth."oauthRefreshToken" (token, "clientId", "sessionId", "userId",
                      "authorizationCodeId", "referenceId", "authTime", scopes, resources, confirmation, "createdAt", "expiresAt")
-                   VALUES ($1, $2, $3::text::uuid, $4::text::uuid, $5, $6, to_timestamp($7), $8, $9, $10, to_timestamp($11), to_timestamp($12))
+                   VALUES ($1, $2, $3::text::uuid, $4::text::uuid, $5, $6, to_timestamp($7), $8, $9, $10, to_timestamp($11), CASE WHEN $13 THEN 'infinity'::timestamptz ELSE to_timestamp($12) END)
                    RETURNING id::text"#,
                 &[&oauth::hash(refresh.as_bytes()), &self.client_id, &self.session_id, &self.user_id,
-                  &self.code_id, &self.reference_id, &self.auth_time, &scope, &json!(self.refresh_resources), &self.confirmation, &now, &refresh_expires],
+                  &self.code_id, &self.reference_id, &self.auth_time, &scope, &json!(self.refresh_resources), &self.confirmation, &now, &refresh_expires, &self.persistent],
             ).await?.get(0);
             (Some(refresh), Some(id))
         } else {
@@ -625,18 +673,7 @@ async fn from_code(
         {
             lock_family(&*tx, &client.client_id, &issued.get::<_, String>(0)).await?;
         }
-        tx.execute(
-            r#"UPDATE neon_auth."oauthAccessToken" SET revoked=now()
-                       WHERE "authorizationCodeId"=$1 AND "clientId"=$2 AND revoked IS NULL"#,
-            &[&code_id, &client.client_id],
-        )
-        .await?;
-        tx.execute(
-            r#"UPDATE neon_auth."oauthRefreshToken" SET revoked=now()
-                       WHERE "authorizationCodeId"=$1 AND "clientId"=$2 AND revoked IS NULL"#,
-            &[&code_id, &client.client_id],
-        )
-        .await?;
+        revoke_code(&*tx, &client.client_id, &code_id).await?;
         tx.commit().await?;
         return Err(invalid_grant());
     };
@@ -661,9 +698,8 @@ async fn from_code(
     }
     match (&query.code_challenge, raw.code_verifier.as_deref()) {
         (Some(challenge), Some(verifier)) => {
-            if !valid_verifier(verifier)
-                || query.code_challenge_method.as_deref() != Some("S256")
-                || oauth::hash(verifier.as_bytes()) != *challenge
+            if query.code_challenge_method.as_deref() != Some("S256")
+                || !verify_pkce_s256(verifier, challenge)
             {
                 return Err(invalid_grant());
             }
@@ -717,24 +753,71 @@ async fn from_code(
         &[&verification_id],
     )
     .await?;
+    // Only the combined station consent authorizes access beyond the browser.
+    // No browser ever receives this session's random cookie credential. Password
+    // resets and account-wide session revocation still remove the station.
+    let persistent = client.client_id == oauth_client::ATTENDANCE
+        && scopes == oauth_client::ATTENDANCE_CHECKIN_PROFILE_SCOPES;
+    let session_id = if persistent {
+        tx.query_one(
+            r#"INSERT INTO neon_auth.session ("userId", token, "expiresAt", "userAgent")
+               VALUES ($1::text::uuid, $2, 'infinity', 'Masjid Attendance') RETURNING id::text"#,
+            &[&verification.user_id, &oauth::random_token()?],
+        )
+        .await?
+        .get::<_, String>(0)
+    } else {
+        verification.session_id
+    };
     let response = TokenIssue {
+        persistent,
         client_id: &client.client_id,
         user_id: &verification.user_id,
-        session_id: &verification.session_id,
+        session_id: &session_id,
         code_id: Some(&code_id),
         reference_id: verification.reference_id.as_deref(),
         auth_time: verification.auth_time.map(|ms| ms as f64 / 1000.0),
         resources,
         refresh_resources: original.unwrap_or(resources),
         confirmation,
-        refresh: client.allows_grant("refresh_token")
-            && (scopes.iter().any(|scope| scope == "offline_access") || (client.client_id == oauth_client::ATTENDANCE && scopes.iter().any(|scope| scope == "attendance:courses" || scope == "attendance:fingerprints"))),
+        recovered_id: None,
+        refresh: renewable(client, &scopes)
+            .then(oauth::random_token)
+            .transpose()?,
         policy,
     }
     .save(&*tx)
     .await?;
     tx.commit().await?;
     Ok(response)
+}
+
+async fn revoke_code(db: &impl GenericClient, client: &str, code_id: &str) -> Result<(), Error> {
+    // One approval per station. Discard its private session, never the browser
+    // session or another installation authorized by the same account.
+    if client == oauth_client::ATTENDANCE {
+        db.execute(
+            r#"DELETE FROM neon_auth.session s USING neon_auth."oauthRefreshToken" r
+               WHERE r."authorizationCodeId"=$1 AND r."clientId"=$2
+                 AND s.id=r."sessionId" AND s."userId"=r."userId"
+                 AND NOT isfinite(s."expiresAt") AND NOT isfinite(r."expiresAt")"#,
+            &[&code_id, &client],
+        )
+        .await?;
+    }
+    db.execute(
+        r#"UPDATE neon_auth."oauthAccessToken" SET revoked=now()
+           WHERE "authorizationCodeId"=$1 AND "clientId"=$2 AND revoked IS NULL"#,
+        &[&code_id, &client],
+    )
+    .await?;
+    db.execute(
+        r#"UPDATE neon_auth."oauthRefreshToken" SET revoked=now()
+           WHERE "authorizationCodeId"=$1 AND "clientId"=$2 AND revoked IS NULL"#,
+        &[&code_id, &client],
+    )
+    .await?;
+    Ok(())
 }
 
 async fn revoke_family(db: &impl GenericClient, client: &str, user: &str) -> Result<(), Error> {
@@ -750,6 +833,20 @@ async fn revoke_family(db: &impl GenericClient, client: &str, user: &str) -> Res
     )
     .await?;
     Ok(())
+}
+
+// A station saves a fresh random retry key alongside each encrypted grant.
+// Reconstruct only the direct successor of this exact exchange. The database
+// still stores just its digest, and a previous token alone cannot recover it.
+fn desktop_successor(app: &App, hash: &str, retry: &str) -> Result<String, Error> {
+    use ring::hmac;
+    if retry.len() != 43 || !valid_verifier(retry) {
+        return Err(Error::bad("invalid_request", "Invalid desktop retry key"));
+    }
+    let key = hmac::Key::new(hmac::HMAC_SHA256, app.secret.as_bytes());
+    let message = format!("desktop-refresh:{hash}:{retry}");
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(hmac::sign(&key, message.as_bytes())))
 }
 
 async fn from_refresh(
@@ -781,7 +878,7 @@ async fn from_refresh(
     }
     let row = tx.query_opt(
         r#"SELECT id::text, "sessionId"::text, scopes, resources, confirmation, (revoked IS NOT NULL),
-                  "authorizationCodeId", "referenceId", extract(epoch FROM "authTime")::double precision
+                  "authorizationCodeId", "referenceId", extract(epoch FROM "authTime")::double precision, NOT isfinite("expiresAt")
            FROM neon_auth."oauthRefreshToken" WHERE token=$1 AND "clientId"=$2 AND "expiresAt">statement_timestamp()
              AND "sessionId"=$3::text::uuid AND "userId"=$4::text::uuid
            FOR UPDATE"#,
@@ -799,6 +896,7 @@ async fn from_refresh(
     let code_id: Option<String> = row.get(6);
     let reference_id: Option<String> = row.get(7);
     let auth_time: Option<f64> = row.get(8);
+    let persistent = client.client_id == oauth_client::ATTENDANCE && row.get::<_, bool>(9);
     let scopes = raw
         .scope
         .as_deref()
@@ -825,10 +923,42 @@ async fn from_refresh(
             "Requested resource is outside the grant",
         ));
     }
+    let successor = raw
+        .desktop_retry
+        .as_deref()
+        .filter(|_| persistent && scopes == prior_scopes && confirmation.is_none())
+        .map(|retry| desktop_successor(app, &hash, retry))
+        .transpose()?;
+    let mut recovered_id = None;
     if revoked {
-        revoke_family(&*tx, &client.client_id, &user).await?;
-        tx.commit().await?;
-        return Err(invalid_grant());
+        if let Some(next) = &successor {
+            recovered_id = tx
+                .query_opt(
+                    r#"SELECT id::text FROM neon_auth."oauthRefreshToken"
+                   WHERE token=$1 AND "sessionId"=$2::text::uuid AND "clientId"=$3
+                     AND "userId"=$4::text::uuid AND revoked IS NULL AND "expiresAt">now()
+                   FOR UPDATE"#,
+                    &[
+                        &oauth::hash(next.as_bytes()),
+                        &session,
+                        &client.client_id,
+                        &user,
+                    ],
+                )
+                .await?
+                .map(|row| row.get::<_, String>(0));
+        }
+        if recovered_id.is_none() {
+            if client.client_id == oauth_client::ATTENDANCE
+                && let Some(code) = &code_id
+            {
+                revoke_code(&*tx, &client.client_id, code).await?;
+            } else {
+                revoke_family(&*tx, &client.client_id, &user).await?;
+            }
+            tx.commit().await?;
+            return Err(invalid_grant());
+        }
     }
     let policy = policy(&*tx, app, &client.client_id, resources, &scopes).await?;
     let proof = validated_proof(
@@ -846,8 +976,8 @@ async fn from_refresh(
     {
         return Err(invalid_grant());
     }
-    let refresh = prior_scopes.iter().any(|scope| scope == "offline_access") || (client.client_id == oauth_client::ATTENDANCE && prior_scopes.iter().any(|scope| scope == "attendance:courses" || scope == "attendance:fingerprints"));
-    if refresh {
+    let refresh = renewable(client, &prior_scopes);
+    if refresh && !revoked {
         tx.execute(r#"UPDATE neon_auth."oauthRefreshToken" SET revoked=now(), "rotatedAt"=now() WHERE id=$1::text::uuid"#, &[&refresh_id]).await?;
     }
     let response = TokenIssue {
@@ -860,7 +990,13 @@ async fn from_refresh(
         resources,
         refresh_resources: prior_resources.as_deref().unwrap_or(resources),
         confirmation,
-        refresh,
+        refresh: if refresh {
+            Some(successor.map_or_else(oauth::random_token, Ok)?)
+        } else {
+            None
+        },
+        recovered_id,
+        persistent,
         policy,
     }
     .save(&*tx)
@@ -924,14 +1060,16 @@ async fn revoke(
         lock_family(&*tx, &client.client_id, &user).await?;
         if let Some(row) = tx
             .query_opt(
-                r#"SELECT id::text, revoked IS NOT NULL FROM neon_auth."oauthRefreshToken"
+                r#"SELECT id::text, revoked IS NOT NULL, "authorizationCodeId" FROM neon_auth."oauthRefreshToken"
                WHERE token=$1 AND "clientId"=$2 FOR UPDATE"#,
                 &[&hash, &client.client_id],
             )
             .await?
         {
             let id: String = row.get(0);
-            if row.get::<_, bool>(1) {
+            if client.client_id == oauth_client::ATTENDANCE && let Some(code) = row.get::<_, Option<String>>(2) {
+                revoke_code(&*tx, &client.client_id, &code).await?;
+            } else if row.get::<_, bool>(1) {
                 revoke_family(&*tx, &client.client_id, &user).await?;
             } else {
                 tx.execute(r#"UPDATE neon_auth."oauthRefreshToken" SET revoked=now() WHERE id=$1::text::uuid"#, &[&id]).await?;
@@ -970,7 +1108,10 @@ async fn introspect(
                     return Ok(inactive());
                 }
             }
-            if !access_client_active(db, &app.origin, &app.resource, &row).await {
+            if !access_client_active(db, &app.origin, &app.resource, &row)
+                .await
+                .unwrap_or(false)
+            {
                 return Ok(inactive());
             }
             let mut result = introspection_response(&row, &app.issuer)?;
@@ -1069,6 +1210,10 @@ pub(crate) async fn userinfo(app: &App, headers: &HeaderMap) -> Result<Option<Va
     if grant.requires_setup()
         || (scopes.iter().any(|scope| scope == "attendance:students")
             && !(grant.is_admin() && grant.can_read() && grant.can_write()))
+        || (scopes
+            .iter()
+            .any(|scope| scope == oauth_client::ATTENDANCE_CHECKINS)
+            && !can_sync_attendance(&grant))
     {
         return Ok(None);
     }
@@ -1081,7 +1226,9 @@ pub(crate) async fn userinfo(app: &App, headers: &HeaderMap) -> Result<Option<Va
         .get(0);
     let mut result = json!({"sub": user, "name": name});
     if scopes.iter().any(|scope| scope == "attendance:courses") {
-        if grant.is_student() || !grant.can_read() { return Ok(None); }
+        if grant.is_student() || !grant.can_read() {
+            return Ok(None);
+        }
         result["courses"] = desktop_course_list(&tx, &grant).await?;
     }
     tx.commit().await?;
@@ -1089,33 +1236,142 @@ pub(crate) async fn userinfo(app: &App, headers: &HeaderMap) -> Result<Option<Va
 }
 
 // The desktop stream and HTTP read share the same current authorization check.
-pub(crate) async fn attendance_courses(pool: &deadpool_postgres::Pool, issuer: &str, headers: &HeaderMap, include_courses: bool) -> Result<Option<(Value, i64)>, Error> {
-    let Ok(Some(value)) = oauth_dpop::one_header(headers, "authorization", 4096) else { return Ok(None) };
-    let Some((scheme, token)) = oauth_dpop::authorization(value) else { return Ok(None) };
-    if !scheme.eq_ignore_ascii_case("Bearer") { return Ok(None) }
+pub(crate) async fn attendance_courses(
+    pool: &deadpool_postgres::Pool,
+    issuer: &str,
+    headers: &HeaderMap,
+    include_courses: bool,
+) -> Result<Option<(Value, i64)>, Error> {
+    let Ok(Some(value)) = oauth_dpop::one_header(headers, "authorization", 4096) else {
+        return Ok(None);
+    };
+    let Some((scheme, token)) = oauth_dpop::authorization(value) else {
+        return Ok(None);
+    };
+    if !scheme.eq_ignore_ascii_case("Bearer") {
+        return Ok(None);
+    }
     let mut db = pool.get().await.map_err(|_| Error::Internal)?;
     let tx = db.transaction().await?;
-    let resource = format!("{issuer}/oauth2/userinfo");
-    let Some(row) = access_row(&*tx, &oauth::hash(token.as_bytes()), Some(&resource)).await? else { return Ok(None) };
-    let scopes: Vec<String> = serde_json::from_value(row.get("scopes")).map_err(|_| Error::Internal)?;
-    let resources: Vec<String> = serde_json::from_value(row.get("resources")).map_err(|_| Error::Internal)?;
-    if row.get::<_, String>("client") != oauth_client::ATTENDANCE || !oauth_client::attendance_scopes(&scopes) || !scopes.iter().any(|s| s == "attendance:courses") || resources != [resource.as_str()] || row.get::<_, Option<Value>>("confirmation").is_some() { return Ok(None) }
-    let available: bool = tx.query_one(r#"SELECT EXISTS (SELECT 1 FROM neon_auth."oauthResource" r JOIN neon_auth."oauthClientResource" cr ON cr."resourceId"=r.identifier WHERE r.identifier=$1 AND cr."clientId"=$2 AND NOT COALESCE(r.disabled,false))"#, &[&resource, &oauth_client::ATTENDANCE]).await?.get(0);
-    if !available { return Ok(None) }
-    let user: String = row.get("user");
-    let Some(grant) = crate::access::load(&tx, &user).await? else { return Ok(None) };
-    if grant.requires_setup() || grant.is_student() || !grant.can_read() { return Ok(None) }
-    let courses = if include_courses { desktop_course_list(&tx, &grant).await? } else { Value::Null };
-    let expires = row.get("expires");
+    let Some((grant, expires)) =
+        attendance_course_grant(&tx, issuer, &oauth::hash(token.as_bytes())).await?
+    else {
+        return Ok(None);
+    };
+    let courses = if include_courses {
+        desktop_course_list(&tx, &grant).await?
+    } else {
+        Value::Null
+    };
     tx.commit().await?;
     Ok(Some((courses, expires)))
 }
 
-async fn desktop_course_list(tx: &tokio_postgres::Transaction<'_>, grant: &crate::access::Grant) -> Result<Value, Error> {
-    let rows = if grant.is_admin() {
-        tx.query("SELECT id::text, name FROM courses WHERE open ORDER BY name,id", &[]).await?
-    } else {
-        tx.query("SELECT c.id::text, c.name FROM courses c WHERE c.open AND EXISTS (SELECT 1 FROM students s WHERE s.teacher_id=$1::text::uuid AND s.active AND (EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id) OR (NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id)))) ORDER BY c.name,c.id", &[&grant.id()]).await?
+pub(crate) async fn attendance_course_grant(
+    tx: &tokio_postgres::Transaction<'_>,
+    issuer: &str,
+    token_hash: &str,
+) -> Result<Option<(crate::access::Grant, i64)>, Error> {
+    let resource = format!("{issuer}/oauth2/userinfo");
+    let Some(row) = access_row(tx, token_hash, Some(&resource)).await? else {
+        return Ok(None);
     };
-    Ok(json!(rows.iter().map(|row| json!({"id":row.get::<_, String>(0),"name":row.get::<_, String>(1)})).collect::<Vec<_>>()))
+    let scopes: Vec<String> =
+        serde_json::from_value(row.get("scopes")).map_err(|_| Error::Internal)?;
+    let resources: Vec<String> =
+        serde_json::from_value(row.get("resources")).map_err(|_| Error::Internal)?;
+    if row.get::<_, String>("client") != oauth_client::ATTENDANCE
+        || !oauth_client::attendance_scopes(&scopes)
+        || !scopes.iter().any(|s| s == "attendance:courses")
+        || resources != [resource.as_str()]
+        || row.get::<_, Option<Value>>("confirmation").is_some()
+    {
+        return Ok(None);
+    }
+    let available: bool = tx.query_one(r#"SELECT EXISTS (SELECT 1 FROM neon_auth."oauthResource" r JOIN neon_auth."oauthClientResource" cr ON cr."resourceId"=r.identifier WHERE r.identifier=$1 AND cr."clientId"=$2 AND NOT COALESCE(r.disabled,false))"#, &[&resource, &oauth_client::ATTENDANCE]).await?.get(0);
+    if !available {
+        return Ok(None);
+    }
+    let user: String = row.get("user");
+    let Some(grant) = crate::access::load(tx, &user).await? else {
+        return Ok(None);
+    };
+    if grant.requires_setup() || grant.is_student() || !grant.can_read() {
+        return Ok(None);
+    }
+    Ok(Some((grant, row.get("expires"))))
+}
+
+// Match the desktop picker, including automatic courses and retained enrollment history.
+const DESKTOP_COURSE_VISIBLE: &str = "c.open AND ($1 OR EXISTS (
+    SELECT 1 FROM students s WHERE s.teacher_id=$2::text::uuid AND s.active AND
+      (NOT c.requires_enrollment OR EXISTS (
+        SELECT 1 FROM course_enrollments ce WHERE ce.course_id=c.id AND ce.student_id=s.id
+      ))
+))";
+
+async fn desktop_course_list(
+    tx: &tokio_postgres::Transaction<'_>,
+    grant: &crate::access::Grant,
+) -> Result<Value, Error> {
+    let rows = tx.query(
+        &format!("SELECT c.id::text, c.name FROM courses c WHERE {DESKTOP_COURSE_VISIBLE} ORDER BY c.name,c.id"),
+        &[&grant.is_admin(), &grant.id()],
+    ).await?;
+    Ok(json!(
+        rows.iter()
+            .map(|row| json!({"id":row.get::<_, String>(0),"name":row.get::<_, String>(1)}))
+            .collect::<Vec<_>>()
+    ))
+}
+
+pub(crate) async fn desktop_course_dashboard(
+    tx: &tokio_postgres::Transaction<'_>,
+    grant: &crate::access::Grant,
+    course_id: &str,
+) -> Result<Option<Value>, Error> {
+    let course = format!(
+        "SELECT c.id FROM courses c WHERE c.id=$3::text::uuid AND {DESKTOP_COURSE_VISIBLE}"
+    );
+    let today = "to_char(statement_timestamp() AT TIME ZONE 'Asia/Damascus', 'YYYY-MM-DD')";
+    let scope = format!(
+        "ce.active AND s.active AND ($1 OR s.teacher_id=$2::text::uuid) AND (e.payload->>'date') COLLATE \"C\" <= {today}"
+    );
+    let projection = crate::public_attendance::effective_attendance_ctes(&course, &scope);
+    let query = format!(
+        r#"{projection}, recent AS (
+        SELECT day COLLATE "C" AS day,
+               count(*) FILTER (WHERE status IN ('present', 'early', 'late')) AS count
+        FROM latest
+        WHERE status IN ('present', 'early', 'late', 'absent', 'excused')
+          AND day COLLATE "C" ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$'
+          AND pg_input_is_valid(CASE WHEN left(day, 4) = '0000' THEN '0400' || substring(day from 5) ELSE day END, 'date')
+        GROUP BY day COLLATE "C" ORDER BY day DESC LIMIT 14
+      )
+      SELECT jsonb_build_object('days', COALESCE(
+        (SELECT jsonb_agg(jsonb_build_object('date', day, 'count', count) ORDER BY day) FROM recent),
+        '[]'::jsonb)) FROM course"#
+    );
+    Ok(tx
+        .query_opt(&query, &[&grant.is_admin(), &grant.id(), &course_id])
+        .await?
+        .map(|row| row.get(0)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanad_pkce_accepts_legacy_s256_challenges() {
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+        assert_eq!(oauth::hash(verifier.as_bytes()), challenge);
+        assert!(verify_pkce_s256(verifier, challenge));
+        assert!(!verify_pkce_s256("wrong", challenge));
+        assert!(!verify_pkce_s256(
+            verifier,
+            &oauth::hash(b"different verifier")
+        ));
+    }
 }

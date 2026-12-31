@@ -4,5 +4,5 @@ export {
   rankStudents,
   rankRosterStudents,
   studentDisplayName,
-  withNameQualifier,
+  studentNameColumns,
 } from '../shared/studentSearch'

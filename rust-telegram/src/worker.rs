@@ -28,9 +28,9 @@ use url::Url;
 #[path = "worker_tests.rs"]
 mod tests;
 
-use crate::agent::Agent;
-use crate::assistant::{ActiveQuestions, HelpModel};
-use crate::screens::{Screen, direct_attendance, render};
+use crate::agent::{Agent, AssistantAccess, SignInRequired, diagnostic, response_key};
+use crate::assistant::ActiveQuestions;
+use crate::screens::{Screen, render};
 use crate::{
     Telegram,
     auth::{Access, Auth, PhoneRole, RequestFailure, Result, nonce},
@@ -120,26 +120,11 @@ pub struct Worker {
     telegram: Telegram,
     bot_username: String,
     auth: Arc<Auth>,
-    assistant: Arc<HelpModel>,
     agent: Option<Arc<Agent>>,
     active_questions: Arc<ActiveQuestions>,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Language {
-    En,
-    Ar,
-}
-
-impl Language {
-    pub(crate) fn text<'a>(self, en: &'a str, ar: &'a str) -> &'a str {
-        match self {
-            Self::En => en,
-            Self::Ar => ar,
-        }
-    }
-}
+pub(crate) use ashbal_agent::Language;
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Action {
@@ -190,6 +175,7 @@ struct PhonePrompt {
 
 enum AssistantAction {
     Bound(Action),
+    Question { action: Action, message: MessageId },
     Legacy { data: String, message: MessageId },
 }
 
@@ -223,7 +209,6 @@ impl Worker {
             telegram,
             bot_username: config.bot_username,
             auth: Arc::new(auth),
-            assistant: Arc::new(HelpModel::from_env()?),
             agent: config
                 .agent_enabled
                 .then(Agent::from_env)
@@ -234,12 +219,6 @@ impl Worker {
     }
 
     pub async fn run(self, listener: tokio::net::TcpListener) -> Result<()> {
-        if self.assistant.configured() {
-            let model = self.assistant.clone();
-            tokio::spawn(async move {
-                let _ = model.smoke("startup").await;
-            });
-        }
         let mut poller = Poller::new(&self.telegram, &self.auth.store);
         let http = axum::serve(listener, self.router(poller.readiness())).into_future();
         let poll = poller.run(
@@ -366,10 +345,17 @@ impl Worker {
             "sys.linkaccount" | "sys.home" => action = Action::new("home"),
             _ => {}
         }
-        let Some(access) = self.auth.access(&chat_name).await? else {
+        let access = match self.auth.access(&chat_name).await {
+            Err(_) if browser_link && !self.auth.linked(&chat_name)? => {
+                diagnostic("link_refresh_failed");
+                return self.unlinked(chat, lang, true).await;
+            }
+            result => result?,
+        };
+        let Some(access) = access else {
             return self.unlinked(chat, lang, browser_link).await;
         };
-        let screen = match render(&self.auth, &access, lang, &action, input).await {
+        let screen = match render(&self.auth, &access, &chat_name, lang, &action, input).await {
             Ok(screen) => screen,
             Err(error) => {
                 let status = error
@@ -380,6 +366,10 @@ impl Worker {
                         && status == Some(StatusCode::FORBIDDEN))
                 {
                     self.auth.unlink(&chat_name).await?;
+                    if browser_link {
+                        diagnostic("link_restarted");
+                        return self.unlinked(chat, lang, true).await;
+                    }
                 }
                 return Err(error);
             }
@@ -442,7 +432,17 @@ impl Worker {
         screen: Screen,
         message: Option<MessageId>,
     ) -> Result<()> {
-        let agent_proposal = screen.rows.iter().flatten().any(|button| {
+        self.deliver_bound(chat, screen, message, false).await
+    }
+
+    async fn deliver_bound(
+        &self,
+        chat: PrivateChat,
+        screen: Screen,
+        message: Option<MessageId>,
+        assistant: bool,
+    ) -> Result<()> {
+        let assistant = assistant || screen.rows.iter().flatten().any(|button| {
             matches!(
                 button, crate::screens::Button::Choice(_, action) if is_agent_action(&action.route)
             )
@@ -486,7 +486,7 @@ impl Worker {
                 .await?
         };
         let expires = now()? + BUTTON_TTL;
-        let generation_key = if agent_proposal {
+        let generation_key = if assistant {
             "agent-generation"
         } else {
             "generation"
@@ -494,8 +494,16 @@ impl Worker {
         let mut values = vec![(
             chat.key(generation_key),
             json!(generation),
-            if agent_proposal { expires } else { 0 },
+            if assistant { expires } else { 0 },
         )];
+        // Feedback is tied to the delivered answer, independent of the current menu.
+        if let Some((_, action)) = pending.iter().find(|(_, a)| a.route == "feedback") {
+            values.push((
+                chat.key(&format!("feedback:{}", sent.id.0)),
+                json!(action.value("response")),
+                expires,
+            ));
+        }
         for (handle, action) in pending {
             values.push((
                 format!("button:{handle}"),
@@ -523,7 +531,7 @@ impl Worker {
         let prompt_key = chat.key("prompt");
         let remove = [prompt_key.as_str()];
         self.auth.store.replace(
-            if agent_proposal { &[] } else { &remove },
+            if assistant { &[] } else { &remove },
             &values
                 .iter()
                 .map(|(key, value, ttl)| (key.as_str(), value, *ttl))
@@ -533,6 +541,19 @@ impl Worker {
             self.telegram.send_document(chat.id, name, bytes).await?;
         }
         Ok(())
+    }
+
+    async fn feedback(&self, chat: PrivateChat, response: &str, rating: &str) -> Result<()> {
+        eprintln!(
+            "{}",
+            json!({"message":"ashbal_assistant_quality","channel":"telegram","response_key":response,"rating":rating})
+        );
+        self.say(
+            chat,
+            self.language(chat)?
+                .text("Feedback saved. Thank you!", "تم حفظ تقييمك. شكراً لك!"),
+        )
+        .await
     }
 
     async fn handle(&self, update: Update) -> Result<()> {
@@ -567,6 +588,20 @@ impl Worker {
                 let agent_action = choice
                     .as_ref()
                     .is_some_and(|choice| is_agent_action(&choice.action.route));
+                if let Some(choice) = choice.as_ref().filter(|c| {
+                    c.action.route == "feedback"
+                        && c.chat == chat.name()
+                        && c.user == chat.user
+                        && c.message == message.id().0
+                }) {
+                    return self
+                        .feedback(
+                            chat,
+                            choice.action.value("response"),
+                            choice.action.value("rating"),
+                        )
+                        .await;
+                }
                 let current: Option<String> = self.auth.get(&chat.key(if agent_action {
                     "agent-generation"
                 } else {
@@ -589,9 +624,15 @@ impl Worker {
                         .await;
                 };
                 if agent_action {
-                    return self
-                        .assistant_callback(chat, AssistantAction::Bound(choice.action))
-                        .await;
+                    let action = if choice.action.route == "agent_question" {
+                        AssistantAction::Question {
+                            action: choice.action,
+                            message: message.id(),
+                        }
+                    } else {
+                        AssistantAction::Bound(choice.action)
+                    };
+                    return self.assistant_callback(chat, action).await;
                 }
                 self.invalidate_assistant(chat)?;
                 self.auth
@@ -674,6 +715,26 @@ impl Worker {
         let Some(text) = message.text().map(str::trim) else {
             return Ok(());
         };
+        if message.forward_origin().is_none() && matches!(text, "👍" | "👎" | "💩") {
+            if let Some(reply) = message.reply_to_message()
+                && let Some(response) = self
+                    .auth
+                    .get::<String>(&chat.key(&format!("feedback:{}", reply.id.0)))?
+            {
+                return self
+                    .feedback(chat, &response, if text == "👍" { "up" } else { "down" })
+                    .await;
+            }
+            return self
+                .say(
+                    chat,
+                    lang.text(
+                        "Use the rating buttons under a recent answer.",
+                        "استخدم أزرار التقييم أسفل إجابة حديثة.",
+                    ),
+                )
+                .await;
+        }
         let chat_name = chat.name();
         let command = text
             .split_whitespace()
@@ -701,18 +762,18 @@ impl Worker {
             self.dismiss_phone(chat, lang, pending.is_some()).await?;
             return self.show(chat, Action::new("home"), None, None).await;
         }
-        if let Some(phone) = &pending {
-            if !text.starts_with('/') && !(is_code && has_code) {
-                self.say(
-                    chat,
-                    lang.text(
-                        "Use the button to share your number.",
-                        "استخدم الزر لمشاركة رقمك.",
-                    ),
-                )
-                .await?;
-                return self.request_phone(chat, lang, phone.expected.clone()).await;
-            }
+        if let Some(phone) = &pending
+            && !(text.starts_with('/') || is_code && has_code)
+        {
+            self.say(
+                chat,
+                lang.text(
+                    "Use the button to share your number.",
+                    "استخدم الزر لمشاركة رقمك.",
+                ),
+            )
+            .await?;
+            return self.request_phone(chat, lang, phone.expected.clone()).await;
         }
         let digits = normalize_digits(text);
         if !digits.is_empty()
@@ -784,14 +845,11 @@ impl Worker {
                 );
                 let help = if self.agent.is_some() {
                     lang.text(
-                        "Try asking “Show my attendance”. Type your question directly and leave out personal information.",
-                        "جرّب «أرني سجل حضوري». اكتب سؤالك مباشرة وتجنّب المعلومات الشخصية.",
+                        "Try asking “Show my attendance”. Type your question directly and leave out passwords and sign-in codes.",
+                        "جرّب «أرني سجل حضوري». اكتب سؤالك مباشرة وتجنّب كلمات المرور ورموز الدخول.",
                     )
                 } else {
-                    lang.text(
-                        "Type a question directly for help. Administrators may review assistant questions and replies for three days; leave out personal information.",
-                        "اكتب سؤالك مباشرة للمساعدة. يمكن لمسؤولي الدورة مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك.",
-                    )
+                    lang.text("Open /menu to choose a task.", "افتح /menu واختر المهمة.")
                 };
                 self.say(chat, format!("{commands} {help}")).await
             }
@@ -813,21 +871,6 @@ impl Worker {
                         return self.show(chat, prompt.action, Some(text), None).await;
                     }
                 }
-                if message.forward_origin().is_none()
-                    && self.auth.linked(&chat_name)?
-                    && self.auth.store.get(&chat.key("agent-pending"))?.is_none()
-                    && !self.auth.pending(&chat_name)?
-                    && !self.auth.exchanging(&chat_name)?
-                {
-                    if let Ok(Some(access)) = self.auth.current_access(&chat_name) {
-                        if let Ok(Some(screen)) =
-                            direct_attendance(&self.auth, &access, lang, text).await
-                        {
-                            self.invalidate_assistant(chat)?;
-                            return self.deliver(chat, screen, None).await;
-                        }
-                    }
-                }
                 self.ask(chat, lang, &message, text).await
             }
         }
@@ -840,21 +883,46 @@ impl Worker {
         message: &Message,
         text: &str,
     ) -> Result<()> {
+        if self.agent.is_some()
+            && !self.auth.linked(&chat.name())?
+            && !self.auth.pending(&chat.name())?
+            && !self.auth.exchanging(&chat.name())?
+        {
+            return self.unlinked(chat, lang, false).await;
+        }
+        let reference =
+            ashbal_agent::student_reference(text, &self.auth.origin.origin().ascii_serialization());
+        let text = reference.as_deref().unwrap_or(text);
         if message.forward_origin().is_some()
             || text.is_empty()
             || text.encode_utf16().count() > 1000
-            || crate::assistant::sensitive(text)
+            || ashbal_agent::has_private_input(text)
         {
+            diagnostic(if message.forward_origin().is_some() {
+                "forward_rejected"
+            } else if text.encode_utf16().count() > 1000 {
+                "length_rejected"
+            } else {
+                "private_input_rejected"
+            });
             return self
                 .say(
                     chat,
                     lang.text(
-                        "Send a short question. Leave out personal information.",
-                        "أرسل سؤالك مباشرة دون معلومات شخصية.",
+                        "Send your question directly. Leave out passwords and sign-in codes.",
+                        "أرسل سؤالك مباشرة دون كلمات المرور أو رموز تسجيل الدخول.",
                     ),
                 )
                 .await;
         }
+        let Some(agent) = self.agent.clone() else {
+            return self
+                .say(
+                    chat,
+                    lang.text("Open /menu to choose a task.", "افتح /menu واختر المهمة."),
+                )
+                .await;
+        };
         if self.auth.pending(&chat.name())? || self.auth.exchanging(&chat.name())? {
             return self
                 .say(
@@ -887,19 +955,41 @@ impl Worker {
         let question = text.to_owned();
         tokio::spawn(async move {
             let _active = active;
-            if let Some(agent) = &worker.agent {
-                let screen = agent
-                    .respond(&worker.auth, &chat.name(), &question, lang, &epoch)
-                    .await;
-                if worker.auth.get::<String>(&key).ok().flatten().as_deref() != Some(epoch.as_str())
-                {
-                    return;
-                }
-                if let Ok(screen) = screen {
-                    if worker.deliver(chat, screen, None).await.is_err() {
+            let chat_name = chat.name();
+            let screen = async {
+                let verified = AssistantAccess::verify(&worker.auth, &chat_name).await?;
+                agent
+                    .respond(&worker.auth, &chat_name, &question, lang, &epoch, verified)
+                    .await
+            }
+            .await;
+            if worker.auth.get::<String>(&key).ok().flatten().as_deref() != Some(epoch.as_str()) {
+                return;
+            }
+            match screen {
+                Ok(mut screen) => {
+                    if screen.rows.is_empty() {
+                        add_feedback(&mut screen, &epoch);
+                    }
+                    if worker
+                        .deliver_bound(chat, screen, None, true)
+                        .await
+                        .is_err()
+                    {
+                        diagnostic("answer_delivery_failed");
                         let _ = worker.invalidate_assistant(chat);
                     }
-                } else {
+                }
+                Err(error) if error.is::<SignInRequired>() => {
+                    diagnostic("sign_in_required");
+                    let _ = worker.invalidate_assistant(chat);
+                    let _ = worker.say(chat, lang.text(
+                        "Sign in to Ashbal to use the assistant. Use /linkaccount or /sharephone. To replace a linked account, use /unlink first.",
+                        "سجّل الدخول إلى أشبال لاستخدام المساعد. استخدم /linkaccount أو /sharephone. لتغيير الحساب المرتبط، استخدم /unlink أولاً.",
+                    )).await;
+                }
+                Err(_) => {
+                    diagnostic("assistant_unavailable");
                     let _ = worker
                         .say(
                             chat,
@@ -910,22 +1000,6 @@ impl Worker {
                         )
                         .await;
                 }
-                return;
-            }
-            if let Ok(turn) = worker.assistant.request(&question, lang, "telegram").await {
-                if worker.auth.get::<String>(&key).ok().flatten().as_deref() != Some(epoch.as_str())
-                {
-                    return;
-                }
-                let reply = turn.answer.as_deref().unwrap_or_else(|| {
-                    lang.text(
-                        "The assistant is unavailable. Try later or ask your teacher.",
-                        "المساعد غير متاح حالياً. حاول لاحقاً أو اسأل معلّمك.",
-                    )
-                });
-                let sent = worker.say(chat, reply).await.is_ok();
-                turn.delivered(&worker.auth, &chat.name(), &question, reply, sent)
-                    .await;
             }
         });
         Ok(())
@@ -961,6 +1035,50 @@ impl Worker {
             let _active = active;
             let chat_name = chat.name();
             let result = match action {
+                AssistantAction::Question { action, message } => {
+                    let epoch_key = chat.key("assistant-epoch");
+                    let Ok(Some(epoch)) = worker.auth.get::<String>(&epoch_key) else {
+                        return;
+                    };
+                    let result = agent
+                        .answer_question(&worker.auth, &chat_name, &action, lang, &epoch)
+                        .await;
+                    if worker
+                        .auth
+                        .get::<String>(&epoch_key)
+                        .ok()
+                        .flatten()
+                        .as_deref()
+                        != Some(epoch.as_str())
+                    {
+                        return;
+                    }
+                    match result {
+                        Ok(screen) => {
+                            if worker
+                                .deliver_bound(chat, screen, Some(message), true)
+                                .await
+                                .is_err()
+                            {
+                                let _ = worker.invalidate_assistant(chat);
+                            }
+                        }
+                        Err(error) if error.is::<SignInRequired>() => {
+                            let _ = worker.invalidate_assistant(chat);
+                            let _ = worker.say(chat, lang.text(
+                                "Sign in to Ashbal again to check attendance. Use /linkaccount or /sharephone.",
+                                "سجّل الدخول إلى أشبال مجدداً للتحقّق من الحضور. استخدم /linkaccount أو /sharephone.",
+                            )).await;
+                        }
+                        Err(_) => {
+                            let _ = worker.say(chat, lang.text(
+                                "Could not check attendance. Type your question to try again.",
+                                "تعذّر التحقّق من الحضور. اكتب سؤالك للمحاولة مجدداً.",
+                            )).await;
+                        }
+                    }
+                    return;
+                }
                 AssistantAction::Bound(action) if action.route == "agent_confirm" => {
                     agent.confirm(&worker.auth, &chat_name, &action, lang).await
                 }
@@ -1133,8 +1251,24 @@ impl Worker {
     }
 }
 
+fn add_feedback(screen: &mut Screen, epoch: &str) {
+    screen.rows.push(
+        [("👍", "up"), ("👎", "down")]
+            .into_iter()
+            .map(|(label, rating)| {
+                crate::screens::Button::Choice(
+                    label.into(),
+                    Action::new("feedback")
+                        .arg("rating", rating)
+                        .arg("response", response_key(epoch)),
+                )
+            })
+            .collect(),
+    );
+}
+
 fn is_agent_action(route: &str) -> bool {
-    matches!(route, "agent_confirm" | "agent_cancel")
+    matches!(route, "agent_confirm" | "agent_cancel" | "agent_question")
 }
 
 pub(crate) fn normalize_digits(text: &str) -> String {
@@ -1208,33 +1342,34 @@ async fn callback(
         (header::CACHE_CONTROL, "no-store"),
         (header::REFERRER_POLICY, "no-referrer"),
     ];
-    if let Ok(Query(query)) = query {
-        if let Ok(code) = state.auth.callback(&query.state, &query.code).await {
-            let hash = |start, end| {
-                let (_, contents) = LINK_PAGE
-                    .split_once(start)
-                    .expect("link page template start");
-                let (contents, _) = contents.split_once(end).expect("link page template end");
-                STANDARD.encode(digest::digest(&digest::SHA256, contents.as_bytes()))
-            };
-            let policy = format!(
-                "default-src 'none'; style-src 'sha256-{}'; script-src 'sha256-{}'; frame-ancestors 'none'",
-                hash("<style>", "</style>"),
-                hash("<script>", "</script>")
-            );
-            return (
-                no_store,
-                [
-                    (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-                    (header::CONTENT_SECURITY_POLICY, &policy),
-                ],
-                LINK_PAGE
-                    .replace("ASHBAL_CONFIRMATION_CODE", &code)
-                    .replace("TELEGRAM_LINK_USERNAME", &state.bot_username),
-            )
-                .into_response();
-        }
+    if let Ok(Query(query)) = query
+        && let Ok(code) = state.auth.callback(&query.state, &query.code).await
+    {
+        let link_page = ashbal_common::site_html(LINK_PAGE);
+        let hash = |start, end| {
+            let (_, contents) = link_page
+                .split_once(start)
+                .expect("link page template start");
+            let (contents, _) = contents.split_once(end).expect("link page template end");
+            STANDARD.encode(digest::digest(&digest::SHA256, contents.as_bytes()))
+        };
+        let policy = format!(
+            "default-src 'none'; style-src 'sha256-{}'; script-src 'sha256-{}'; frame-ancestors 'none'",
+            hash("<style>", "</style>"),
+            hash("<script>", "</script>")
+        );
+        return (
+            no_store,
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                (header::CONTENT_SECURITY_POLICY, &policy),
+            ],
+            link_page
+                .replace("ASHBAL_CONFIRMATION_CODE", &code)
+                .replace("TELEGRAM_LINK_USERNAME", &state.bot_username),
+        )
+            .into_response();
     }
     (
         StatusCode::BAD_REQUEST,

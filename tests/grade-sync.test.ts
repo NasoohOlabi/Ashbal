@@ -1,5 +1,4 @@
 import { expect, test } from 'vitest-runner'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { Pool } from 'pg'
 import { createHandler } from '../functions/notebook-service'
 import { gradeOperationSchema, gradeOutcomeSchema, gradePath } from '../shared/gradeSync'
@@ -131,13 +130,19 @@ integration(
         new Date(gradeTime + 1).toISOString(),
       )
       expect(await outcome(earlierTimed)).toEqual({ status: 'accepted' })
-      expect(await outcome(laterTimed)).toEqual({ status: 'accepted' })
-      expect(await outcome(operation(earlierTimed.fields, earlierTimed.editTime))).toEqual({
+      expect(await outcome(laterTimed)).toEqual({
         status: 'conflict',
-        current: { practical: 82, theory: 70, notes: 'later device' },
+        current: { practical: 82, theory: 70, notes: 'earlier device' },
       })
+      expect(
+        await outcome(
+          operation(
+            { notes: { previous: 'earlier device', next: 'later device' } },
+            new Date(gradeTime - 60000).toISOString(),
+          ),
+        ),
+      ).toEqual({ status: 'accepted' })
       expect(await outcome(earlierTimed)).toEqual({ status: 'accepted' })
-      await sleep(110)
       const expiresAt = new Date(Date.now() + 86400000).toISOString()
       await pool.query('UPDATE app_accounts SET expires_at = $2 WHERE auth_user_id = $1', [
         admin,

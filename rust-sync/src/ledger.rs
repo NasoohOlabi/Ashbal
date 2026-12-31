@@ -1,9 +1,15 @@
+pub(crate) use ashbal_common::ids::{valid_date as date, valid_uuid};
+use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Write;
 use tokio_postgres::{Row, Transaction};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 pub(crate) const VISIBLE_LEDGER_EVENT: &str = "(e.payload->>'kind' = 'contact_receipt' AND e.payload = jsonb_build_object('kind', 'contact_receipt', 'fingerprint', e.payload->>'fingerprint') AND e.payload->>'fingerprint' ~ '^[a-f0-9]{64}$') IS NOT TRUE AND (e.payload->>'kind' IS NULL OR e.payload->>'kind' NOT IN ('memorization', 'memorization_correction', 'memorization_receipt', 'manual_points', 'cst'))";
+pub(crate) const PACKED_LEDGER_PAYLOAD: &str = "e.payload, e.payload_packed,
+    CASE WHEN e.payload_packed THEN e.student_id::text END AS packed_student_id,
+    CASE WHEN e.payload_packed THEN e.enrollment_id::text END AS packed_enrollment_id";
 
 #[derive(Debug)]
 pub(crate) struct InvalidData;
@@ -22,56 +28,6 @@ pub(crate) fn js_trim(value: &str) -> &str {
     })
 }
 
-pub(crate) fn valid_uuid(s: &str) -> bool {
-    let b = s.as_bytes();
-    (s == "00000000-0000-0000-0000-000000000000" || s == "ffffffff-ffff-ffff-ffff-ffffffffffff")
-        || b.len() == 36
-            && b.iter().enumerate().all(|(i, c)| {
-                if [8, 13, 18, 23].contains(&i) {
-                    *c == b'-'
-                } else {
-                    c.is_ascii_hexdigit()
-                }
-            })
-            && matches!(b[14], b'1'..=b'8')
-            && matches!(b[19], b'8' | b'9' | b'a' | b'b' | b'A' | b'B')
-}
-pub(crate) fn date(s: &str) -> bool {
-    let b = s.as_bytes();
-    if b.len() != 10
-        || b[4] != b'-'
-        || b[7] != b'-'
-        || !b
-            .iter()
-            .enumerate()
-            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
-    {
-        return false;
-    }
-    let year: u32 = s[0..4].parse().unwrap_or(0);
-    let month: usize = s[5..7].parse().unwrap_or(0);
-    let day: u32 = s[8..10].parse().unwrap_or(0);
-    let days = [
-        0,
-        31,
-        if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) {
-            29
-        } else {
-            28
-        },
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    month > 0 && month <= 12 && day > 0 && day <= days[month]
-}
 pub(crate) fn iso_datetime(value: &str) -> bool {
     let Some((day, time)) = value.strip_suffix('Z').and_then(|v| v.split_once('T')) else {
         return false;
@@ -97,51 +53,111 @@ fn bounded(s: &str, min: usize, max: usize) -> bool {
     let n = s.encode_utf16().count();
     n >= min && n <= max
 }
-fn clean(v: &Value, key: &str, min: usize, max: usize) -> Result<String, InvalidData> {
+fn clean<'a>(v: &'a Value, key: &str, min: usize, max: usize) -> Result<&'a str, InvalidData> {
     let s = js_trim(str_field(v, key)?);
     if bounded(s, min, max) {
-        Ok(s.to_owned())
+        Ok(s)
     } else {
         Err(InvalidData)
     }
 }
-fn id(v: &Value, key: &str) -> Result<String, InvalidData> {
-    let s = str_field(v, key)?;
+fn id(s: &str) -> Result<&str, InvalidData> {
     if valid_uuid(s) {
-        Ok(s.to_owned())
+        Ok(s)
     } else {
         Err(InvalidData)
     }
 }
-fn payload(v: &Value) -> Result<Value, InvalidData> {
+#[derive(Clone, Copy)]
+struct PackedIds<'a> {
+    student_id: &'a str,
+    enrollment_id: Option<&'a str>,
+}
+
+// Keep the field order of serde_json::Value's maps for the existing response encoding.
+#[derive(Serialize)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+pub(crate) enum Payload<'a> {
+    Student {
+        active: bool,
+        group: &'a str,
+        kind: &'a str,
+        name: &'a str,
+        student_id: &'a str,
+    },
+    Attendance {
+        date: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        enrollment_id: Option<&'a str>,
+        kind: &'a str,
+        status: Option<&'a str>,
+        student_id: &'a str,
+    },
+    Note {
+        date: &'a str,
+        kind: &'a str,
+        student_id: &'a str,
+        tags: Vec<&'a str>,
+        text: &'a str,
+    },
+    Reversal {
+        kind: &'a str,
+        reason: &'a str,
+        target_id: &'a str,
+    },
+}
+
+fn payload<'a>(v: &'a Value, packed: Option<PackedIds<'a>>) -> Result<Payload<'a>, InvalidData> {
     let kind = str_field(v, "kind")?;
+    let student = || match packed {
+        Some(ids) => Ok(ids.student_id),
+        None => str_field(v, "studentId"),
+    };
     match kind {
-        "student" => Ok(
-            json!({"kind":kind,"studentId":id(v,"studentId")?,"name":clean(v,"name",1,200)?,"group":clean(v,"group",0,100)?,"active":v.get("active").and_then(Value::as_bool).ok_or(InvalidData)?}),
-        ),
+        "student" => Ok(Payload::Student {
+            active: v
+                .get("active")
+                .and_then(Value::as_bool)
+                .ok_or(InvalidData)?,
+            group: clean(v, "group", 0, 100)?,
+            kind,
+            name: clean(v, "name", 1, 200)?,
+            student_id: id(student()?)?,
+        }),
         "attendance" => {
             let day = str_field(v, "date")?;
             if !date(day) {
                 return Err(InvalidData);
             }
-            let status = v.get("status").ok_or(InvalidData)?;
-            if !status.is_null()
-                && !matches!(
-                    status.as_str(),
-                    Some("present" | "absent" | "excused" | "early" | "late")
-                )
-            {
-                return Err(InvalidData);
-            }
-            let mut result =
-                json!({"kind":kind,"studentId":id(v,"studentId")?,"date":day,"status":status});
-            if v.get("enrollmentId").is_some() {
-                result["enrollmentId"] = id(v, "enrollmentId")?.into()
-            }
-            Ok(result)
+            let status = match v.get("status").ok_or(InvalidData)? {
+                Value::Null => None,
+                Value::String(status)
+                    if matches!(
+                        status.as_str(),
+                        "present" | "absent" | "excused" | "early" | "late"
+                    ) =>
+                {
+                    Some(status.as_str())
+                }
+                _ => return Err(InvalidData),
+            };
+            let enrollment_id = match packed {
+                Some(ids) => Some(id(ids.enrollment_id.ok_or(InvalidData)?)?),
+                None => v
+                    .get("enrollmentId")
+                    .map(|value| id(value.as_str().ok_or(InvalidData)?))
+                    .transpose()?,
+            };
+            Ok(Payload::Attendance {
+                date: day,
+                enrollment_id,
+                kind,
+                status,
+                student_id: id(student()?)?,
+            })
         }
         "note" => {
-            let student = str_field(v, "studentId")?;
+            let student = student()?;
             let day = str_field(v, "date")?;
             let tags = v.get("tags").and_then(Value::as_array).ok_or(InvalidData)?;
             if !(student.is_empty() || valid_uuid(student))
@@ -150,56 +166,137 @@ fn payload(v: &Value) -> Result<Value, InvalidData> {
             {
                 return Err(InvalidData);
             }
-            let mut cleaned = Vec::new();
+            let mut cleaned = Vec::with_capacity(tags.len());
             for tag in tags {
                 let s = js_trim(tag.as_str().ok_or(InvalidData)?);
                 if !bounded(s, 1, 60) {
                     return Err(InvalidData);
                 }
-                cleaned.push(s.to_owned());
+                cleaned.push(s);
             }
-            Ok(
-                json!({"kind":kind,"studentId":student,"date":day,"tags":cleaned,"text":clean(v,"text",1,10000)?}),
-            )
+            Ok(Payload::Note {
+                date: day,
+                kind,
+                student_id: student,
+                tags: cleaned,
+                text: clean(v, "text", 1, 10000)?,
+            })
         }
-        "reversal" => {
-            Ok(json!({"kind":kind,"targetId":id(v,"targetId")?,"reason":clean(v,"reason",1,1000)?}))
-        }
+        "reversal" => Ok(Payload::Reversal {
+            kind,
+            reason: clean(v, "reason", 1, 1000)?,
+            target_id: id(str_field(v, "targetId")?)?,
+        }),
         _ => Err(InvalidData),
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Event<'a> {
+    actor: &'a str,
+    client_time: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edit_time: Option<&'a str>,
+    pub(crate) id: &'a str,
+    pub(crate) payload: Payload<'a>,
+    received_at: &'a str,
+}
+
+#[cfg(test)]
+impl<'a> Event<'a> {
+    pub(crate) fn fixture(id: &'a str, payload: Payload<'a>) -> Self {
+        Self {
+            actor: "Fixture teacher",
+            client_time: "2026-01-01T14:00:00.000Z",
+            edit_time: None,
+            id,
+            payload,
+            received_at: "2026-01-01T14:00:00.000Z",
+        }
+    }
+}
+
+fn event<'a>(
+    event_id: &'a str,
+    actor: &'a str,
+    client_time: &'a str,
+    received_at: &'a str,
+    edit_time: Option<&'a str>,
+    raw: &'a Value,
+    packed: Option<PackedIds<'a>>,
+) -> Result<Event<'a>, InvalidData> {
+    let actor = js_trim(actor);
+    if !bounded(actor, 1, 100)
+        || !iso_datetime(client_time)
+        || edit_time.is_some_and(|time| !iso_datetime(time))
+    {
+        return Err(InvalidData);
+    }
+    Ok(Event {
+        actor,
+        client_time,
+        edit_time,
+        id: id(event_id)?,
+        payload: payload(raw, packed)?,
+        received_at,
+    })
+}
+
 pub(crate) fn decode_input(input: &Value) -> Result<Value, InvalidData> {
-    let client_time = str_field(input, "clientTime")?;
-    if !iso_datetime(client_time) {
-        return Err(InvalidData);
-    }
-    let edit_time = input.get("editTime");
-    if edit_time.is_some_and(|v| !v.as_str().is_some_and(iso_datetime)) {
-        return Err(InvalidData);
-    }
-    let mut event = json!({
-        "id": id(input, "id")?,
-        "actor": clean(input, "actor", 1, 100)?,
-        "clientTime": client_time,
-        "receivedAt": str_field(input, "receivedAt")?,
-        "payload": payload(input.get("payload").ok_or(InvalidData)?)?,
-    });
-    if let Some(edit_time) = edit_time {
-        event["editTime"] = edit_time.clone();
-    }
-    Ok(event)
+    let edit_time = input
+        .get("editTime")
+        .map(|value| value.as_str().ok_or(InvalidData))
+        .transpose()?;
+    serde_json::to_value(event(
+        str_field(input, "id")?,
+        str_field(input, "actor")?,
+        str_field(input, "clientTime")?,
+        str_field(input, "receivedAt")?,
+        edit_time,
+        input.get("payload").ok_or(InvalidData)?,
+        None,
+    )?)
+    .map_err(|_| InvalidData)
+}
+
+fn row_event<'a>(
+    row: &'a Row,
+    raw: &'a Value,
+    packed: Option<PackedIds<'a>>,
+) -> Result<Event<'a>, Error> {
+    Ok(event(
+        row.try_get("id")?,
+        row.try_get("actor")?,
+        row.try_get("client_time")?,
+        row.try_get("received_at")?,
+        None,
+        raw,
+        packed,
+    )?)
 }
 
 pub(crate) fn decode_event(row: &Row) -> Result<Value, Error> {
-    let event_id: String = row.try_get("id")?;
-    let actor: String = row.try_get("actor")?;
-    let client_time: String = row.try_get("client_time")?;
-    let received_at: String = row.try_get("received_at")?;
     let raw: Value = row.try_get("payload")?;
-    Ok(decode_input(
-        &json!({"id":event_id,"actor":actor,"clientTime":client_time,"receivedAt":received_at,"payload":raw}),
-    )?)
+    Ok(serde_json::to_value(row_event(row, &raw, None)?)?)
+}
+
+pub(crate) fn packed_row_event<'a>(row: &'a Row, raw: &'a Value) -> Result<Event<'a>, Error> {
+    let packed = if row.try_get("payload_packed")? {
+        Some(PackedIds {
+            student_id: row.try_get("packed_student_id")?,
+            enrollment_id: row.try_get("packed_enrollment_id")?,
+        })
+    } else {
+        None
+    };
+    row_event(row, raw, packed)
+}
+
+pub(crate) fn write_notebook_event(out: &mut impl Write, row: &Row) -> Result<(), Error> {
+    let raw: Value = row.try_get("payload")?;
+    serde_json::to_writer(out, &packed_row_event(row, &raw)?)?;
+    Ok(())
 }
 
 pub(crate) fn project(events: &[Value], courses: &HashMap<String, String>) -> Vec<Value> {
@@ -278,9 +375,143 @@ pub(crate) async fn student_attendance(
     )
 }
 
+pub(crate) async fn attach_student_courses(
+    tx: &Transaction<'_>,
+    student_id: &str,
+    body: &mut Value,
+    session_dates: BTreeMap<String, Vec<String>>,
+) -> Result<(), Error> {
+    let rows = tx
+        .query(
+            "SELECT course_id, name, open, flagged, enrollment_id, points_enabled, enrolled FROM (SELECT c.id::text AS course_id, c.name, c.open, c.points_enabled, (c.global_default AND c.open) AS flagged, ce.id::text AS enrollment_id, ce.active AS enrolled FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.student_id = $1::text::uuid UNION ALL SELECT c.id::text, c.name, c.open, c.points_enabled, true, NULL::text, false FROM courses c WHERE c.global_default AND c.open AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id = c.id AND ce.student_id = $1::text::uuid)) listed ORDER BY name, course_id",
+            &[&student_id],
+        )
+        .await?;
+    let mut enrollment_courses = HashMap::new();
+    let mut courses = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let course_id: String = row.get("course_id");
+        let name: String = row.get("name");
+        if let Some(enrollment_id) = row.get::<_, Option<String>>("enrollment_id") {
+            enrollment_courses.insert(enrollment_id, (course_id.clone(), name.clone()));
+        }
+        let mut course = json!({
+            "id": course_id,
+            "name": name,
+            "open": row.get::<_, bool>("open"),
+            "enrolled": row.get::<_, bool>("enrolled"),
+        });
+        if !row.get::<_, bool>("points_enabled") {
+            course["pointsEnabled"] = json!(false);
+        }
+        if row.get::<_, bool>("flagged") {
+            course["globalDefault"] = json!(true);
+        }
+        courses.push(course);
+    }
+    if let Some(entries) = body.get_mut("attendance").and_then(Value::as_array_mut) {
+        for entry in entries.iter_mut() {
+            if let Some((course_id, _)) = entry
+                .get("enrollmentId")
+                .and_then(Value::as_str)
+                .and_then(|id| enrollment_courses.get(id))
+            {
+                entry["courseId"] = json!(course_id);
+            }
+        }
+        let recorded: HashSet<_> = entries
+            .iter()
+            .filter_map(|entry| Some((entry["enrollmentId"].as_str()?, entry["date"].as_str()?)))
+            .collect();
+        let mut inferred = Vec::new();
+        for (enrollment_id, dates) in session_dates {
+            let Some((course_id, name)) = enrollment_courses.get(&enrollment_id) else {
+                continue;
+            };
+            for date in dates {
+                if !recorded.contains(&(enrollment_id.as_str(), date.as_str())) {
+                    inferred.push(json!({
+                        "date": date,
+                        "status": "absent",
+                        "enrollmentId": enrollment_id,
+                        "course": name,
+                        "courseId": course_id,
+                    }));
+                }
+            }
+        }
+        entries.extend(inferred);
+    }
+    body["courses"] = Value::Array(courses);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_attendance_stream_matches_canonical_json() {
+        let student = "00000000-0000-4000-8000-000000000001";
+        let enrollment = "00000000-0000-4000-8000-000000000002";
+        let event_id = "00000000-0000-4000-8000-000000000003";
+        let time = "2026-01-01T14:00:00.000Z";
+        let day = "2026-01-01";
+        let packed = PackedIds {
+            student_id: student,
+            enrollment_id: Some(enrollment),
+        };
+        for status in [json!("late"), json!("early"), json!("excused"), Value::Null] {
+            let raw = json!({"kind":"attendance","date":day,"status":status});
+            let expected = json!({
+                "actor": "Fixture teacher",
+                "clientTime": time,
+                "id": event_id,
+                "payload": {
+                    "date": day,
+                    "enrollmentId": enrollment,
+                    "kind": "attendance",
+                    "status": status,
+                    "studentId": student,
+                },
+                "receivedAt": time,
+            });
+            let validated = event(
+                event_id,
+                " Fixture teacher ",
+                time,
+                time,
+                None,
+                &raw,
+                Some(packed),
+            )
+            .unwrap();
+            assert_eq!(
+                serde_json::to_string(&validated).unwrap(),
+                expected.to_string()
+            );
+            let mut legacy = expected;
+            legacy["payload"]
+                .as_object_mut()
+                .unwrap()
+                .remove("enrollmentId");
+            legacy["editTime"] = json!(time);
+            assert_eq!(decode_input(&legacy).unwrap(), legacy);
+        }
+        assert!(payload(&json!({"kind":"attendance","date":day}), Some(packed)).is_err());
+        let raw = json!({"kind":"attendance","date":day,"status":null});
+        assert!(
+            payload(
+                &raw,
+                Some(PackedIds {
+                    enrollment_id: None,
+                    ..packed
+                })
+            )
+            .is_err()
+        );
+    }
+
     #[test]
     fn projection_resolves_reversals_clears_and_scopes() {
         let e = |id: &str, payload: Value| json!({"id":id,"payload":payload});
@@ -308,6 +539,12 @@ mod tests {
                 json!({"date":"2026-01-01","status":"excused","enrollmentId":"c","course":"Course"})
             ]
         );
-        assert!(payload(&json!({"kind":"attendance","studentId":"bad","date":"2026-01-01","status":"present"})).is_err());
+        assert!(
+            payload(
+                &json!({"kind":"attendance","studentId":"bad","date":"2026-01-01","status":"present"}),
+                None
+            )
+            .is_err()
+        );
     }
 }

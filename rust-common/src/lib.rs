@@ -1,7 +1,23 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
 use std::collections::HashMap;
 
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
+pub mod ids;
+
+pub const SITE_NAME_EN: &str = env!("SITE_NAME_EN");
+pub const SITE_NAME_AR: &str = env!("SITE_NAME_AR");
+
+pub fn site_html(template: &str) -> String {
+    template
+        .replace("__SITE_NAME_EN__", SITE_NAME_EN)
+        .replace("__SITE_NAME_AR__", SITE_NAME_AR)
+        .replace("__SITE_PALETTE__", env!("SITE_PALETTE"))
+}
 mod student_name;
 pub use student_name::{
     father_names_compatible, is_one_letter_apart, normalize_name_key, student_name_keys,

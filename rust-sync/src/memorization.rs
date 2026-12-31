@@ -6,6 +6,20 @@ use crate::{
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
+pub(crate) const RECORD: &str = "/api/memorization/record";
+pub(crate) const TELEGRAM_STATUS: &str = "/mcp/teacher-memorization";
+pub(crate) const AWQAF: &str = "/mcp/awqaf-assessments";
+
+// Course Points starts at 10 per page. Its editable factors apply only to that view and export.
+const DEFAULT_POINTS_PER_PAGE: u32 = 10;
+
+mod coverage;
+
+#[cfg(test)]
+mod coverage_tests;
+#[cfg(test)]
+mod groups_tests;
+
 fn uuid<'a>(v: &'a Value, key: &str) -> Result<&'a str, Error> {
     v.get(key)
         .and_then(Value::as_str)
@@ -59,10 +73,96 @@ async fn enrollment(tx: &Transaction<'_>, student: &str, id: Option<&str>) -> Re
 const EFFECTIVE: &str = r#"
     SELECT DISTINCT ON ((payload->>'page')::int)
         id::text, (payload->>'page')::int AS page, payload->>'memorizedOn' AS day,
-        enrollment_id::text AS enrollment, COALESCE((payload->>'removed')::boolean,false) AS removed
+        enrollment_id::text AS enrollment, COALESCE((payload->>'removed')::boolean,false) AS removed,
+        NULLIF(payload->'parts','null'::jsonb), COALESCE((payload->>'partial')::boolean,false), payload->>'operationId'
     FROM events
     WHERE student_id=$1::text::uuid AND payload->>'kind' IN ('memorization','memorization_correction')
     ORDER BY (payload->>'page')::int, sequence DESC"#;
+
+pub(crate) async fn achievements(tx: &Transaction<'_>, student: &str) -> Result<Value, Error> {
+    let pages: Vec<i32> = tx
+        .query(EFFECTIVE, &[&student])
+        .await?
+        .iter()
+        .filter(|row| !row.get::<_, bool>(4) && !row.get::<_, bool>(6))
+        .map(|row| row.get(1))
+        .collect();
+    let assessments: Vec<Value> = tx
+        .query(
+            "SELECT jsonb_build_object('date', payload->>'date', 'sabr', payload->>'sabr',
+                                   'mark', COALESCE(payload->>'mark', ''))
+         FROM events WHERE student_id=$1::text::uuid AND payload->>'kind'='cst'
+         ORDER BY payload->>'date' DESC, sequence DESC",
+            &[&student],
+        )
+        .await?
+        .iter()
+        .map(|row| row.get(0))
+        .collect();
+    Ok(json!({"pages": pages, "assessments": assessments}))
+}
+
+pub(crate) async fn telegram_status(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    v: &Value,
+) -> Result<Value, Error> {
+    strict(v, &["courseId", "date"])?;
+    let course = uuid(v, "courseId")?;
+    let day = v["date"]
+        .as_str()
+        .filter(|day| date(day))
+        .ok_or(Error::Invalid)?;
+    let rows = tx
+        .query(
+            "WITH members AS (
+            SELECT s.id AS student_id, e.id AS enrollment_id
+            FROM students s
+            JOIN course_enrollments e ON e.student_id=s.id AND e.active
+            JOIN courses c ON c.id=e.course_id AND c.open
+            WHERE c.id=$1::text::uuid AND s.teacher_id=$2::text::uuid
+              AND s.active AND s.deleted_at IS NULL
+         ), effective AS (
+            SELECT DISTINCT ON (e.student_id, (e.payload->>'page')::int)
+                e.enrollment_id, m.enrollment_id AS member_enrollment, e.payload
+            FROM events e JOIN members m ON m.student_id=e.student_id
+            WHERE e.payload->>'kind' IN ('memorization','memorization_correction')
+            ORDER BY e.student_id, (e.payload->>'page')::int, e.sequence DESC
+         )
+         SELECT DISTINCT enrollment_id::text FROM effective
+         WHERE enrollment_id=member_enrollment AND payload->>'memorizedOn'=$3
+           AND payload->>'removed' IS DISTINCT FROM 'true' AND payload->>'partial' IS DISTINCT FROM 'true'",
+            &[&course, &grant.id(), &day],
+        )
+        .await?;
+    let recorded: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
+    Ok(json!({
+        "recordedEnrollmentIds": recorded,
+        "pointsPerPage": DEFAULT_POINTS_PER_PAGE,
+    }))
+}
+
+pub(crate) async fn record_telegram(
+    tx: &Transaction<'_>,
+    actor: &str,
+    grant: &Grant,
+    v: &Value,
+) -> Result<(), Error> {
+    strict(
+        v,
+        &[
+            "id",
+            "studentId",
+            "fromPage",
+            "toPage",
+            "memorizedOn",
+            "enrollmentId",
+        ],
+    )?;
+    uuid(v, "enrollmentId")?;
+    write(tx, RECORD, actor, grant, v).await?;
+    Ok(())
+}
 
 pub(crate) async fn groups(
     tx: &Transaction<'_>,
@@ -70,18 +170,24 @@ pub(crate) async fn groups(
     course: Option<&str>,
 ) -> Result<Value, Error> {
     let teacher = (!grant.all_students()).then_some(grant.id());
+    let members = if course.is_some() {
+        "LEFT JOIN course_enrollments e ON e.course_id = g.course_id AND e.group_id = g.id AND e.active
+         LEFT JOIN students s ON s.id = e.student_id AND s.deleted_at IS NULL"
+    } else {
+        "LEFT JOIN students s ON s.group_id = g.id"
+    };
     let rows = tx
         .query(
-            "SELECT g.id::text, g.name, g.teacher_id::text, t.name,
+            &format!("SELECT g.id::text, g.name, g.teacher_id::text, t.name,
                 COALESCE(array_agg(s.id::text ORDER BY s.name, s.id)
-                    FILTER (WHERE s.id IS NOT NULL), ARRAY[]::text[]), g.course_id::text, c.name
+                    FILTER (WHERE s.id IS NOT NULL), ARRAY[]::text[]), g.course_id::text, c.name, g.xmin::text
          FROM groups g JOIN courses c ON c.id=g.course_id LEFT JOIN teachers t ON t.id = g.teacher_id
-         LEFT JOIN students s ON s.group_id = g.id
+         {members}
            AND ($2::text IS NULL OR (s.active AND s.teacher_id = $2::text::uuid))
          WHERE ($1::text IS NULL OR g.course_id = $1::text::uuid)
-         GROUP BY g.id, t.name, c.name
+         GROUP BY g.id, t.name, c.name, g.xmin::text
          HAVING $2::text IS NULL OR count(s.id) > 0
-         ORDER BY c.name, g.name, g.id",
+         ORDER BY c.name, g.name, g.id"),
             &[&course, &teacher],
         )
         .await?;
@@ -96,6 +202,7 @@ pub(crate) async fn groups(
                 "studentIds": row.get::<_, Vec<String>>(4),
                 "courseId": row.get::<_, String>(5),
                 "courseName": row.get::<_, String>(6),
+                "revision": row.get::<_,String>(7),
             })
         })
         .collect();
@@ -115,22 +222,7 @@ pub(crate) async fn groups(
             .into_iter()
             .collect()
     };
-    let mut result = json!({ "groups": groups, "courses": courses });
-    if let Some(course) = course {
-        let other_course_students: Vec<_> = tx
-            .query(
-                "SELECT s.id::text FROM students s JOIN groups g ON g.id=s.group_id
-                 WHERE g.course_id <> $1::text::uuid
-                   AND ($2::text IS NULL OR (s.active AND s.teacher_id=$2::text::uuid))",
-                &[&course, &teacher],
-            )
-            .await?
-            .iter()
-            .map(|row| row.get::<_, String>(0))
-            .collect();
-        result["otherCourseStudentIds"] = json!(other_course_students);
-    }
-    Ok(result)
+    Ok(json!({ "groups": groups, "courses": courses }))
 }
 pub(crate) async fn group_write(
     tx: &Transaction<'_>,
@@ -142,7 +234,26 @@ pub(crate) async fn group_write(
         &[],
     )
     .await?;
-    if path.ends_with("/save") {
+    if path == "/api/groups/enrollments" {
+        strict(v, &["courseId", "studentIds", "groupId"])?;
+        let course = uuid(v, "courseId")?;
+        let group = optional_uuid(v, "groupId")?;
+        let mut students = v["studentIds"]
+            .as_array()
+            .filter(|ids| !ids.is_empty())
+            .ok_or(Error::Invalid)?
+            .iter()
+            .map(|id| {
+                id.as_str()
+                    .filter(|id| valid_uuid(id))
+                    .map(str::to_ascii_lowercase)
+                    .ok_or(Error::Invalid)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        students.sort_unstable();
+        students.dedup();
+        assign_enrollment_group(tx, course, &students, group).await?;
+    } else if path.ends_with("/save") {
         strict(v, &["id", "name", "teacherId", "courseId"])?;
         let id = uuid(v, "id")?;
         let teacher = optional_uuid(v, "teacherId")?;
@@ -158,7 +269,8 @@ pub(crate) async fn group_write(
                  WHERE t.id=$1::text::uuid AND t.archived_at IS NULL
                    AND t.id <> 'f496b5a5-6fd8-4c21-8c1b-7301e27b6f79'::uuid
                    AND NOT EXISTS (SELECT 1 FROM app_accounts a WHERE a.teacher_id=t.id AND a.role='administrator')
-                   AND (t.auth_user_id LIKE 'ashbal:workbook-seed:%' OR t.auth_user_id LIKE 'ashbal:roster-teacher:%'
+                   AND (((t.auth_user_id LIKE 'ashbal:workbook-seed:%' OR t.auth_user_id LIKE 'ashbal:roster-teacher:%')
+                     AND NOT EXISTS (SELECT 1 FROM app_accounts a WHERE a.teacher_id=t.id))
                      OR EXISTS (SELECT 1 FROM groups g WHERE g.id=$2::text::uuid AND g.teacher_id=t.id)
                      OR (t.active AND (t.expires_at IS NULL OR t.expires_at>now())
                          AND EXISTS (SELECT 1 FROM app_accounts a WHERE a.teacher_id=t.id AND a.role='teacher'
@@ -180,7 +292,14 @@ pub(crate) async fn group_write(
         {
             return Err(Error::Invalid);
         }
-        tx.execute("INSERT INTO groups(id,name,teacher_id,course_id) VALUES($1::text::uuid,$2,$3::text::uuid,$4::text::uuid) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,teacher_id=EXCLUDED.teacher_id,course_id=EXCLUDED.course_id", &[&id,&name,&teacher,&course]).await?;
+        if tx.execute(
+            "INSERT INTO groups(id,name,teacher_id,course_id) VALUES($1::text::uuid,$2,$3::text::uuid,$4::text::uuid)
+             ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,teacher_id=EXCLUDED.teacher_id
+             WHERE groups.course_id=EXCLUDED.course_id",
+            &[&id,&name,&teacher,&course],
+        ).await? == 0 {
+            return Err(Error::Conflict);
+        }
         tx.query_one("SELECT pg_notify('wartaq_workspace_changed', '')", &[])
             .await?;
     } else if path.ends_with("/remove") {
@@ -193,36 +312,31 @@ pub(crate) async fn group_write(
         .await?;
         tx.execute("DELETE FROM groups WHERE id=$1::text::uuid", &[&id])
             .await?;
+    } else if v.get("courseId").is_some() {
+        strict(v, &["studentId", "groupId", "courseId"])?;
+        let course = uuid(v, "courseId")?;
+        let student = uuid(v, "studentId")?.to_ascii_lowercase();
+        let group = optional_uuid(v, "groupId")?;
+        assign_enrollment_group(tx, course, &[student], group).await?;
     } else {
-        let course = if v.get("courseId").is_some() {
-            strict(v, &["studentId", "groupId", "courseId"])?;
-            Some(uuid(v, "courseId")?)
-        } else {
-            strict(v, &["studentId", "groupId"])?;
-            None
-        };
+        strict(v, &["studentId", "groupId"])?;
         let student = uuid(v, "studentId")?;
         let group = optional_uuid(v, "groupId")?;
-        if let Some(g) = group {
-            if tx
+        if let Some(g) = group
+            && tx
                 .query_opt(
-                    "SELECT id FROM groups WHERE id=$1::text::uuid
-                     AND ($2::text IS NULL OR course_id=$2::text::uuid) FOR SHARE",
-                    &[&g, &course],
+                    "SELECT id FROM groups WHERE id=$1::text::uuid FOR SHARE",
+                    &[&g],
                 )
                 .await?
                 .is_none()
-            {
-                return Err(Error::Invalid);
-            }
+        {
+            return Err(Error::Invalid);
         }
         if tx
             .execute(
-                "UPDATE students SET group_id=$2::text::uuid WHERE id=$1::text::uuid
-                 AND ($3::text IS NULL OR group_id IS NULL OR group_id IN (
-                     SELECT id FROM groups WHERE course_id=$3::text::uuid
-                 ))",
-                &[&student, &group, &course],
+                "UPDATE students SET group_id=$2::text::uuid WHERE id=$1::text::uuid",
+                &[&student, &group],
             )
             .await?
             == 0
@@ -231,6 +345,44 @@ pub(crate) async fn group_write(
         }
     }
     Ok(json!({"ok":true}))
+}
+
+async fn assign_enrollment_group(
+    tx: &Transaction<'_>,
+    course: &str,
+    students: &[String],
+    group: Option<&str>,
+) -> Result<(), Error> {
+    if let Some(group) = group
+        && tx
+            .query_opt(
+                "SELECT id FROM groups WHERE id=$1::text::uuid AND course_id=$2::text::uuid FOR KEY SHARE",
+                &[&group, &course],
+            )
+            .await?
+            .is_none()
+    {
+        return Err(Error::Invalid);
+    }
+    let matched: i64 = tx
+        .query_one(
+            "WITH members AS (
+                SELECT e.id FROM course_enrollments e JOIN students s ON s.id=e.student_id
+                WHERE e.course_id=$1::text::uuid AND e.student_id=ANY(SELECT unnest($2::text[])::uuid)
+                  AND e.active AND s.deleted_at IS NULL
+                ORDER BY e.id FOR NO KEY UPDATE OF e
+             ), saved AS (
+                UPDATE course_enrollments e SET group_id=$3::text::uuid FROM members m
+                WHERE e.id=m.id AND e.group_id IS DISTINCT FROM $3::text::uuid
+             ) SELECT count(*) FROM members",
+            &[&course, &students, &group],
+        )
+        .await?
+        .get(0);
+    if matched != students.len() as i64 {
+        return Err(Error::Conflict);
+    }
+    Ok(())
 }
 pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Result<Value, Error> {
     let params: Vec<_> = url::form_urlencoded::parse(query.as_bytes()).collect();
@@ -242,13 +394,23 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         "studentId" => {
             scope(tx, grant, id, false).await?;
             let rows = tx.query(EFFECTIVE, &[&id]).await?;
-            let pages:Vec<_>=rows.iter().filter(|r| !r.get::<_,bool>(4)).map(|r| json!({"id":r.get::<_,String>(0),"page":r.get::<_,i32>(1),"memorizedOn":r.get::<_,String>(2),"enrollmentId":r.get::<_,Option<String>>(3)})).collect();
+            let (partials, pages): (Vec<_>, Vec<_>) = rows
+                .iter()
+                .filter(|r| !r.get::<_, bool>(4))
+                .map(|r| {
+                    let mut record = coverage::snapshot(r);
+                    record["id"] = json!(r.get::<_, String>(0));
+                    record
+                })
+                .partition(|r| r["partial"] == true);
             let rows=tx.query("SELECT e.id::text,c.id::text,c.name,e.active,c.open FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1::text::uuid UNION ALL SELECT ashbal_provisional_enrollment(c.id,s.id)::text,c.id::text,c.name,true,c.open FROM courses c JOIN students s ON s.id=$1::text::uuid WHERE s.active AND c.open AND NOT c.requires_enrollment AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id=s.id AND e.course_id=c.id) ORDER BY 3,2", &[&id]).await?;
             Ok(
-                json!({"pages":pages,"enrollments":rows.iter().map(|r| json!({"id":r.get::<_,String>(0),"courseId":r.get::<_,String>(1),"name":r.get::<_,String>(2),"active":r.get::<_,bool>(3),"open":r.get::<_,bool>(4)})).collect::<Vec<_>>()}),
+                json!({"pages":pages,"partials":partials,"enrollments":rows.iter().map(|r| json!({"id":r.get::<_,String>(0),"courseId":r.get::<_,String>(1),"name":r.get::<_,String>(2),"active":r.get::<_,bool>(3),"open":r.get::<_,bool>(4)})).collect::<Vec<_>>()}),
             )
         }
         "courseId" if grant.is_admin() => {
+            // A later correction can move credit out of this course. Pick the latest
+            // event per page across all enrollments before checking its credit.
             let rows=tx.query(
                 "WITH members AS (
                     SELECT e.student_id, e.id FROM course_enrollments e WHERE e.course_id=$1::text::uuid
@@ -258,26 +420,34 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                     WHERE s.active AND c.open AND NOT c.requires_enrollment
                       AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.student_id=s.id AND e.course_id=c.id)
                  )
-                 SELECT s.id::text, s.name, m.id::text,
-                        public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
+                 SELECT s.id::text, s.name,
+                        ARRAY(
+                            SELECT page FROM (
+                                SELECT DISTINCT ON ((payload->>'page')::int)
+                                       (payload->>'page')::int AS page, enrollment_id, payload
+                                FROM events
+                                WHERE student_id=m.student_id
+                                  AND payload->>'kind' IN ('memorization','memorization_correction')
+                                ORDER BY (payload->>'page')::int, sequence DESC
+                            ) latest
+                            WHERE enrollment_id=m.id
+                              AND NOT COALESCE((payload->>'removed')::boolean,false)
+                              AND NOT COALESCE((payload->>'partial')::boolean,false)
+                            ORDER BY page
+                        ),
+                        public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year), s.first_name, s.last_name
                  FROM members m JOIN students s ON s.id=m.student_id ORDER BY s.name,s.id",
                 &[&id],
             ).await?;
-            let mut students = Vec::new();
+            let mut students = Vec::with_capacity(rows.len());
             for row in rows {
-                let student: String = row.get(0);
-                let eid: String = row.get(2);
-                let pages = tx
-                    .query(EFFECTIVE, &[&student])
-                    .await?
-                    .iter()
-                    .filter(|r| {
-                        !r.get::<_, bool>(4)
-                            && r.get::<_, Option<String>>(3).as_deref() == Some(&eid)
-                    })
-                    .map(|r| r.get::<_, i32>(1))
-                    .collect::<Vec<_>>();
-                let mut student = json!({"id":student,"name":row.get::<_,String>(1),"pages":pages});
+                let mut student = json!({
+                    "id":row.get::<_,String>(0),
+                    "name":row.get::<_,String>(1),
+                    "pages":row.get::<_,Vec<i32>>(2),
+                    "firstName":row.get::<_,Option<String>>(4),
+                    "lastName":row.get::<_,Option<String>>(5),
+                });
                 if let Some(qualifier) = row.get::<_, Option<String>>(3) {
                     student["nameQualifier"] = json!(qualifier);
                 }
@@ -325,8 +495,14 @@ pub(crate) async fn write(
             "memorizedOn",
             "enrollmentId",
         ];
+        if v.get("surah").is_some() {
+            keys.push("surah");
+        }
         if has_teacher {
             keys.push("teacherId");
+        }
+        if v.get("verses").is_some() && v.get("surah").is_none() {
+            keys.push("verses");
         }
         strict(v, &keys)?;
         let teacher = if has_teacher {
@@ -349,34 +525,77 @@ pub(crate) async fn write(
             .filter(|d| date(d))
             .ok_or(Error::Invalid)?;
         let en = optional_uuid(v, "enrollmentId")?;
+        if en.is_none() && !grant.is_admin() {
+            return Err(Error::Forbidden);
+        }
         enrollment(tx, student, en).await?;
+        if let Some(verses) = v.get("verses") {
+            strict(verses, &["surah", "from", "to"])?;
+            let counts: Vec<u64> =
+                serde_json::from_str(include_str!("../../shared/verseCounts.json"))
+                    .expect("verse counts");
+            let surah = verses["surah"]
+                .as_u64()
+                .filter(|n| (1..=114).contains(n))
+                .ok_or(Error::Invalid)?;
+            let start = verses["from"].as_u64().ok_or(Error::Invalid)?;
+            let end = verses["to"].as_u64().ok_or(Error::Invalid)?;
+            if start == 0 || start > end || end > counts[surah as usize - 1] {
+                return Err(Error::Invalid);
+            }
+            let receipt = json!({"kind":"memorization_receipt","request":v,"verses":verses,"memorizedOn":day});
+            let instructor = teacher.unwrap_or(grant.id());
+            tx.execute("INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid,$5,now(),$6)", &[&id,&instructor,&student,&en,&actor,&receipt]).await?;
+            return Ok(json!({"ok":true}));
+        }
         let existing = tx.query(EFFECTIVE, &[&student]).await?;
-        if existing
+        let surah = coverage::validate(v, from as i32, to as i32)?;
+        let mut changes = Vec::new();
+        let mut before = Vec::new();
+        let mut records = existing
             .iter()
-            .any(|r| !r.get::<_, bool>(4) && (from..=to).contains(&i64::from(r.get::<_, i32>(1))))
-        {
+            .filter(|r| !r.get::<_, bool>(4))
+            .map(|r| (r.get::<_, i32>(1), coverage::snapshot(r)))
+            .collect::<std::collections::HashMap<_, _>>();
+        for page in from as i32..=to as i32 {
+            let old = records.remove(&page);
+            if let Some(mut updated) = coverage::add(page, old.as_ref(), surah, day, en) {
+                updated["kind"] = json!("memorization");
+                updated["operationId"] = json!(id);
+                changes.push(updated);
+                before.push(
+                    old.unwrap_or_else(|| json!({"page":page,"removed":true,"memorizedOn":day})),
+                );
+            }
+        }
+        if changes.is_empty() {
             return Err(Error::Conflict);
         }
-        let receipt = json!({"kind":"memorization_receipt","request":v});
+        let receipt = json!({"kind":"memorization_receipt","request":v,"before":before});
         tx.execute("INSERT INTO events(id,teacher_id,student_id,actor,client_time,payload) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),$5)", &[&id,&grant.id(),&student,&actor,&receipt]).await?;
-        let instructor = teacher.unwrap_or(grant.id());
-        tx.execute(
-            "INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload)
-             SELECT gen_random_uuid(),$1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),
-                    jsonb_build_object('kind','memorization','page',page,'memorizedOn',$5::text)
-             FROM generate_series($6::bigint,$7::bigint) AS pages(page)",
-            &[&instructor, &student, &en, &actor, &day, &from, &to],
-        )
-        .await?;
+        coverage::append(tx, teacher.unwrap_or(grant.id()), student, actor, changes).await?;
+    } else if v["kind"] == "undo" {
+        coverage::undo(tx, grant.id(), student, actor, v).await?;
     } else {
         let kind = v["kind"].as_str().ok_or(Error::Invalid)?;
-        if kind == "remove" {
-            strict(v, &["id", "studentId", "eventId", "kind"])?
-        } else if kind == "credit" {
-            strict(v, &["id", "studentId", "eventId", "kind", "enrollmentId"])?
-        } else {
+        let mut keys = vec!["id", "studentId", "eventId", "kind"];
+        if kind == "credit" {
+            keys.push("enrollmentId")
+        } else if kind != "remove" {
             return Err(Error::Invalid);
         }
+        let surah = if let Some(value) = v.get("surah") {
+            keys.push("surah");
+            Some(
+                value
+                    .as_u64()
+                    .filter(|n| (1..=114).contains(n))
+                    .ok_or(Error::Invalid)? as usize,
+            )
+        } else {
+            None
+        };
+        strict(v, &keys)?;
         let target = uuid(v, "eventId")?;
         let rows = tx.query(EFFECTIVE, &[&student]).await?;
         let row = rows
@@ -384,12 +603,20 @@ pub(crate) async fn write(
             .find(|r| r.get::<_, String>(0) == target && !r.get::<_, bool>(4))
             .ok_or(Error::Conflict)?;
         let en = if kind == "credit" {
-            optional_uuid(v, "enrollmentId")?
+            let credit = optional_uuid(v, "enrollmentId")?;
+            if credit.is_none() && !grant.is_admin() {
+                return Err(Error::Forbidden);
+            }
+            credit
         } else {
             None
         };
         enrollment(tx, student, en).await?;
-        let payload = json!({"kind":"memorization_correction","page":row.get::<_,i32>(1),"memorizedOn":row.get::<_,String>(2),"enrollmentId":en,"removed":kind=="remove","targetId":target,"request":v});
+        let mut payload = coverage::correct(row, kind == "remove", en, surah)?;
+        payload["kind"] = json!("memorization_correction");
+        payload["targetId"] = json!(target);
+        payload["request"] = v.clone();
+        let en = payload["enrollmentId"].as_str();
         tx.execute("INSERT INTO events(id,teacher_id,student_id,enrollment_id,actor,client_time,payload) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid,$5,now(),$6)", &[&id,&grant.id(),&student,&en,&actor,&payload]).await?;
     }
     Ok(json!({"ok":true}))
@@ -451,6 +678,32 @@ pub(crate) async fn points_options(tx: &Transaction<'_>, grant: &Grant) -> Resul
         })
         .collect();
     Ok(json!({"students":students,"teachers":teachers,"enrollments":enrollments}))
+}
+
+pub(crate) async fn record_awqaf(
+    tx: &Transaction<'_>,
+    actor: &str,
+    grant: &Grant,
+    input: &Value,
+) -> Result<Value, Error> {
+    strict(input, &["records"])?;
+    let records = input["records"]
+        .as_array()
+        .filter(|rows| (1..=20).contains(&rows.len()))
+        .ok_or(Error::Invalid)?;
+    // Take student locks in a consistent order across concurrent batches.
+    let mut students = std::collections::BTreeMap::new();
+    for record in records {
+        uuid(record, "enrollmentId")?;
+        let student = uuid(record, "studentId")?.to_ascii_lowercase();
+        if students.insert(student, record).is_some() {
+            return Err(Error::Invalid);
+        }
+    }
+    for record in students.values() {
+        points_write(tx, "/api/points/cst", actor, grant, record).await?;
+    }
+    Ok(json!({"saved":records.len()}))
 }
 
 pub(crate) async fn points_write(
@@ -530,7 +783,12 @@ pub(crate) async fn points_write(
     if let Some(teacher) = teacher {
         approved_teacher(tx, teacher).await?;
     }
-    enrollment(tx, student, course_credit).await?;
+    // Honor exact retries of legacy entries above, but require a course for new awards.
+    let credit = course_credit.ok_or(Error::Invalid)?;
+    enrollment(tx, student, Some(credit)).await?;
+    if tx.query_opt("SELECT 1 FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.id=$1::text::uuid AND c.points_enabled FOR SHARE OF c", &[&credit]).await?.is_none() {
+        return Err(Error::Forbidden);
+    }
     let instructor = teacher.unwrap_or(grant.id());
     let inserted = tx.execute("INSERT INTO events(id,teacher_id,student_id,actor,client_time,payload,enrollment_id) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),$5,$6::text::uuid) ON CONFLICT (id) DO NOTHING", &[&id,&instructor,&student,&actor,&payload,&course_credit]).await?;
     if inserted == 0 {

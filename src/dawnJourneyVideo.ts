@@ -34,6 +34,7 @@ const palette = {
   date: '#ffda8f',
   text: '#f0f2d9',
   loss: '#c5d9ce',
+  gain: '#b8e3cc',
   first: '#f9fff3',
   repeat: '#bceba5',
   streak: '#66e86a',
@@ -151,7 +152,7 @@ function dawnPainter({
     context.fillText(`${number.format(day + 1)} / ${number.format(days.length)}`, width - textX, 68)
 
     context.save()
-    context.translate(width / 2 - center * zoom, 66 + 200 - 200 * zoom)
+    context.translate(width / 2 - center * zoom, 122 - layout.dateY * zoom)
     context.scale(zoom, zoom)
     context.beginPath()
     context.moveTo(days[0].x, layout.markerY)
@@ -164,7 +165,7 @@ function dawnPainter({
 
     context.textAlign = 'center'
     for (let stop = Math.max(0, day - 3); stop <= day; stop++) {
-      const { x, present } = days[stop]
+      const { x, present, joinedAtStop } = days[stop]
       if (x + layout.platformWidth / 2 < left || x - layout.platformWidth / 2 > right) continue
       context.globalAlpha = stop === day ? reveal : 1
       context.beginPath()
@@ -194,6 +195,15 @@ function dawnPainter({
       context.font = '650 16px sans-serif'
       context.fillStyle = palette.text
       context.fillText(countCopy.present(number.format(present)), x, layout.countY)
+      if (joinedAtStop > 0) {
+        const label = countCopy.joined(number.format(joinedAtStop))
+        context.font = '650 12px sans-serif'
+        const halfLabel = context.measureText(label).width / 2
+        if (x - halfLabel >= left && x + halfLabel <= right) {
+          context.fillStyle = palette.gain
+          context.fillText(label, x, layout.gainY)
+        }
+      }
 
       const lost = active?.heldAtStop[stop - 1]
       if (!lost) continue
@@ -212,16 +222,15 @@ function dawnPainter({
       const x = mix(before.x, dot.x, march)
       if (x < left - 12 || x > right + 12) continue
       const y = mix(before.y, dot.y, march)
-      const radius = Math.max(1, Math.min(6.4, dot.hitWidth * 0.75, dot.hitHeight * 0.75))
       context.globalAlpha = before.status === 'unseen' ? march : 1
       context.lineWidth = 1.4
       if (dot.status === 'streak' || dot.status === 'returned') {
-        circle(context, x, y, radius * 1.53)
+        circle(context, x, y, dot.haloRadius)
         context.strokeStyle = dot.status === 'streak' ? '#dcffaf' : palette.returned
         context.setLineDash(dot.status === 'returned' ? [3, 2] : [])
         context.stroke()
       }
-      circle(context, x, y, radius)
+      circle(context, x, y, dot.dotRadius)
       if (dot.status === 'held') {
         context.strokeStyle = palette.held
         context.setLineDash([2, 2])

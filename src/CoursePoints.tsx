@@ -6,7 +6,9 @@ import { TableControls, TableHeader } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { accountFetch } from './accountRequest'
 import { pointDigits } from './pointPages'
-import { withNameQualifier } from './studentSearch'
+import { studentNameColumns } from './studentSearch'
+import { courseNameAr, courseNameEn } from './brand/names'
+import { readPointsCache, writePointsCache } from './pointsCache'
 
 const tallySchema = z.object({
   students: z.array(
@@ -19,6 +21,7 @@ const tallySchema = z.object({
       pages: z.number().nonnegative(),
       manualPoints: z.number().nonnegative(),
       assessments: z.number().nonnegative(),
+      homeworkPoints: z.number().nonnegative().optional().default(0),
     }),
   ),
 })
@@ -27,63 +30,79 @@ type Tally = z.infer<typeof tallySchema>['students']
 export function CoursePoints({
   courseId,
   userId,
+  offline,
   onStudent,
 }: {
   courseId: string
   userId: string
+  offline: boolean
   onStudent: (studentId: string) => void
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
-  const [students, setStudents] = useState<Tally | null>(null)
+  const path = `/api/admin/courses/points?${new URLSearchParams({ courseId })}`
+  const [students, setStudents] = useState<Tally | null>(
+    () => tallySchema.safeParse(readPointsCache(userId, path)).data?.students ?? null,
+  )
   const [error, setError] = useState(false)
   const [retry, setRetry] = useState(0)
   const [exportError, setExportError] = useState(false)
   const [pageFactor, setPageFactor] = useState('10')
   const [assessmentFactor, setAssessmentFactor] = useState('300')
   useEffect(() => {
-    const controller = new AbortController()
-    // Reset the request state when changing course or retrying.
     // oxlint-disable-next-line react/set-state-in-effect
-    setStudents(null)
     setError(false)
-    accountFetch(
-      `/api/admin/courses/points?${new URLSearchParams({ courseId })}`,
-      userId,
-      undefined,
-      undefined,
-      undefined,
-      controller.signal,
-    )
+    if (offline) {
+      setStudents(
+        (current) =>
+          current ?? tallySchema.safeParse(readPointsCache(userId, path)).data?.students ?? null,
+      )
+      return
+    }
+    const controller = new AbortController()
+    accountFetch(path, userId, undefined, undefined, undefined, controller.signal)
       .then((response) => {
         if (!response.ok) throw new Error('Request failed')
         return response.json()
       })
       .then((value: unknown) => {
-        if (!controller.signal.aborted) setStudents(tallySchema.parse(value).students)
+        if (!controller.signal.aborted) {
+          const tally = tallySchema.parse(value)
+          writePointsCache(userId, path, tally)
+          setStudents(tally.students)
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setError(true)
       })
     return () => controller.abort()
-  }, [courseId, userId, retry])
+  }, [path, userId, offline, retry])
   const validFactor = (value: string) =>
     /^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value))
   const total = (student: Tally[number]) =>
     student.pages * Number(pageFactor) +
     student.assessments * Number(assessmentFactor) +
-    student.manualPoints
+    student.manualPoints +
+    student.homeworkPoints
   const valid =
     validFactor(pageFactor) &&
     validFactor(assessmentFactor) &&
     (students ?? []).every((student) => Number.isFinite(total(student)))
-  const rows = [...(students ?? [])].sort(
-    (a, b) =>
-      (valid ? total(b) - total(a) : 0) ||
-      a.firstName.localeCompare(b.firstName) ||
-      a.lastName.localeCompare(b.lastName) ||
-      a.studentId.localeCompare(b.studentId),
-  )
+  const rows = (students ?? [])
+    .map((student) => ({
+      ...student,
+      display: studentNameColumns({
+        ...student,
+        name: [student.firstName, student.lastName].filter(Boolean).join(' '),
+      }),
+    }))
+    .sort(
+      (a, b) =>
+        (valid ? total(b) - total(a) : 0) ||
+        a.firstName.localeCompare(b.firstName) ||
+        a.lastName.localeCompare(b.lastName) ||
+        a.studentId.localeCompare(b.studentId),
+    )
   const labels = ar
     ? [
         'الاسم الأول',
@@ -92,24 +111,35 @@ export function CoursePoints({
         'الصفحات',
         'الأوقاف',
         'النقاط اليدوية',
+        'نقاط الواجبات',
         'المجموع',
       ]
-    : ['First name', 'Last name', 'Group name', 'Pages', 'Awqaf', 'Manual points', 'Total']
+    : [
+        'First name',
+        'Last name',
+        'Group name',
+        'Pages',
+        'Awqaf',
+        'Manual points',
+        'Homework points',
+        'Total',
+      ]
   const table = useDataTable(
     'coursePoints',
     rows,
     [
-      { id: 'first', label: labels[0], value: (row) => row.firstName },
+      { id: 'first', label: labels[0], value: (row) => row.display.first },
       {
         id: 'last',
         label: labels[1],
-        value: (row) => withNameQualifier(row.lastName, row.nameQualifier),
+        value: (row) => row.display.last,
       },
       { id: 'groupName', label: labels[2], value: (row) => row.groupName },
       { id: 'pages', label: labels[3], value: (row) => row.pages },
       { id: 'awqaf', label: labels[4], value: (row) => row.assessments },
       { id: 'manual', label: labels[5], value: (row) => row.manualPoints },
-      { id: 'total', label: labels[6], value: (row) => (valid ? total(row) : null) },
+      { id: 'homework', label: labels[6], value: (row) => row.homeworkPoints },
+      { id: 'total', label: labels[7], value: (row) => (valid ? total(row) : null) },
     ],
     false,
   )
@@ -124,6 +154,7 @@ export function CoursePoints({
         row.pages,
         row.assessments,
         row.manualPoints,
+        row.homeworkPoints,
         total(row),
       ]),
     ]
@@ -143,6 +174,7 @@ export function CoursePoints({
         <label>
           {ar ? 'نقاط الصفحة' : 'Points per page'}{' '}
           <input
+            placeholder="10"
             className="block w-28"
             inputMode="decimal"
             value={pageFactor}
@@ -153,6 +185,7 @@ export function CoursePoints({
         <label>
           {ar ? 'نقاط لكل سبر أوقاف' : 'Points per Awqaf assessment'}{' '}
           <input
+            placeholder="300"
             className="block w-28"
             inputMode="decimal"
             value={assessmentFactor}
@@ -179,19 +212,26 @@ export function CoursePoints({
       </div>
       {!valid && <p role="alert">{ar ? 'أدخل أرقاماً غير سالبة.' : 'Enter nonnegative numbers.'}</p>}
       {exportError && <p role="alert">{ar ? 'تعذر تصدير النقاط.' : 'Could not export points.'}</p>}
-      {error ? (
+      {!offline && error && (
         <div role="alert">
           {ar ? 'تعذر تحميل النقاط.' : 'Could not load points.'}{' '}
           <button type="button" className="secondary" onClick={() => setRetry((n) => n + 1)}>
             {ar ? 'إعادة المحاولة' : 'Retry'}
           </button>
         </div>
-      ) : !students ? (
+      )}
+      {offline && !students ? (
+        <p role="status">
+          {ar
+            ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
+            : `Connect to the ${courseNameEn} to open this page.`}
+        </p>
+      ) : !students && error ? null : !students ? (
         <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
       ) : students.length === 0 ? (
         <p>{ar ? 'لا يوجد طلاب في هذه الدورة.' : 'No students in this course.'}</p>
       ) : (
-        <table className="mobile-record-table role-table w-full">
+        <table className="mobile-record-table role-table course-points-table">
           <TableHeader model={table} />
           <tbody>
             {table.rows.map((row) => (
@@ -202,19 +242,22 @@ export function CoursePoints({
                     className="course-name-link"
                     onClick={() => onStudent(row.studentId)}
                   >
-                    {row.firstName}
+                    {row.display.first}
                   </button>
                 </td>
                 <td data-label={labels[1]} dir="auto">
-                  {withNameQualifier(row.lastName || '—', row.nameQualifier)}
+                  {row.display.last || '—'}
                 </td>
                 <td data-label={labels[2]}>
-                  <bdi>{row.groupName || '—'}</bdi>
+                  <bdi className={row.groupName ? 'table-pill' : undefined}>
+                    {row.groupName || '—'}
+                  </bdi>
                 </td>
                 <td data-label={labels[3]}>{row.pages}</td>
                 <td data-label={labels[4]}>{row.assessments}</td>
                 <td data-label={labels[5]}>{row.manualPoints}</td>
-                <td data-label={labels[6]}>{valid ? formatTotal.format(total(row)) : '—'}</td>
+                <td data-label={labels[6]}>{row.homeworkPoints}</td>
+                <td data-label={labels[7]}>{valid ? formatTotal.format(total(row)) : '—'}</td>
               </tr>
             ))}
           </tbody>

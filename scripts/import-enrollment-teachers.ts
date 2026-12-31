@@ -36,7 +36,7 @@ export async function importEnrollmentTeachers(client: PoolClient, raw: unknown)
     const result = await client.query(
       `SELECT e.teacher_id FROM course_enrollments e
       JOIN students s ON s.id = e.student_id JOIN teachers t ON t.id = $4
-      WHERE e.id = $1 AND e.course_id = $2 AND s.id = $3
+      WHERE e.id = $1 AND e.course_id = $2 AND s.id = $3 AND s.deleted_at IS NULL
         AND $5 IN (s.name_key, s.split_name_key) AND s.teacher_id = t.id`,
       [
         row.enrollmentId,

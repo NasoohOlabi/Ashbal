@@ -1,11 +1,12 @@
 use crate::{
     access::Grant,
     ledger::{js_trim, valid_uuid},
+    ledger_writes::{lock_event_ids, lock_students},
     roster_admin::{StudentName, allow_duplicate, check_student_name},
     writes::{Error, with_duplicate_candidates},
 };
 use serde_json::{Value, json};
-use tokio_postgres::Transaction;
+use tokio_postgres::{Row, Transaction};
 
 const FIELDS: [&str; 6] = [
     "firstName",
@@ -15,6 +16,73 @@ const FIELDS: [&str; 6] = [
     "location",
     "birthYear",
 ];
+
+const CONTACT_FIELDS: [(&str, &str, usize); 6] = [
+    ("personalPhone", "personal_phone", 40),
+    ("fatherPhone", "father_phone", 40),
+    ("motherPhone", "mother_phone", 40),
+    ("otherPhone", "other_phone", 40),
+    ("otherPhoneLabel", "other_phone_label", 60),
+    ("unspecifiedPhone", "unspecified_phone", 40),
+];
+
+pub(crate) fn contact_keys() -> impl Iterator<Item = &'static str> {
+    CONTACT_FIELDS.into_iter().map(|(key, _, _)| key)
+}
+
+pub(crate) fn contact_patch(profile: &Value) -> Result<Value, Error> {
+    let mut patch = serde_json::Map::new();
+    for (key, _, limit) in CONTACT_FIELDS {
+        if let Some(value) = profile.get(key) {
+            patch.insert(key.into(), json!(optional_contact_text(value, limit)?));
+        }
+    }
+    Ok(Value::Object(patch))
+}
+
+fn include_contact_fields(profile: &mut Value, row: &Row, grant: &Grant) {
+    if grant.has_browser_scope() {
+        for (key, column, _) in CONTACT_FIELDS {
+            profile[key] = json!(row.get::<_, Option<String>>(column));
+        }
+    }
+}
+
+// Sign-in checks lock the account before the student. Follow the same order
+// because changing WhatsApp can now update both rows.
+pub(crate) async fn lock_student_account(tx: &Transaction<'_>, id: &str) -> Result<(), Error> {
+    tx.query_opt(
+        "SELECT 1 FROM app_accounts WHERE student_id = $1::text::uuid AND role = 'student' FOR UPDATE",
+        &[&id],
+    ).await?;
+    Ok(())
+}
+
+async fn active_profile_row(
+    tx: &Transaction<'_>,
+    grant: &Grant,
+    id: &str,
+) -> Result<Option<Row>, Error> {
+    lock_student_account(tx, id).await?;
+    Ok(tx
+        .query_opt(
+            "SELECT COALESCE(first_name, name) AS first_name, COALESCE(last_name, '') AS last_name,
+                group_name, whatsapp, location, birth_year,
+                personal_phone, father_phone, mother_phone, other_phone, other_phone_label, unspecified_phone, father_name
+         FROM students WHERE id = $1::text::uuid AND active
+           AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE",
+            &[&id, &grant.all_students(), &grant.id()],
+        )
+        .await?)
+}
+
+const CONTACT_UPDATES: &str = "
+    personal_phone = CASE WHEN patch.contacts ? 'personalPhone' THEN patch.contacts ->> 'personalPhone' ELSE students.personal_phone END,
+    father_phone = CASE WHEN patch.contacts ? 'fatherPhone' THEN patch.contacts ->> 'fatherPhone' ELSE students.father_phone END,
+    mother_phone = CASE WHEN patch.contacts ? 'motherPhone' THEN patch.contacts ->> 'motherPhone' ELSE students.mother_phone END,
+    other_phone = CASE WHEN patch.contacts ? 'otherPhone' THEN patch.contacts ->> 'otherPhone' ELSE students.other_phone END,
+    other_phone_label = CASE WHEN patch.contacts ? 'otherPhoneLabel' THEN patch.contacts ->> 'otherPhoneLabel' ELSE students.other_phone_label END,
+    unspecified_phone = CASE WHEN patch.contacts ? 'unspecifiedPhone' THEN patch.contacts ->> 'unspecifiedPhone' ELSE students.unspecified_phone END";
 
 fn profile(value: &Value, update: bool, year: i32) -> Result<Value, Error> {
     let object = value.as_object().ok_or(Error::Invalid)?;
@@ -73,11 +141,13 @@ pub(crate) async fn apply(
         return Err(Error::NotFound);
     }
     let obj = input.as_object().ok_or(Error::Invalid)?;
-    if obj.len() != 8 + usize::from(obj.contains_key("allowDuplicate"))
-        || obj.keys().any(|k| {
-            !FIELDS.contains(&k.as_str())
-                && !matches!(k.as_str(), "studentId" | "expected" | "allowDuplicate")
-        })
+    let is_profile_key = |key: &str| {
+        FIELDS.contains(&key)
+            || (grant.has_browser_scope() && contact_keys().any(|field| field == key))
+    };
+    if obj
+        .keys()
+        .any(|k| !is_profile_key(k) && k != "studentId" && k != "expected" && k != "allowDuplicate")
     {
         return Err(Error::Invalid);
     }
@@ -87,8 +157,8 @@ pub(crate) async fn apply(
         .filter(|s| valid_uuid(s))
         .ok_or(Error::Invalid)?;
     let expected_obj = input["expected"].as_object().ok_or(Error::Invalid)?;
-    if expected_obj.len() != FIELDS.len()
-        || expected_obj.keys().any(|k| !FIELDS.contains(&k.as_str()))
+    if expected_obj.keys().any(|key| !is_profile_key(key))
+        || contact_keys().any(|key| obj.contains_key(key) != expected_obj.contains_key(key))
     {
         return Err(Error::Invalid);
     }
@@ -98,6 +168,8 @@ pub(crate) async fn apply(
         .get(0);
     let next = profile(&input, true, year)?;
     let expected = profile(&input["expected"], false, year)?;
+    let next_contacts = contact_patch(&input)?;
+    let expected_contacts = contact_patch(&input["expected"])?;
     let first = next["firstName"].as_str().unwrap();
     let last = next["lastName"].as_str().unwrap();
     let name = if last.is_empty() {
@@ -108,16 +180,26 @@ pub(crate) async fn apply(
     if name.encode_utf16().count() > 200 {
         return Err(Error::Invalid);
     }
-    let row = tx.query_opt("SELECT COALESCE(first_name, name), COALESCE(last_name, ''), group_name, whatsapp, location, birth_year, father_name FROM students WHERE id = $1::text::uuid AND active AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE", &[&id, &grant.all_students(), &grant.id()]).await?.ok_or(Error::Forbidden)?;
-    let current = json!({"firstName":row.get::<_, String>(0), "lastName":row.get::<_, String>(1), "group":row.get::<_, String>(2), "whatsapp":row.get::<_, Option<String>>(3), "location":row.get::<_, Option<String>>(4), "birthYear":row.get::<_, Option<i32>>(5)});
-    let timed: bool = tx
-        .query_one(
-            "SELECT NULLIF(current_setting('wartaq.edit_time', true), '') IS NOT NULL",
-            &[],
-        )
+    let row = active_profile_row(tx, grant, id)
         .await?
-        .get(0);
-    if !timed && profile(&current, false, year)? != expected {
+        .ok_or(Error::Forbidden)?;
+    let mut current = json!({
+        "firstName": row.get::<_, String>("first_name"),
+        "lastName": row.get::<_, String>("last_name"),
+        "group": row.get::<_, String>("group_name"),
+        "whatsapp": row.get::<_, Option<String>>("whatsapp"),
+        "location": row.get::<_, Option<String>>("location"),
+        "birthYear": row.get::<_, Option<i32>>("birth_year"),
+    });
+    include_contact_fields(&mut current, &row, grant);
+    let current_contacts = contact_patch(&current)?;
+    if profile(&current, false, year)? != expected
+        || expected_contacts
+            .as_object()
+            .unwrap()
+            .iter()
+            .any(|(key, value)| current_contacts[key] != *value)
+    {
         return Err(Error::Conflict);
     }
     let whatsapp = next["whatsapp"].as_str();
@@ -133,7 +215,7 @@ pub(crate) async fn apply(
                 name: &name,
                 first: Some(first),
                 last: Some(last),
-                father: row.get(6),
+                father: row.get("father_name"),
                 year: birth_year,
                 allow_duplicate: override_duplicate,
             },
@@ -144,7 +226,25 @@ pub(crate) async fn apply(
     } else {
         Vec::new()
     };
-    tx.execute("UPDATE students SET first_name = CASE WHEN $10 THEN $2 ELSE first_name END, last_name = CASE WHEN $10 THEN $3 ELSE last_name END, name = CASE WHEN $10 THEN $4 ELSE name END, whatsapp = $5, location = $6, birth_year = $7 WHERE id = $1::text::uuid AND active AND ($8::boolean OR teacher_id = $9::text::uuid)", &[&id, &first, &last, &name, &whatsapp, &location, &birth_year, &grant.all_students(), &grant.id(), &name_changed]).await?;
+    tx.execute(
+        &format!(
+            "WITH patch AS (SELECT $2::jsonb AS contacts)
+                  UPDATE students SET first_name = CASE WHEN $9 THEN $3 ELSE first_name END, last_name = CASE WHEN $9 THEN $4 ELSE last_name END, name = CASE WHEN $9 THEN $5 ELSE name END,
+                    whatsapp = $6, location = $7, birth_year = $8, {CONTACT_UPDATES}
+                  FROM patch WHERE id = $1::text::uuid"
+        ),
+        &[
+            &id,
+            &next_contacts,
+            &first,
+            &last,
+            &name,
+            &whatsapp,
+            &location,
+            &birth_year, &name_changed,
+        ],
+    )
+    .await?;
     Ok(with_duplicate_candidates(json!({"saved":true}), candidates))
 }
 
@@ -184,11 +284,8 @@ pub(crate) async fn sync_note(
     let id = event["id"].as_str().unwrap();
     let student_id = payload["studentId"].as_str().unwrap();
     let client_time = event["clientTime"].as_str().unwrap();
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
-        &[],
-    )
-    .await?;
+    lock_event_ids(tx, &[id]).await?;
+    lock_students(tx, &[student_id]).await?;
     let Some(row) = tx.query_opt("SELECT whatsapp FROM students WHERE id = $1::text::uuid AND active AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE", &[&student_id, &grant.all_students(), &grant.id()]).await? else {
         return Ok(Some(json!({"id":id,"kind":"forbidden","currentWhatsapp":null})));
     };
@@ -208,14 +305,33 @@ pub(crate) async fn sync_note(
 }
 
 fn contact_string(value: &Value) -> Result<Option<&str>, Error> {
+    optional_contact_text(value, 40)
+}
+
+fn optional_contact_text(value: &Value, limit: usize) -> Result<Option<&str>, Error> {
     if value.is_null() {
         return Ok(None);
     }
     let value = js_trim(value.as_str().ok_or(Error::Invalid)?);
-    if value.encode_utf16().count() > 40 {
+    if value.encode_utf16().count() > limit {
         return Err(Error::Invalid);
     }
     Ok((!value.is_empty()).then_some(value))
+}
+
+fn validate_operation_identity(op: &Value) -> Result<(), Error> {
+    for key in ["id", "studentId"] {
+        if !op[key].as_str().is_some_and(valid_uuid) {
+            return Err(Error::Invalid);
+        }
+    }
+    if !op["clientTime"]
+        .as_str()
+        .is_some_and(crate::ledger::iso_datetime)
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
 }
 
 fn contact_input(subject: &str, op: &Value) -> Result<String, Error> {
@@ -232,17 +348,7 @@ fn contact_input(subject: &str, op: &Value) -> Result<String, Error> {
     {
         return Err(Error::Invalid);
     }
-    for key in ["id", "studentId"] {
-        if !op[key].as_str().is_some_and(valid_uuid) {
-            return Err(Error::Invalid);
-        }
-    }
-    if !op["clientTime"]
-        .as_str()
-        .is_some_and(crate::ledger::iso_datetime)
-    {
-        return Err(Error::Invalid);
-    }
+    validate_operation_identity(op)?;
     let expected = contact_string(&op["expectedWhatsapp"])?;
     let whatsapp = contact_string(&op["whatsapp"])?;
     let encode = |v: &Value| serde_json::to_string(v).unwrap();
@@ -284,23 +390,15 @@ pub(crate) async fn sync_contact(
     let time = op["clientTime"].as_str().unwrap();
     let expected = contact_string(&op["expectedWhatsapp"])?;
     let next = contact_string(&op["whatsapp"])?;
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
-        &[],
-    )
-    .await?;
+    lock_event_ids(tx, &[id]).await?;
+    lock_students(tx, &[student_id]).await?;
+    lock_student_account(tx, student_id).await?;
     let Some(row) = tx.query_opt("SELECT whatsapp FROM students WHERE id = $1::text::uuid AND active AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE", &[&student_id, &grant.all_students(), &grant.id()]).await? else {
         return Ok(Some(json!({"id":id,"kind":"forbidden","currentWhatsapp":null})));
     };
     let current: Option<String> = row.get(0);
     let current = current.as_deref().map(js_trim).filter(|s| !s.is_empty());
-    let fingerprint: String = tx
-        .query_one(
-            "SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')",
-            &[&serialized],
-        )
-        .await?
-        .get(0);
+    let fingerprint = crate::writes::receipt_fingerprint(&serialized);
     let payload = json!({"kind":"contact_receipt","fingerprint":fingerprint});
     if let Some(row) = tx.query_opt("SELECT teacher_id = $2::text::uuid AND student_id = $3::text::uuid AND client_time = $4::text::timestamptz AND payload = $5::jsonb FROM events WHERE id = $1::text::uuid", &[&id, &grant.id(), &student_id, &time, &payload]).await? {
         let same: Option<bool> = row.get(0);
@@ -317,7 +415,16 @@ pub(crate) async fn sync_contact(
     )
     .await?;
     tx.execute("INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id) VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5::text::timestamptz, $6::jsonb, NULL)", &[&id, &grant.id(), &student_id, &grant.name(), &time, &payload]).await?;
-    Ok(Some(json!({"id":id,"kind":"saved","currentWhatsapp":next})))
+    let saved: Option<String> = tx
+        .query_one(
+            "SELECT whatsapp FROM students WHERE id=$1::text::uuid",
+            &[&student_id],
+        )
+        .await?
+        .get(0);
+    Ok(Some(
+        json!({"id":id,"kind":"saved","currentWhatsapp":saved}),
+    ))
 }
 
 #[cfg(test)]
@@ -335,12 +442,19 @@ mod contact_tests {
 
 const EDITABLE: [&str; 5] = ["firstName", "lastName", "whatsapp", "location", "birthYear"];
 
+fn editable_keys() -> impl Iterator<Item = &'static str> {
+    EDITABLE.into_iter().chain(contact_keys())
+}
+
 fn profile_patch(value: &Value, changes: bool, year: i32) -> Result<Value, Error> {
     let object = value.as_object().ok_or(Error::Invalid)?;
-    if object.keys().any(|k| !EDITABLE.contains(&k.as_str())) {
+    if object
+        .keys()
+        .any(|key| !editable_keys().any(|field| field == key))
+    {
         return Err(Error::Invalid);
     }
-    let mut out = serde_json::Map::new();
+    let mut result = contact_patch(value)?;
     for key in EDITABLE {
         let Some(v) = object.get(key) else { continue };
         let normalized = match key {
@@ -377,19 +491,18 @@ fn profile_patch(value: &Value, changes: bool, year: i32) -> Result<Value, Error
                 json!(s)
             }
         };
-        out.insert(key.into(), normalized);
+        result[key] = normalized;
     }
-    Ok(Value::Object(out))
+    Ok(result)
 }
 
 fn ordered_patch(value: &Value) -> String {
-    EDITABLE
-        .iter()
+    editable_keys()
         .filter_map(|key| {
-            value.get(*key).map(|v| {
+            value.get(key).map(|v| {
                 format!(
                     "{}:{}",
-                    serde_json::to_string(key).unwrap(),
+                    serde_json::to_string(&key).unwrap(),
                     serde_json::to_string(v).unwrap()
                 )
             })
@@ -416,17 +529,7 @@ fn profile_input(subject: &str, op: &Value, year: i32) -> Result<(Value, Value, 
         return Err(Error::Invalid);
     }
     allow_duplicate(op)?;
-    for key in ["id", "studentId"] {
-        if !op[key].as_str().is_some_and(valid_uuid) {
-            return Err(Error::Invalid);
-        }
-    }
-    if !op["clientTime"]
-        .as_str()
-        .is_some_and(crate::ledger::iso_datetime)
-    {
-        return Err(Error::Invalid);
-    }
+    validate_operation_identity(op)?;
     if let Some(edit_time) = o.get("editTime")
         && !edit_time.as_str().is_some_and(crate::ledger::iso_datetime)
     {
@@ -435,9 +538,7 @@ fn profile_input(subject: &str, op: &Value, year: i32) -> Result<(Value, Value, 
     let expected = profile_patch(&op["expected"], false, year)?;
     let changes = profile_patch(&op["changes"], true, year)?;
     if changes.as_object().unwrap().is_empty()
-        || EDITABLE
-            .iter()
-            .any(|k| expected.get(*k).is_some() != changes.get(*k).is_some())
+        || editable_keys().any(|key| expected.get(key).is_some() != changes.get(key).is_some())
     {
         return Err(Error::Invalid);
     }
@@ -483,60 +584,48 @@ pub(crate) async fn sync_profile(
         .await?
         .get(0);
     let (expected, changes, serialized) = profile_input(subject, op, year)?;
+    if !grant.has_browser_scope() && contact_keys().any(|key| changes.get(key).is_some()) {
+        return Err(Error::Invalid);
+    }
     if account != subject {
         return Err(Error::Forbidden);
     }
     let id = op["id"].as_str().unwrap();
     let student_id = op["studentId"].as_str().unwrap();
     let time = op["clientTime"].as_str().unwrap();
-    tx.query_one(
-        "SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))",
-        &[],
-    )
-    .await?;
-    let edit_time = op.get("editTime").and_then(Value::as_str);
-    if let Some(edit_time) = edit_time {
-        let future: bool = tx
-            .query_one(
-                "SELECT $1::text::timestamptz > clock_timestamp() + interval '5 minutes'",
-                &[&edit_time],
-            )
-            .await?
-            .get(0);
-        if future {
-            return Err(Error::Conflict);
-        }
-        tx.query_one("SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)", &[&edit_time, &id]).await?;
-    }
-    let Some(row) = tx.query_opt("SELECT COALESCE(first_name, name), COALESCE(last_name, ''), whatsapp, location, birth_year, COALESCE((edit_time, edit_id) >= ($4::text::timestamptz, $5::text::uuid), false), father_name FROM students WHERE id = $1::text::uuid AND active AND ($2::boolean OR teacher_id = $3::text::uuid) FOR UPDATE", &[&student_id, &grant.all_students(), &grant.id(), &edit_time, &id]).await? else {
-        return Ok(Some(json!({"id":id,"kind":"forbidden","currentWhatsapp":null})));
+    lock_event_ids(tx, &[id]).await?;
+    lock_students(tx, &[student_id]).await?;
+    let Some(row) = active_profile_row(tx, grant, student_id).await? else {
+        return Ok(Some(
+            json!({"id":id,"kind":"forbidden","currentWhatsapp":null}),
+        ));
     };
-    let raw = json!({"firstName":row.get::<_,String>(0),"lastName":row.get::<_,String>(1),"whatsapp":row.get::<_,Option<String>>(2),"location":row.get::<_,Option<String>>(3),"birthYear":row.get::<_,Option<i32>>(4)});
+    let mut raw = json!({
+        "firstName": row.get::<_, String>("first_name"),
+        "lastName": row.get::<_, String>("last_name"),
+        "whatsapp": row.get::<_, Option<String>>("whatsapp"),
+        "location": row.get::<_, Option<String>>("location"),
+        "birthYear": row.get::<_, Option<i32>>("birth_year"),
+    });
+    include_contact_fields(&mut raw, &row, grant);
     let current = profile_patch(&raw, false, year)?;
     let whatsapp = current["whatsapp"].clone();
-    let fingerprint: String = tx
-        .query_one(
-            "SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')",
-            &[&serialized],
-        )
-        .await?
-        .get(0);
+    let fingerprint = crate::writes::receipt_fingerprint(&serialized);
     let payload = json!({"kind":"contact_receipt","fingerprint":fingerprint});
     if let Some(row) = tx.query_opt("SELECT teacher_id = $2::text::uuid AND student_id = $3::text::uuid AND client_time = $4::text::timestamptz AND payload = $5::jsonb FROM events WHERE id = $1::text::uuid", &[&id, &grant.id(), &student_id, &time, &payload]).await? {
         let same: Option<bool> = row.get(0);
         return Ok(Some(json!({"id":id,"kind":if same == Some(true) {"saved"} else {"id_conflict"},"currentWhatsapp":whatsapp,"profile":current})));
     }
-    let stale: bool = row.get(5);
     let mut next = current.clone();
     let mut conflicts = Vec::new();
-    for key in EDITABLE {
+    let mut changed_contacts = serde_json::Map::new();
+    for key in editable_keys() {
         if let Some(value) = changes.get(key) {
-            if if edit_time.is_some() {
-                stale
-            } else {
-                current[key] != expected[key] && current[key] != *value
-            } {
+            if current[key] != expected[key] && current[key] != *value {
                 conflicts.push(key);
+            }
+            if contact_keys().any(|field| field == key) && current[key] != *value {
+                changed_contacts.insert(key.into(), value.clone());
             }
             next[key] = value.clone();
         }
@@ -576,7 +665,7 @@ pub(crate) async fn sync_profile(
                 name: &name,
                 first: Some(first),
                 last: Some(last),
-                father: row.get(6),
+                father: row.get("father_name"),
                 year: birth,
                 allow_duplicate: allow_duplicate(op)?,
             },
@@ -592,10 +681,42 @@ pub(crate) async fn sync_profile(
         || phone_changed
         || location_changed
         || year_changed
-        || edit_time.is_some()
+        || !changed_contacts.is_empty()
     {
-        tx.execute("UPDATE students SET first_name = CASE WHEN $2 THEN $3 ELSE first_name END, last_name = CASE WHEN $4 THEN $5 ELSE last_name END, name = CASE WHEN $2 OR $4 THEN $6 ELSE name END, whatsapp = CASE WHEN $7 THEN $8 ELSE whatsapp END, location = CASE WHEN $9 THEN $10 ELSE location END, birth_year = CASE WHEN $11 THEN $12 ELSE birth_year END WHERE id = $1::text::uuid", &[&student_id,&first_changed,&first,&last_changed,&last,&name,&phone_changed,&phone,&location_changed,&location,&year_changed,&birth]).await?;
+        tx.execute(
+            &format!(
+                "WITH patch AS (SELECT $2::jsonb AS contacts)
+                      UPDATE students SET first_name = CASE WHEN $3 THEN $4 ELSE first_name END,
+                        last_name = CASE WHEN $5 THEN $6 ELSE last_name END,
+                        name = CASE WHEN $3 OR $5 THEN $7 ELSE name END,
+                        whatsapp = CASE WHEN $8 THEN $9 ELSE whatsapp END,
+                        location = CASE WHEN $10 THEN $11 ELSE location END,
+                        birth_year = CASE WHEN $12 THEN $13 ELSE birth_year END, {CONTACT_UPDATES}
+                      FROM patch WHERE id = $1::text::uuid"
+            ),
+            &[
+                &student_id,
+                &Value::Object(changed_contacts),
+                &first_changed,
+                &first,
+                &last_changed,
+                &last,
+                &name,
+                &phone_changed,
+                &phone,
+                &location_changed,
+                &location,
+                &year_changed,
+                &birth,
+            ],
+        )
+        .await?;
     }
+    let saved_row = active_profile_row(tx, grant, student_id)
+        .await?
+        .ok_or(Error::Forbidden)?;
+    next["whatsapp"] = json!(saved_row.get::<_, Option<String>>("whatsapp"));
+    include_contact_fields(&mut next, &saved_row, grant);
     tx.execute("INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id) VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5::text::timestamptz, $6::jsonb, NULL)", &[&id, &grant.id(), &student_id, &grant.name(), &time, &payload]).await?;
     Ok(Some(with_duplicate_candidates(
         json!({"id":id,"kind":"saved","currentWhatsapp":next["whatsapp"],"profile":next}),
@@ -623,5 +744,60 @@ mod profile_sync_tests {
             serialized,
             r#"{"subject":"subject","operation":{"kind":"profile-v1","id":"123e4567-e89b-42d3-a456-426614174000","studentId":"123e4567-e89b-42d3-a456-426614174001","clientTime":"2026-01-01T00:00:00Z","expected":{"firstName":"A","whatsapp":null,"location":" old "},"changes":{"firstName":"B","whatsapp":"123","location":"new"}}}"#
         );
+    }
+
+    #[test]
+    fn receipt_orders_contact_fields_after_existing_fields() {
+        let op = json!({
+            "kind": "profile-v1",
+            "id": "123e4567-e89b-42d3-a456-426614174000",
+            "studentId": "123e4567-e89b-42d3-a456-426614174001",
+            "clientTime": "2026-01-01T00:00:00Z",
+            "expected": {
+                "otherPhoneLabel": " Neighbor ", "motherPhone": null, "fatherPhone": " 01001 ",
+                "personalPhone": null, "otherPhone": null, "birthYear": null,
+            },
+            "changes": {
+                "otherPhoneLabel": " Aunt ", "fatherPhone": null, "personalPhone": " 01002 ",
+                "otherPhone": " 01003 ", "birthYear": 2010, "motherPhone": " 01004 ",
+            },
+        });
+        let (_, _, serialized) = profile_input("subject", &op, 2026).unwrap();
+        assert_eq!(
+            serialized,
+            r#"{"subject":"subject","operation":{"kind":"profile-v1","id":"123e4567-e89b-42d3-a456-426614174000","studentId":"123e4567-e89b-42d3-a456-426614174001","clientTime":"2026-01-01T00:00:00Z","expected":{"birthYear":null,"personalPhone":null,"fatherPhone":"01001","motherPhone":null,"otherPhone":null,"otherPhoneLabel":"Neighbor"},"changes":{"birthYear":2010,"personalPhone":"01002","fatherPhone":null,"motherPhone":"01004","otherPhone":"01003","otherPhoneLabel":"Aunt"}}}"#
+        );
+        let mut missing_expected = op;
+        missing_expected["expected"]
+            .as_object_mut()
+            .unwrap()
+            .remove("fatherPhone");
+        assert!(matches!(
+            profile_input("subject", &missing_expected, 2026),
+            Err(Error::Invalid)
+        ));
+    }
+
+    #[test]
+    fn contact_patch_validates_each_field_and_preserves_omissions() {
+        let label = "🌙".repeat(30);
+        assert_eq!(
+            contact_patch(&json!({
+                "whatsapp": " primary ",
+                "personalPhone": "   01001   ",
+                "fatherPhone": null,
+                "otherPhone": " ",
+                "otherPhoneLabel": format!(" {label} "),
+            }))
+            .unwrap(),
+            json!({"personalPhone":"01001","fatherPhone":null,"otherPhone":null,"otherPhoneLabel":label}),
+        );
+        for invalid in [
+            json!({"motherPhone": 123}),
+            json!({"otherPhone": "1".repeat(41)}),
+            json!({"otherPhoneLabel": "🌙".repeat(31)}),
+        ] {
+            assert!(matches!(contact_patch(&invalid), Err(Error::Invalid)));
+        }
     }
 }

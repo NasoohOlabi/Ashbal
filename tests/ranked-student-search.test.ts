@@ -62,6 +62,28 @@ test('normalizes Arabic, matches short terms literally, and supports partial and
   expect(ids(search('+ - ()'))).toEqual([])
 })
 
+test('roster phone search includes every saved relationship without fuzzy matches', () => {
+  const search = createStudentSearch(
+    [
+      {
+        studentId: 'one',
+        name: 'Student',
+        whatsapp: '0911111111',
+        fatherPhone: '٠٩٢٢ ٢٢٢ ٢٢٢',
+        motherPhone: '0933333333',
+        personalPhone: '0944444444',
+        otherPhone: '0955555555',
+        unspecifiedPhone: '0966666666',
+      },
+    ],
+    { roster: true },
+  )
+  for (const number of ['091111', '092222', '093333', '094444', '095555', '096666']) {
+    expect(ids(search(number))).toEqual(['one'])
+  }
+  expect(ids(search('092223'))).toEqual([])
+})
+
 test('name qualifiers distinguish duplicate names and keep structured numbers literal', () => {
   const search = createStudentSearch([
     { studentId: 'older', name: 'Salma Ibrahim', nameQualifier: 'Leila, 2005' },
@@ -73,12 +95,30 @@ test('name qualifiers distinguish duplicate names and keep structured numbers li
   expect(ids(search('salma 2007'))).toEqual([])
 })
 
+test('student search falls back to Arabic letters at the typed keyboard positions', () => {
+  const arabicStudents = [
+    { studentId: 'arabic', name: 'جمعة' },
+    { studentId: 'lam-alef', name: 'بلال' },
+  ]
+  const search = createStudentSearch(arabicStudents)
+  expect(ids(search('[lum'))).toEqual(['arabic'])
+  expect(ids(search('[lim'))).toEqual(['arabic'])
+  expect(ids(search(' [LU '))).toEqual(['arabic'])
+  expect(ids(search('جمعة'))).toEqual(['arabic'])
+  expect(ids(search('fbg'))).toEqual(['lam-alef'])
+  expect(ids(search('...'))).toEqual([])
+
+  const mixedSearch = createStudentSearch([...arabicStudents, { studentId: 'latin', name: 'Slim' }])
+  expect(ids(mixedSearch('[lim'))).toEqual(['latin'])
+})
+
 test('roster group fallback follows matching names and phone lookup stays literal', () => {
   const roster = [
     { studentId: 'group', name: 'Omar', groupName: 'Blue circle', whatsapp: '+963 (944) 123-456' },
     { studentId: 'name', name: 'Blue Circle', groupName: 'Blue circle' },
     { studentId: 'more', name: 'Martin', groupName: 'Blue circle', whatsapp: '۰۹۳۳ ۷۶۵ ۴۳۲' },
     { studentId: 'other', name: 'Omar Santos', groupName: 'Green circle' },
+    { studentId: 'arabic-group', name: 'Yara', groupName: 'مجموعة جمعة' },
   ]
   const search = createStudentSearch(roster, { roster: true })
   expect(ids(search('Blue circl', { preference: () => 1 }))).toEqual(['name', 'group', 'more'])
@@ -88,6 +128,7 @@ test('roster group fallback follows matching names and phone lookup stays litera
   expect(ids(search('bl'))).toEqual(['name', 'group', 'more'])
   expect(ids(search('+٩٦٣ ٩٤٤-١٢٣'))).toEqual(['group'])
   expect(ids(search('0933 765'))).toEqual(['more'])
+  expect(ids(search('[lum'))).toEqual(['arabic-group'])
   expect(ids(search('944124'))).toEqual([])
   expect(ids(search('Omar 944'))).toEqual([])
   expect(ids(search('+ - ()'))).toEqual([])

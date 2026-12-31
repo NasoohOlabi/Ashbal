@@ -102,6 +102,16 @@
     transition: opacity 260ms ease;
   }
 }
+
+@media (orientation: landscape) and (height < 480px) and (width >= 500px) {
+  .attendance-session-controls {
+    position: static;
+    padding-block: 0;
+  }
+  .attendance-session :is(button, select) {
+    scroll-margin-bottom: env(safe-area-inset-bottom);
+  }
+}
 @media (width > 64rem) and (prefers-reduced-motion: no-preference) {
   .attendance-session .attendance-cell {
     display: grid;
@@ -161,5 +171,5 @@
   text-align: start;
 }
 .table-control-popup .recording-filter button.is-selected {
-  background: var(--dark-active, #f1efdf);
+  background: var(--dark-active, var(--site-strip));
 }

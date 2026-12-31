@@ -11,7 +11,7 @@ pub(crate) struct Grant {
     group: Option<String>,
     can_read: bool,
     can_write: bool,
-    can_upload_fingerprints: bool,
+    can_write_desktop: bool,
     expires_at: Option<String>,
     invitation: Option<Value>,
     requires_setup: bool,
@@ -44,6 +44,9 @@ impl Grant {
     pub(crate) fn enable_browser_scope(&mut self) {
         self.browser_scope = true;
     }
+    pub(crate) fn has_browser_scope(&self) -> bool {
+        self.browser_scope
+    }
     pub(crate) fn all_students(&self) -> bool {
         self.is_admin() || (self.browser_scope && self.role == "teacher")
     }
@@ -56,8 +59,8 @@ impl Grant {
     pub(crate) fn can_write(&self) -> bool {
         self.can_write
     }
-    pub(crate) fn can_upload_fingerprints(&self) -> bool {
-        self.can_upload_fingerprints
+    pub(crate) fn can_write_desktop(&self) -> bool {
+        self.can_write_desktop
     }
     pub(crate) fn id(&self) -> &str {
         &self.id
@@ -93,6 +96,8 @@ pub(crate) async fn load_with_lock(
                   floor(extract(epoch from expires_at) * 1000)::bigint AS expires_ms,
                   invitation_username IS NOT NULL OR invitation_request_id IS NOT NULL AS invited,
                   verified_phone, invitation_phone, invitation_requires_setup,
+                  EXISTS (SELECT 1 FROM neon_auth.account c WHERE c."userId"::text = $1
+                    AND c."accountId" = $1 AND c."providerId" = 'credential' AND c.password IS NOT NULL) AS has_password,
                   to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expiry
            FROM app_accounts WHERE auth_user_id = $1 FOR UPDATE"#
                 .replace(" FOR UPDATE", if lock { " FOR UPDATE" } else { "" }),
@@ -113,15 +118,15 @@ pub(crate) async fn load_with_lock(
             "verifiedPhone": account.get::<_, Option<String>>("verified_phone"),
             "phone": account.get::<_, Option<String>>("invitation_phone"),
             "requiresSetup": setup,
+            "hasPassword": account.get::<_, bool>("has_password"),
         })
     });
-    let (id, name, group, can_read, can_write, can_upload_fingerprints, expires_at) = if role
-        == "student"
+    let (id, name, group, can_read, can_write, can_write_desktop, expires_at) = if role == "student"
     {
         let Some(id) = account.get::<_, Option<String>>("student_id") else {
             return Ok(None);
         };
-        let Some(row) = tx.query_opt(&"SELECT id::text, name, group_name FROM students WHERE id = $1::text::uuid AND active FOR SHARE".replace(" FOR SHARE", if lock { " FOR SHARE" } else { "" }), &[&id]).await? else { return Ok(None) };
+        let Some(row) = tx.query_opt(&"SELECT id::text, name, group_name FROM students WHERE id = $1::text::uuid AND active AND deleted_at IS NULL FOR SHARE".replace(" FOR SHARE", if lock { " FOR SHARE" } else { "" }), &[&id]).await? else { return Ok(None) };
         (
             row.get("id"),
             row.get("name"),
@@ -142,7 +147,7 @@ pub(crate) async fn load_with_lock(
                       to_char(LEAST(t.expires_at, a.expires_at) AT TIME ZONE 'UTC',
                         'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expiry
                FROM teachers t JOIN app_accounts a ON a.auth_user_id = $2
-               WHERE t.id = $1::text::uuid FOR UPDATE OF t"#
+               WHERE t.id = $1::text::uuid AND t.archived_at IS NULL FOR UPDATE OF t"#
                     .replace(
                         " FOR UPDATE OF t",
                         if lock { " FOR UPDATE OF t" } else { "" },
@@ -163,7 +168,7 @@ pub(crate) async fn load_with_lock(
             None,
             role == "teacher" || mode != "write_only",
             role == "teacher" || mode != "read_only",
-            // Fingerprint uploads honor the stored mode even for a Teacher grant.
+            // Desktop write grants honor the stored mode even for a Teacher grant.
             role == "administrator" || mode != "read_only",
             row.get("expiry"),
         )
@@ -178,7 +183,7 @@ pub(crate) async fn load_with_lock(
         group,
         can_read,
         can_write,
-        can_upload_fingerprints,
+        can_write_desktop,
         expires_at,
         invitation,
         requires_setup: invited && setup,

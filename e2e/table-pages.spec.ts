@@ -4,12 +4,30 @@ import { mkdir } from 'node:fs/promises'
 import { makeEvent } from '../shared/ledger'
 import { neonAdminBoardSchema, neonSnapshotSchema } from '../shared/neon'
 import { clickAccountAction } from './profileActions'
+import { verifyStudentAttendanceCalendar } from './studentAttendanceCalendarJourney'
 
 test.use({ trace: 'off' })
 const actorId = '10000000-0000-4000-8000-000000000001'
 const courseId = '30000000-0000-4000-8000-000000000001'
 const studentIds = [1, 2, 3, 4, 5, 6].map((n) => `20000000-0000-4000-8000-00000000000${n}`)
 const scores: (number | null)[] = [2, 10, 100, 0, null]
+const customStudentFlag = `متابعة-${'long-custom-flag-'.repeat(5)}2026`
+
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `student calendar edits selected attendance in ${language}`,
+    { tag: '@offline' },
+    ({ page }, info) => verifyStudentAttendanceCalendar(page, info, language),
+  )
+}
+
+async function mockProfileFlags(page: Page, flags = ['card-printed', customStudentFlag]) {
+  await page.route('**/api/admin/student-flags?*', (route) => {
+    expect(route.request().method()).toBe('GET')
+    const student = new URL(route.request().url()).searchParams.get('studentId')
+    return route.fulfill({ json: { flags: student === studentIds[0] ? flags : [] } })
+  })
+}
 
 async function syntheticTables(
   page: Page,
@@ -168,6 +186,7 @@ async function syntheticTables(
     if (path === '/api/student/attendance')
       return route.fulfill({
         json: {
+          courses: [{ id: courseId, name: 'Alpha course', open: true, pointsEnabled: false }],
           student: {
             studentId: studentIds[0],
             name: 'Synthetic student',
@@ -175,9 +194,9 @@ async function syntheticTables(
             groupName: 'Assigned A',
           },
           attendance: [
-            { date: '2026-11-14', status: 'absent', course: 'Zebra course' },
-            { date: '2026-11-12', status: 'present', course: 'Alpha course' },
-            { date: '2026-11-13', status: 'excused', course: 'Alpha course' },
+            { courseId, date: '2026-11-14', status: 'absent', course: 'Alpha course' },
+            { courseId, date: '2026-11-12', status: 'present', course: 'Alpha course' },
+            { courseId, date: '2026-10-13', status: 'excused', course: 'Alpha course' },
           ],
         },
       })
@@ -231,8 +250,25 @@ async function everyColumn(table: Locator, count: number, actions = false, filte
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
       ).toBe(true)
     }
-    if (await table.evaluate((element) => element.classList.contains('mobile-record-table'))) {
-      await expect(table.locator('thead')).toBeHidden()
+    const hasSharedHeader = await table.evaluate((element) =>
+      element.matches(
+        '.compact-record-table, .summary-table, .course-points-table, .course-students-table',
+      ),
+    )
+    const isMobileRecord = await table.evaluate((element) =>
+      element.matches('.mobile-record-table, .compact-record-table'),
+    )
+    if (isMobileRecord) {
+      if (hasSharedHeader) await expect(table.locator('thead')).toBeVisible()
+      else await expect(table.locator('thead')).toBeHidden()
+      const repeatedLabels = await table.locator('tbody td').evaluateAll(
+        (cells) =>
+          cells.filter((cell) => {
+            const content = getComputedStyle(cell, '::before').content
+            return content !== 'none' && content !== 'normal' && content !== '""'
+          }).length,
+      )
+      expect(repeatedLabels).toBe(0)
       await sort.click()
       const labels = await headers.evaluateAll((items) =>
         items.map((item) => item.getAttribute('aria-label')),
@@ -338,7 +374,7 @@ test('assigned group displays consistently across student and course views', asy
   await expect(groupBadge).toHaveCount(0)
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
   const row = page.locator('tbody tr').filter({ hasText: 'Zulu' })
-  await expect(row.locator('td').nth(2)).toHaveText('Assigned A')
+  await expect(row.locator('td').nth(2).locator('.table-pill')).toHaveText('Assigned A')
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=points`)
   await expect(
     page.locator('tbody tr').filter({ hasText: 'Zulu' }).locator('td').nth(2),
@@ -353,22 +389,20 @@ test('every staff table column sorts and filters without writes', async ({ page 
   for (const [query, columns, actions] of [
     ['view=courses', 2, true],
     [`view=courses&course=${courseId}&courseView=students`, 7, false],
-    [`view=courses&course=${courseId}&courseView=points`, 7, false],
+    [`view=courses&course=${courseId}&courseView=points`, 8, false],
     ['tab=roster', 6, true],
     ['tab=roster&rosterStudentStatus=all', 7, true],
-    [`view=student&student=${studentIds[0]}`, 3, false],
     [`tab=attendance&course=${courseId}`, 4, false],
     [`tab=attendance&course=${courseId}&q=Alpha`, 4, false],
     [`tab=summary&course=${courseId}`, 5, false],
   ] satisfies [string, number, boolean][]) {
     await page.goto(`/?page=app&${query}`)
-    let table = page.locator('table').first()
-    if (query.startsWith('view=student&')) {
-      const history = page.locator('.student-details-history')
-      await history.locator('summary').click()
-      table = history.locator('table')
-    }
-    await everyColumn(table, columns, actions, !query.includes('courseView=points'))
+    await everyColumn(
+      page.locator('table').first(),
+      columns,
+      actions,
+      !query.includes('courseView=points'),
+    )
   }
   for (const raw of [
     '{broken',
@@ -383,11 +417,7 @@ test('every staff table column sorts and filters without writes', async ({ page 
     await expect(page.locator('table tbody tr')).toHaveCount(2)
     await expect(page.locator('thead th[aria-sort="none"]')).toHaveCount(2)
   }
-  await page.goto('/?page=app&view=settings')
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Students' })
-    .click()
+  await page.goto('/?page=app&view=settings&settingsSection=students')
   const table = page.locator('table')
   await everyColumn(table, 5, true)
   await page.getByRole('combobox', { name: 'Student status' }).selectOption('all')
@@ -420,6 +450,18 @@ test(
   async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'chromium')
     const { writes, snapshot } = await syntheticTables(page)
+    const flags = ['card-printed']
+    await mockProfileFlags(page, flags)
+    const profileStudent = snapshot.students.find((student) => student.studentId === studentIds[0])
+    if (!profileStudent) throw new Error('Synthetic profile student is missing')
+    profileStudent.fatherName = 'Sample Parent'
+    const [enrollment] = snapshot.enrollments
+    snapshot.events = snapshot.events.filter(
+      ({ payload }) =>
+        payload.kind !== 'attendance' ||
+        payload.studentId !== profileStudent.studentId ||
+        payload.date !== '2026-11-14',
+    )
     snapshot.events.push(
       makeEvent('synthetic-table-check', {
         kind: 'note',
@@ -427,6 +469,20 @@ test(
         date: '2026-11-14',
         tags: ['revision'],
         text: 'Review the next passage.',
+      }),
+      makeEvent('synthetic-table-check', {
+        kind: 'attendance',
+        studentId: profileStudent.studentId,
+        enrollmentId: enrollment.id,
+        date: '2026-09-30',
+        status: 'excused',
+      }),
+      makeEvent('synthetic-table-check', {
+        kind: 'attendance',
+        studentId: profileStudent.studentId,
+        enrollmentId: enrollment.id,
+        date: '2026-11-01',
+        status: 'present',
       }),
     )
     await page.setViewportSize({ width: 1920, height: 560 })
@@ -441,6 +497,8 @@ test(
       const overview = details.getByRole('heading', {
         name: ar ? 'معلومات الطالب' : 'Student information',
       })
+      await expect(details.getByText(ar ? /^اسم الأب/ : /^Father’s name/)).toBeVisible()
+      await expect(details.getByText('Sample Parent', { exact: true })).toBeVisible()
       const edit = details.getByRole('button', { name: ar ? 'تعديل الطالب' : 'Edit student' })
       const backLabel = ar ? 'العودة إلى الطلاب' : 'Back to students'
       const back = details.getByRole('button', { name: backLabel, exact: true })
@@ -455,7 +513,16 @@ test(
       const history = details.getByRole('region', {
         name: ar ? 'سجل الحضور' : 'Attendance history',
       })
-      const rows = history.locator('tbody tr')
+      const calendar = history.getByRole('table')
+      const recordedDates = calendar.locator('button time')
+      const day = (date: string) =>
+        calendar.getByRole('button').filter({ has: page.locator(`time[datetime="${date}"]`) })
+      const previousMonth = history.getByRole('button', {
+        name: ar ? 'الشهر السابق' : 'Previous month',
+      })
+      const nextMonth = history.getByRole('button', {
+        name: ar ? 'الشهر التالي' : 'Next month',
+      })
       const results = details.locator('.student-course-results')
       await expect(
         results.getByRole('heading', {
@@ -467,15 +534,61 @@ test(
       )
       const profile = details.locator('.student-detail-profile')
       await expect(profile.locator('.student-detail-name')).toHaveText('Zulu Family')
+      const followUp = profile.getByRole('link', {
+        name: ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp',
+      })
+      if (offline) await expect(followUp).toHaveCount(0)
+      const flagsHeading = ar ? 'علامات الطالب' : 'Student flags'
+      const flagsPanel = details.getByRole('region', { name: flagsHeading })
+      const printedLabel = ar ? 'طُبعت البطاقة' : 'Card printed'
+      await expect(profile.getByText(printedLabel, { exact: true })).toHaveCount(0)
+      if (offline) await expect(flagsPanel).toHaveCount(0)
+      else {
+        await expect(
+          flagsPanel.getByRole('heading', { name: flagsHeading, level: 2 }),
+        ).toBeVisible()
+        await expect(flagsPanel.getByText(printedLabel, { exact: true })).toBeVisible()
+        if (!ar) {
+          await expect(flagsPanel.getByText(customStudentFlag, { exact: true })).toHaveCount(0)
+          flags.push(customStudentFlag)
+          await details.getByRole('button', { name: 'Refresh', exact: true }).click()
+        }
+        await expect(flagsPanel.getByText(customStudentFlag, { exact: true })).toBeVisible()
+      }
       await expect(profile.getByRole('link', { name: 'Alpha course' })).toBeVisible()
       const notes = details.getByRole('region', { name: ar ? 'ملاحظات الطالب' : 'Student notes' })
       await expect(notes.getByText('Review the next passage.')).toBeVisible()
       await expect(notes.locator('time')).toHaveAttribute('datetime', '2026-11-14')
-      await expect(rows).toHaveCount(3)
+      await expect(calendar.getByRole('columnheader')).toHaveCount(7)
+      await expect(recordedDates).toHaveCount(4)
+      expect(
+        await recordedDates.evaluateAll((dates) =>
+          dates.map((date) => date.getAttribute('datetime')),
+        ),
+      ).toEqual(['2026-11-01', '2026-11-12', '2026-11-13', '2026-11-14'])
+      const latestDay = day('2026-11-14')
+      await expect(latestDay).toHaveAccessibleName(ar ? /غائب/ : /absent/i)
+      await expect(latestDay).toHaveAttribute('aria-pressed', 'true')
+      await expect(history.getByText('Alpha course', { exact: true })).toBeVisible()
+      const firstDay = day('2026-11-12')
+      const [firstBox, secondBox] = await Promise.all([
+        firstDay.boundingBox(),
+        day('2026-11-13').boundingBox(),
+      ])
+      if (!firstBox || !secondBox) throw new Error('Recorded days are hidden')
+      expect(ar ? firstBox.x > secondBox.x : firstBox.x < secondBox.x).toBe(true)
+      await firstDay.press('Enter')
+      await expect(firstDay).toHaveAttribute('aria-pressed', 'true')
+      await expect(history.getByRole('region').locator('time')).toHaveAttribute(
+        'datetime',
+        '2026-11-12',
+      )
+      await latestDay.click()
       for (const width of [1624, 1920, 2560]) {
         await page.setViewportSize({ width, height: 560 })
         await page.evaluate(() => window.scrollTo(0, 0))
         await expect(excused).toBeInViewport({ ratio: 1 })
+        if (!offline) await expect(followUp).toBeInViewport({ ratio: 1 })
         await expect(results.locator('tbody tr').first()).toBeVisible()
         const profileBounds = await details.locator('.student-details-overview').boundingBox()
         const memorization = details.locator('.student-details-memorization')
@@ -488,7 +601,10 @@ test(
         else {
           const bounds = await memorization.boundingBox()
           if (!bounds) throw new Error('Student memorization is hidden')
-          expect(bounds.y - profileBounds.y - profileBounds.height).toBeGreaterThanOrEqual(16)
+          expect(bounds.y + bounds.height).toBeLessThanOrEqual(
+            profileBounds.y + profileBounds.height,
+          )
+          await expect(details.locator(':scope > :last-child')).toHaveAccessibleName(flagsHeading)
         }
         expect(attendanceBounds.y).toBeGreaterThan(profileBounds.y + profileBounds.height)
         expect(notesBounds.y).toBe(attendanceBounds.y)
@@ -496,16 +612,29 @@ test(
         if (ar) expect(notesBounds.x + notesBounds.width).toBeLessThan(attendanceBounds.x)
         else expect(notesBounds.x).toBeGreaterThan(attendanceBounds.x + attendanceBounds.width)
       }
-      const sort = history.getByRole('button', { name: ar ? 'ترتيب حسب التاريخ' : 'Sort by Date' })
-      await sort.click()
-      await expect(rows.first().locator('td').first()).toHaveText('2026-11-12')
-      await sort.click()
-      await expect(rows.first().locator('td').first()).toHaveText('2026-11-14')
-      await sort.click()
+      await expect(nextMonth).toBeDisabled()
+      await previousMonth.click()
+      await expect(recordedDates).toHaveCount(0)
+      await expect(
+        history.getByText(
+          ar ? 'لا توجد سجلات حضور في هذا الشهر' : 'No attendance records this month',
+        ),
+      ).toBeVisible()
+      await previousMonth.click()
+      await expect(day('2026-09-30')).toHaveAccessibleName(ar ? /معذور/ : /excused/i)
+      await expect(previousMonth).toBeDisabled()
+      await nextMonth.click()
+      await nextMonth.click()
+      await expect(latestDay).toHaveAttribute('aria-pressed', 'true')
       await page.setViewportSize({ width: 1624, height: 900 })
       await clickAccountAction(page, ar ? 'داكن' : 'Light')
+      await overview.scrollIntoViewIfNeeded()
       await page.screenshot({
         path: `.artifacts/verification/student-detail-wide-${ar ? 'ar' : 'en'}.png`,
+      })
+      await testInfo.attach(`student-attendance-calendar-desktop-${ar ? 'ar' : 'en'}`, {
+        body: await history.screenshot({ animations: 'disabled' }),
+        contentType: 'image/png',
       })
       await page.setViewportSize({ width: 894, height: 759 })
       for (const button of [edit, back, attendance, note]) {
@@ -520,6 +649,21 @@ test(
       if (ar) expect(editBounds.x + editBounds.width).toBeLessThan(titleBounds.x)
       else expect(editBounds.x).toBeGreaterThan(titleBounds.x + titleBounds.width)
       await page.setViewportSize({ width: 320, height: 844 })
+      for (const control of [previousMonth, nextMonth, latestDay]) {
+        const bounds = await control.boundingBox()
+        if (!bounds) throw new Error('Attendance calendar control is hidden')
+        expect(bounds.width).toBeGreaterThanOrEqual(44)
+        expect(bounds.height).toBeGreaterThanOrEqual(44)
+        expect(bounds.x).toBeGreaterThanOrEqual(0)
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(320)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        320,
+      )
+      await testInfo.attach(`student-attendance-calendar-portrait-${ar ? 'ar' : 'en'}`, {
+        body: await history.screenshot({ animations: 'disabled' }),
+        contentType: 'image/png',
+      })
       for (const control of [sessionDate, excused]) {
         const bounds = await control.boundingBox()
         if (!bounds) throw new Error('Student attendance control is hidden')
@@ -555,6 +699,11 @@ test(
     await page.setViewportSize({ width: 1624, height: 900 })
     await page.goto('/?page=app&view=student&student=20000000-0000-4000-8000-000000000007')
     await details.locator('.student-details-history summary').click()
+    const emptyFlags = details.getByRole('region', { name: 'علامات الطالب' })
+    if (offline) await expect(emptyFlags).toHaveCount(0)
+    else await expect(emptyFlags.getByText('لا توجد علامات', { exact: true })).toBeVisible()
+    await expect(details.getByText(customStudentFlag, { exact: true })).toHaveCount(0)
+    await expect(details.getByText(/^اسم الأب/)).toHaveCount(0)
     await expect(details.getByText('لا توجد سجلات حضور')).toBeVisible()
     await expect(details.getByText('لا توجد ملاحظات')).toBeVisible()
     await page.screenshot({ path: '.artifacts/verification/student-detail-empty-ar.png' })
@@ -569,10 +718,12 @@ test(
     test.skip(testInfo.project.name !== 'mobile')
     const courseName = 'أشبال 5'
     const { writes, snapshot } = await syntheticTables(page, 'administrator', courseName)
+    await mockProfileFlags(page)
     const profileStudent = snapshot.students.find((student) => student.studentId === studentIds[0])
     if (!profileStudent) throw new Error('Synthetic profile student is missing')
     profileStudent.whatsapp = '0912345678'
     profileStudent.location = 'حمص'
+    profileStudent.fatherName = 'والد تجريبي طويل للاختبار على شاشات الهواتف الصغيرة'
     await page.goto('/?page=app&tab=roster')
     const offline = await offlineCheckpoint(page)
     const table = page.locator('.roster-students-table')
@@ -589,6 +740,11 @@ test(
         name: ar ? 'فتح الطالب: Zulu Family' : 'Open student: Zulu Family',
       })
       await expect(open).toHaveText('Zulu Family')
+      for (const field of ar
+        ? ['رقم الهاتف', 'الحضور', 'اسم المجموعة', 'الدورات']
+        : ['Phone', 'Attendance', 'Group name', 'Courses']) {
+        await expect(first.getByRole('img', { name: field, exact: true })).toBeVisible()
+      }
       for (const width of [320, 390, 430]) {
         await page.setViewportSize({ width, height: 844 })
         const heading = await title.boundingBox()
@@ -600,6 +756,17 @@ test(
         if (!phone || !group || !courses) throw new Error('Roster fields are hidden')
         expect(phone.y).toBe(attendance?.y)
         expect(group.y).toBe(courses.y)
+        const row = await first.boundingBox()
+        expect(row?.height).toBeLessThanOrEqual(142)
+        expect(
+          await first
+            .locator('.roster-field')
+            .evaluateAll((fields) =>
+              fields.every((field) =>
+                ['none', 'normal', '""'].includes(getComputedStyle(field, '::before').content),
+              ),
+            ),
+        ).toBe(true)
         await expect(
           first.locator('td[data-label="Birth year"],td[data-label="سنة الميلاد"]'),
         ).toHaveCount(0)
@@ -635,9 +802,25 @@ test(
       })
       await expect(profileTitle).toBeVisible()
       const profile = details.locator('.student-detail-profile')
+      await expect(profile.getByText(ar ? /^اسم الأب/ : /^Father’s name/)).toBeVisible()
+      const flagsPanel = details.getByRole('region', {
+        name: ar ? 'علامات الطالب' : 'Student flags',
+      })
+      if (offline) await expect(flagsPanel).toHaveCount(0)
+      else {
+        await expect(
+          flagsPanel.getByText(ar ? 'طُبعت البطاقة' : 'Card printed', { exact: true }),
+        ).toBeVisible()
+        await expect(flagsPanel.getByText(customStudentFlag, { exact: true })).toBeVisible()
+      }
+      await expect(profile.getByText(profileStudent.fatherName, { exact: true })).toBeVisible()
       const name = profile.locator('.student-detail-name')
       const level = profile.locator('.student-detail-group')
       const chat = profile.getByRole('link', { name: ar ? /محادثة واتساب/ : /WhatsApp chat/ })
+      const followUp = profile.getByRole('link', {
+        name: ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp',
+      })
+      if (offline) await expect(followUp).toHaveCount(0)
       const dial = profile.getByRole('link', { name: '0912 345 678', exact: true })
       const location = profile.getByText('حمص', { exact: true })
       const birthYear = profile.getByText('2000', { exact: true })
@@ -670,8 +853,8 @@ test(
       await expect(historyDisclosure).not.toHaveAttribute('open', '')
       await historyDisclosure.locator('summary').click()
       await back.scrollIntoViewIfNeeded()
-      await expect(history.locator('tbody tr')).toHaveCount(3)
-      await expect(history.locator('thead')).toBeHidden()
+      await expect(history.locator('table button time')).toHaveCount(3)
+      await expect(history.locator('thead')).toBeVisible()
       for (const width of [320, 360, 390, 430]) {
         await page.setViewportSize({ width, height: 844 })
         const backBounds = await back.boundingBox()
@@ -730,7 +913,18 @@ test(
             0,
           )
         expect(dialBounds.y).toBeGreaterThanOrEqual(chatBounds.y + chatBounds.height)
-        for (const item of [location, birthYear, course]) {
+        if (!offline) {
+          await expect(followUp).toBeInViewport({ ratio: 1 })
+          const bounds = await followUp.boundingBox()
+          const book = profile.locator('.student-details-memorization')
+          await expect(book).toBeInViewport()
+          await expect(followUp).toHaveAttribute('href', /waPage=contact/)
+          await expect(details.locator('.student-details-attendance h2').first()).toBeInViewport()
+          expect(bounds?.height).toBeGreaterThanOrEqual(44)
+          expect(bounds?.y).toBeCloseTo(dialBounds.y, 0)
+        }
+        await expect(course).toBeInViewport()
+        for (const item of [location, birthYear]) {
           const bounds = await item.boundingBox()
           if (!bounds) throw new Error('A profile detail is hidden')
           expect(bounds.y).toBeLessThan(dialBounds.y + dialBounds.height)
@@ -863,7 +1057,7 @@ test('attendance displays full student names with compact group and teacher deta
     const rowTeacher = row.locator(
       mobile ? '.attendance-teacher-mobile' : '.attendance-teacher-desktop',
     )
-    const segments = row.getByRole('group').getByRole('button')
+    const marks = row.getByRole('group').getByRole('button')
     const correct = row.getByRole('button', { name: ar ? /تصحيح العلامة/ : /Correct this mark/ })
     await expect(name).toBeVisible()
     await expect(badge).toHaveText(longGroup)
@@ -907,15 +1101,7 @@ test('attendance displays full student names with compact group and teacher deta
           .boundingBox()
         const mediumBadge = await mediumRow.locator('.attendance-group-mobile').boundingBox()
         if (!mediumNameBox || !mediumBadge) throw new Error('Medium row is hidden')
-        if (width === 320) {
-          expect(mediumBadge.y).toBeGreaterThanOrEqual(mediumNameBox.y + mediumNameBox.height)
-        } else {
-          expect(
-            Math.abs(
-              mediumNameBox.y + mediumNameBox.height / 2 - mediumBadge.y - mediumBadge.height / 2,
-            ),
-          ).toBeLessThan(2)
-        }
+        expect(mediumBadge.y).toBeGreaterThanOrEqual(mediumNameBox.y)
         if (width >= 390) {
           const shortRow = table.locator(`tr[data-student-id="${studentIds[2]}"]`)
           const shortName = await shortRow
@@ -943,14 +1129,8 @@ test('attendance displays full student names with compact group and teacher deta
         if (ar) expect(bounds.x + bounds.width).toBeLessThanOrEqual(titleBox.x)
         else expect(bounds.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width)
       }
-      await expect(segments).toHaveCount(2)
-      const present = await segments.first().boundingBox()
-      const absent = await segments.last().boundingBox()
-      if (!present || !absent) throw new Error('Attendance buttons are hidden')
-      const gap = ar ? present.x - absent.x - absent.width : absent.x - present.x - present.width
-      expect(gap).toBeGreaterThanOrEqual(4)
-      expect(gap).toBeLessThanOrEqual(8)
-      for (const control of [...(await segments.all()), correct]) {
+      await expect(marks).toHaveCount(1)
+      for (const control of [marks, correct]) {
         const bounds = await control.boundingBox()
         if (!bounds) throw new Error('Attendance row control is hidden')
         expect(bounds.width).toBeGreaterThanOrEqual(44)
@@ -968,7 +1148,7 @@ test('attendance displays full student names with compact group and teacher deta
     await expect(table.locator('tbody tr')).toHaveCount(1)
     await expect(name).toBeVisible()
     await expect(rowTeacher).toBeVisible()
-    await expect(segments).toHaveCount(2)
+    await expect(marks).toHaveCount(1)
     await search.clear()
     await search.blur()
   }
@@ -1045,65 +1225,59 @@ test(
 )
 
 test(
-  'student portal dates sort chronologically and combine course/status filters',
-  { tag: '@offline' },
-  async ({ page }) => {
+  'student portal calendar shows read-only attendance by month and day',
+  { tag: ['@offline', '@landscape'] },
+  async ({ page }, info) => {
     const { writes } = await syntheticTables(page, 'student')
     await page.goto('/?page=app')
-    await expect(
-      page
-        .locator('dl div')
-        .filter({ has: page.locator('dt', { hasText: /^Group name$/ }) })
-        .locator('dd'),
-    ).toHaveText('Assigned A')
+    await expect(page.locator('.student-welcome p')).toHaveText('Group Assigned A')
     await offlineCheckpoint(page, 'signed-in')
-    const table = page.locator('table')
+
+    const viewport = page.viewportSize()!
+    if (info.project.name === 'mobile') viewport.width = 320
+    const table = page.locator('.student-calendar-grid')
     for (const ar of [false, true]) {
+      await page.setViewportSize(viewport)
       if (ar) await clickAccountAction(page, 'العربية')
       const title = page.getByRole('heading', { name: ar ? 'حضوري' : 'My attendance' })
       const refresh = page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true })
-      await expect(table.locator('tbody tr')).toHaveCount(3)
+      const details = page.locator('.student-calendar-details')
+      const day = (date: string) =>
+        table.getByRole('cell').filter({ has: page.locator(`time[datetime="${date}"]`) })
+      await expect(day('2026-11-14')).toHaveAccessibleName(ar ? /غائب/ : /Absent/)
+      await expect(day('2026-11-12')).toHaveAccessibleName(ar ? /حاضر/ : /Present/)
+      await expect(day('2026-11-12').locator('[data-status="present"]')).toBeVisible()
+      await expect(table.getByRole('button')).toHaveCount(0)
+      await expect(details).toHaveCount(0)
+      await expect(page.getByRole('radio')).toHaveCount(0)
+      const months = page.locator('.student-calendar-month button')
+      await months.first().click()
+      await expect(day('2026-10-13')).toHaveAccessibleName(ar ? /غياب مبرر/ : /Excused/)
+      await expect(details).toHaveCount(0)
+      await expect(months.first()).toBeDisabled()
+      await months.last().click()
+      await expect(months.last()).toBeDisabled()
+      const language = ar ? 'ar' : 'en'
+      await title.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+      await info.attach(`student-calendar-${language}-top`, {
+        body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+        contentType: 'image/png',
+      })
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await info.attach(`student-calendar-${language}-bottom`, {
+        body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+        contentType: 'image/png',
+      })
       for (const width of [320, 360, 390, 1280]) {
         await page.setViewportSize({ width, height: 844 })
-        const heading = await title.boundingBox()
-        const button = await refresh.boundingBox()
-        if (!heading || !button) throw new Error('Student portal heading or refresh is hidden')
-        expect(button.y + button.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0)
+        await expect(title).toBeVisible()
+        await expect(refresh).toHaveCount(0)
+        await expect(title.locator('bdi')).toHaveText('Synthetic student')
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           width,
         )
       }
     }
-    await clickAccountAction(page, 'English')
-    await everyColumn(table, 3)
-    await sortFromToolbar(page, { column: 'date' })
-    await expect(table.locator('tbody tr td:nth-child(2)')).toHaveText([
-      '2026-11-12',
-      '2026-11-13',
-      '2026-11-14',
-    ])
-    await page.getByRole('button', { name: 'Filter options' }).click()
-    await page.getByLabel('Add filter').selectOption({ label: 'Course' })
-    await page.getByLabel('Filter Course', { exact: true }).fill('Alpha')
-    await page.getByLabel('Add filter').selectOption({ label: 'Status' })
-    await page.getByLabel('Filter Status', { exact: true }).selectOption({ label: 'present' })
-    await page.getByRole('button', { name: 'Remove filter Status' }).click()
-    await page.getByLabel('Add filter').selectOption({ label: 'Status' })
-    await page.getByLabel('Filter Status', { exact: true }).selectOption({ label: 'present' })
-    await expect(table.locator('tbody tr')).toHaveCount(1)
-    await expect(table.locator('tbody')).toContainText('2026-11-12')
-    await page.reload()
-    await expect(table.locator('tbody tr')).toHaveCount(1)
-    await page.getByRole('button', { name: 'Sort options' }).click()
-    await page.getByRole('button', { name: 'Reset sort', exact: true }).click()
-    await page.getByRole('button', { name: 'Filter options' }).click()
-    await expect(page.getByLabel('Filter Course', { exact: true })).toHaveValue('Alpha')
-    await expect(
-      page.getByLabel('Filter Status', { exact: true }).locator('option:checked'),
-    ).toHaveText('present')
-    await expect(table.locator('tbody tr')).toHaveCount(1)
-    await page.getByRole('button', { name: 'Clear filters' }).click()
-    await expect(table.locator('tbody tr')).toHaveCount(3)
     expect(writes).toEqual([])
   },
 )

@@ -38,7 +38,7 @@ const papers = [
 ] satisfies Choice<QrCardPrintSettings['paper']>[]
 
 const bleeds = [
-  { value: 0, en: 'None', ar: 'بلا امتداد' },
+  { value: 0, en: 'No bleed', ar: 'بلا امتداد' },
   { value: 2, en: '2 mm', ar: '2 مم' },
   { value: 3, en: '3 mm', ar: '3 مم' },
   { value: 4, en: '4 mm', ar: '4 مم' },
@@ -95,6 +95,16 @@ export function QrCardPrintOptions({
   const customColorLabel = ar ? 'لون الخلفية المخصص' : 'Custom background color'
   const update = (changes: Partial<QrCardPrintSettings>) => onChange({ ...value, ...changes })
   const { background, ink } = qrCardColors(value)
+  const sheetHint = value.bleed
+    ? ar
+      ? 'يفصل امتداد الخلفية بين حواف قص البطاقات.'
+      : 'Bleed adds space between neighboring cut edges.'
+    : ar
+      ? 'تتلاصق البطاقات وتشترك في حواف القص.'
+      : 'Cards touch edge to edge and share cut lines.'
+  const singleCardHint = ar
+    ? 'تتولى المطبعة ترتيب البطاقات على الورق.'
+    : 'The print shop can arrange these cards on its own sheets.'
 
   return (
     <div className="grid min-w-0 gap-2">
@@ -149,9 +159,7 @@ export function QrCardPrintOptions({
         />
       </div>
       <p className="muted text-sm" id={layoutHintId}>
-        {ar
-          ? 'تتلاصق البطاقات على أوراق A4 وA3 وLetter عند إيقاف امتداد القص. اختر بطاقة واحدة لكل صفحة لتتولى المطبعة ترتيب البطاقات على الورق.'
-          : 'A4, A3 and Letter place cards edge to edge when bleed is off. Choose one card per page to let the print shop arrange the sheets.'}
+        {value.paper === 'card' ? singleCardHint : sheetHint}
       </p>
       <details>
         <summary className="min-h-11 py-3 text-sm font-medium">

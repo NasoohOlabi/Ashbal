@@ -1,4 +1,84 @@
 {
+  "merge_students": {
+    "name": "merge_students",
+    "description": "Admin only. Merge a same-name inactive duplicate into the active student. Move unique enrollments and combine compatible overlaps. Events and conflicting enrollment data block the merge. Copy non-print flags and missing location, birth year and father name, then move duplicate to trash. Confirm both IDs first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "keepId": { "type": "string", "format": "uuid" },
+            "duplicateId": { "type": "string", "format": "uuid" },
+            "name": { "type": "string", "minLength": 1 }
+          },
+          "required": ["keepId", "duplicateId", "name"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["input"],
+      "additionalProperties": false
+    }
+  },
+  "get_teacher_memorization": {
+    "name": "get_teacher_memorization",
+    "description": "Get the day's recorded memorization status for a teacher's assigned students in an open course.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "format": "uuid" },
+        "date": { "type": "string", "format": "date" }
+      },
+      "required": ["courseId", "date"],
+      "additionalProperties": false
+    }
+  },
+  "record_awqaf_assessments": {
+    "name": "record_awqaf_assessments",
+    "description": "Record Awqaf assessments (سبر الأوقاف, علامات السبر) in Points for an open course. Use one batch, one row per student. Copy studentId and enrollmentId from a fresh find_students lookup. sabr describes the assessment, mark is its score as text or an empty string. Ask for the day if only month/year is known. When the user supplies a shared date, put that date in YYYY-MM-DD format on every row.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "records": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "format": "uuid" },
+              "studentId": { "type": "string", "format": "uuid" },
+              "enrollmentId": { "type": "string", "format": "uuid" },
+              "date": { "type": "string", "format": "date" },
+              "sabr": { "type": "string", "minLength": 1, "maxLength": 1000 },
+              "mark": { "type": "string", "maxLength": 1000 }
+            },
+            "required": ["id", "studentId", "enrollmentId", "date", "sabr", "mark"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["records"],
+      "additionalProperties": false
+    }
+  },
+  "record_teacher_memorization": {
+    "name": "record_teacher_memorization",
+    "description": "Record an inclusive range of Madani mushaf pages for an assigned student with course credit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "studentId": { "type": "string", "format": "uuid" },
+        "enrollmentId": { "type": "string", "format": "uuid" },
+        "memorizedOn": { "type": "string", "format": "date" },
+        "fromPage": { "type": "integer", "minimum": 1, "maximum": 604 },
+        "toPage": { "type": "integer", "minimum": 1, "maximum": 604 }
+      },
+      "required": ["id", "studentId", "enrollmentId", "memorizedOn", "fromPage", "toPage"],
+      "additionalProperties": false
+    }
+  },
   "open_invitation_profile": {
     "name": "open_invitation_profile",
     "description": "Open your private profile in the browser to change invitation details or password.",
@@ -72,6 +152,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -113,6 +198,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -137,18 +227,24 @@
   },
   "list_courses": {
     "name": "list_courses",
-    "description": "List accessible courses and whether they are open.",
-    "inputSchema": { "type": "object", "properties": {} },
+    "description": "List accessible courses, open status, enrollment mode and available edit revisions. Supply attendanceDate to include whether each course has recorded attendance on that date.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "attendanceDate": { "type": "string", "format": "date" }
+      },
+      "additionalProperties": false
+    },
     "annotations": { "readOnlyHint": true },
     "execution": { "taskSupport": "forbidden" }
   },
   "find_students": {
     "name": "find_students",
-    "description": "Find accessible students by name, with optional status and course filters. Course filter includes active memberships only.",
+    "description": "Find accessible students by name (optional query, empty lists all up to limit), with optional status and course filters. Returns each student's profile summary and enrolled courses.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "query": { "type": "string", "maxLength": 200 },
+        "query": { "default": "", "type": "string", "maxLength": 200 },
         "status": { "default": "all", "type": "string", "enum": ["all", "active", "inactive"] },
         "courseId": {
           "type": "string",
@@ -158,7 +254,6 @@
         "offset": { "default": 0, "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
         "limit": { "default": 20, "type": "integer", "minimum": 1, "maximum": 50 }
       },
-      "required": ["query"],
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
     "annotations": { "readOnlyHint": true },
@@ -181,7 +276,7 @@
   },
   "get_student_details": {
     "name": "get_student_details",
-    "description": "Get one accessible student profile, enrollments and effective attendance and notes. Optional course scopes attendance and selected level.",
+    "description": "Get one accessible student's profile, enrolled courses with per-course attendance counts, effective attendance history (newest first, including inferred absences on recorded course dates), overall attendanceSummary, and notes. Optionally filter by courseId, from, and to dates (YYYY-MM-DD).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -194,6 +289,16 @@
           "type": "string",
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "from": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "to": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
         }
       },
       "required": ["studentId"],
@@ -204,7 +309,7 @@
   },
   "get_course_attendance_view": {
     "name": "get_course_attendance_view",
-    "description": "Read the session roster and marks for a course and date, including event IDs for sync_attendance. Choose overview for six-session follow-up and all-date totals, or chart for anonymous chart rows and the browser export link. Use none for historical unscoped records.",
+    "description": "Read the session roster and marks for a course and date (date defaults to today in Damascus time), including event IDs for sync_attendance. Choose overview for six-session follow-up and all-date totals, or chart for anonymous chart rows. Use courseId='none' for historical unscoped records.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -230,7 +335,7 @@
         },
         "language": { "default": "en", "type": "string", "enum": ["en", "ar"] }
       },
-      "required": ["courseId", "date"],
+      "required": ["courseId"],
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
     "annotations": { "readOnlyHint": true },
@@ -294,6 +399,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -979,6 +1089,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1016,6 +1131,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1057,6 +1177,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1181,6 +1306,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1347,6 +1477,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1371,7 +1506,7 @@
   },
   "save_course": {
     "name": "save_course",
-    "description": "Create or rename a course using a stable ID.",
+    "description": "Create, rename or change enrollment for a course. For updates, use the ID, current name and revision (edit.base) from list_courses. Omit requiresEnrollment to preserve the existing mode.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1383,13 +1518,22 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             },
-            "name": { "type": "string", "minLength": 1, "maxLength": 200 }
+            "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "requiresEnrollment": {
+              "type": "boolean",
+              "description": "True requires manual enrollment. False enrolls eligible students on their first attendance, points, page credit or materials record. Withdrawn students still require manual re-enrollment."
+            }
           },
           "required": ["id", "name"]
         },
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1434,6 +1578,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1480,6 +1629,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1545,6 +1699,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1595,6 +1754,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1645,6 +1809,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1689,6 +1858,11 @@
         "edit": {
           "type": "object",
           "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^\\d+(,\\d+)*$",
+              "description": "Server revision from the current record. For bulk edits, use comma-separated revisions in ID order."
+            },
             "time": {
               "type": "string",
               "format": "date-time",
@@ -1780,6 +1954,59 @@
       "additionalProperties": false,
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
+    "execution": { "taskSupport": "forbidden" }
+  },
+  "list_qr_card_status": {
+    "name": "list_qr_card_status",
+    "description": "List QR card status for students in a course. Present days use effective attendance marks. The inactive twin indicator is a name match that needs human review.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "format": "uuid" },
+        "activeOnly": { "type": "boolean" },
+        "missingCardOnly": { "type": "boolean" },
+        "minPresentDays": { "type": "integer", "minimum": 0 },
+        "language": { "enum": ["ar", "en"] }
+      },
+      "required": ["courseId"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": true },
+    "execution": { "taskSupport": "forbidden" }
+  },
+  "lookup_student_by_qr": {
+    "name": "lookup_student_by_qr",
+    "description": "Find the roster record that currently owns a full Ashbal QR payload, including inactive records.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "qrPayload": { "type": "string", "pattern": "^ABQ1\\.[A-Za-z0-9_-]{22}$" }
+      },
+      "required": ["qrPayload"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": true },
+    "execution": { "taskSupport": "forbidden" }
+  },
+  "export_qr_cards": {
+    "name": "export_qr_cards",
+    "description": "Download one official Ashbal QR card PDF for the selected active students. Give the user the private downloadUrl so they can open it in a browser signed into Ashbal with the same administrator account. The result also includes an embedded PDF and the student-to-payload mapping. Reuses existing QR codes, issues missing ones, and leaves card-printed flags unchanged.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "studentIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": { "type": "string", "format": "uuid" }
+        },
+        "language": { "enum": ["ar", "en"], "default": "ar" }
+      },
+      "required": ["studentIds"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true },
     "execution": { "taskSupport": "forbidden" }
   },
   "clear_student_flag": {

@@ -1,4 +1,5 @@
 use crate::{oauth_client, oauth_grant, roster_admin, session_identity};
+use ashbal_common::{normalize_name, rank_by_name};
 use axum::{
     Json, Router,
     body::to_bytes,
@@ -7,24 +8,22 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use base64::{
-    Engine as _,
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
-};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use deadpool_postgres::Pool;
 use ring::{
-    digest, hmac,
+    digest,
     rand::{SecureRandom, SystemRandom},
 };
+use sanad_core::auth::continuation::SignedQuery;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::OnceCell;
-use tokio_postgres::GenericClient;
+use tokio_postgres::{GenericClient, Transaction};
 use url::{Url, form_urlencoded};
 
 pub(crate) use oauth_grant::{Grant, validate_resource};
@@ -53,8 +52,38 @@ pub(crate) fn router(pool: Pool, origin: HeaderValue, secret: Arc<str>, secure: 
         .route("/api/auth/oauth2/register", post(machine))
         .route("/api/auth/oauth2/token", post(machine))
         .route("/api/auth/oauth2/userinfo", get(userinfo))
-        .route("/api/auth/oauth2/attendance-courses", get(attendance_courses))
-        .route("/api/auth/oauth2/attendance-students", post(attendance_students))
+        .route(
+            "/api/auth/oauth2/attendance-courses",
+            get(attendance_courses),
+        )
+        .route(
+            "/api/auth/oauth2/attendance-dashboard",
+            get(attendance_dashboard),
+        )
+        .route(
+            "/api/auth/oauth2/attendance-profile",
+            get(attendance_profile),
+        )
+        .route(
+            "/api/auth/oauth2/attendance-checkins",
+            post(crate::desktop_checkins::route),
+        )
+        .route(
+            "/api/auth/oauth2/attendance-resolve",
+            post(crate::desktop_checkins::resolve_route),
+        )
+        .route(
+            "/api/auth/oauth2/attendance-roster",
+            get(crate::desktop_checkins::roster::route),
+        )
+        .route(
+            "/api/auth/oauth2/attendance-students",
+            get(attendance_students).post(attendance_students),
+        )
+        .route(
+            "/api/auth/oauth2/attendance-students/search",
+            get(search_attendance_students),
+        )
         .route("/api/auth/oauth2/revoke", post(machine))
         .route("/api/auth/oauth2/introspect", post(machine))
         .route("/api/auth/oauth2/authorize", get(browser).post(browser))
@@ -228,6 +257,7 @@ pub(crate) fn random_token() -> Result<String, Error> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
+#[cfg(test)]
 pub(crate) fn hex_bytes(bytes: impl IntoIterator<Item = u8>) -> String {
     bytes
         .into_iter()
@@ -265,55 +295,21 @@ impl Pairs {
     fn serialize(&self) -> String {
         encode(self.0.iter())
     }
-    fn without(&self, field: &str) -> Vec<(&String, &String)> {
-        self.0
-            .iter()
-            .filter(|(key, _)| key != field)
-            .map(|(key, value)| (key, value))
-            .collect()
-    }
-    fn canonical(&self) -> String {
-        let mut ordered = self.without("sig");
-        ordered.sort_by(|(ka, va), (kb, vb)| {
-            ka.encode_utf16()
-                .cmp(kb.encode_utf16())
-                .then_with(|| va.encode_utf16().cmp(vb.encode_utf16()))
-        });
-        form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(ordered)
-            .finish()
-    }
-    fn signed(mut self, secret: &str) -> String {
-        self.append("exp", (now_seconds() + 600).to_string());
-        self.append("ba_iat", now_ms().to_string());
-        let mut names: BTreeSet<String> = self.0.iter().map(|(name, _)| name.clone()).collect();
-        names.insert("ba_param".to_owned());
-        for name in names {
-            self.append("ba_param", name)
-        }
-        let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
-        let signature = STANDARD.encode(hmac::sign(&key, self.canonical().as_bytes()).as_ref());
-        self.append("sig", signature);
-        self.serialize()
-    }
-    fn verify(&self, secret: &str) -> bool {
-        let Some(exp) = self.get("exp").and_then(|s| s.parse::<u128>().ok()) else {
-            return false;
-        };
-        let Some(signature) = self.get("sig").and_then(|s| STANDARD.decode(s).ok()) else {
-            return false;
-        };
-        exp.saturating_mul(1000) >= now_ms()
-            && ["sig", "exp"]
-                .iter()
-                .all(|name| self.0.iter().filter(|(key, _)| key == name).count() == 1)
-            && hmac::verify(
-                &hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes()),
-                self.canonical().as_bytes(),
-                &signature,
+    fn signed(self, secret: &str) -> Result<String, Error> {
+        let issued_at = u64::try_from(now_ms()).map_err(|_| Error::Internal)?;
+        SignedQuery::sign(self.0, secret.as_bytes(), issued_at).ok_or_else(|| {
+            Error::bad(
+                "invalid_request",
+                "Authorization continuation could not be issued",
             )
-            .is_ok()
+        })
     }
+
+    fn verified(input: &str, secret: &str) -> Option<Self> {
+        SignedQuery::verify(input, secret.as_bytes(), now_ms())?;
+        Some(Self::parse(input))
+    }
+
     fn object(self) -> Result<Value, Error> {
         let mut map = serde_json::Map::new();
         let mut resources = Vec::new();
@@ -702,13 +698,12 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
         as_json = true;
         let action: BrowserAction = serde_json::from_value(body(request).await?)
             .map_err(|_| Error::bad("invalid_request", "Missing authorization continuation"))?;
-        let params = Pairs::parse(&action.oauth_query);
-        if action.oauth_query.len() > 8192 || !params.verify(&app.secret) {
-            return Err(Error::bad(
+        let params = Pairs::verified(&action.oauth_query, &app.secret).ok_or_else(|| {
+            Error::bad(
                 "invalid_signature",
                 "Invalid or expired authorization continuation",
-            ));
-        }
+            )
+        })?;
         issued_at = params
             .get("ba_iat")
             .and_then(|value| value.parse::<i64>().ok());
@@ -815,7 +810,10 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
             .state
             .as_deref()
             .is_none_or(|state| state.trim().is_empty())
-            || !query.scope.as_deref().is_some_and(|scope| client.allows_scopes(&scopes(scope)))
+            || !query
+                .scope
+                .as_deref()
+                .is_some_and(|scope| client.allows_scopes(&scopes(scope)))
             || query.dpop_jkt.is_some())
     {
         return invalid(
@@ -893,7 +891,7 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
             return invalid(&query, "login_required", "Authentication required");
         }
         return Ok(navigation(
-            &format!("/mcp/login?{}", query.to_pairs()?.signed(&app.secret)),
+            &format!("/mcp/login?{}", query.to_pairs()?.signed(&app.secret)?),
             as_json,
         ));
     };
@@ -906,7 +904,7 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
     query.max_age = None;
     if matches!(step, BrowserStep::Authorize) && query.has_prompt("select_account") {
         return Ok(navigation(
-            &format!("/mcp/login?{}", query.to_pairs()?.signed(&app.secret)),
+            &format!("/mcp/login?{}", query.to_pairs()?.signed(&app.secret)?),
             as_json,
         ));
     }
@@ -1007,7 +1005,7 @@ async fn browser_request(app: &App, request: Request) -> Result<Response, Error>
             query.consent_session = Some(hash(current.id.as_bytes()));
         }
         return Ok(navigation(
-            &format!("/mcp/consent?{}", query.to_pairs()?.signed(&app.secret)),
+            &format!("/mcp/consent?{}", query.to_pairs()?.signed(&app.secret)?),
             as_json,
         ));
     }
@@ -1043,31 +1041,6 @@ fn valid_sha256(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn signed_query_keeps_repeated_resources_and_fails_after_tampering() {
-        let secret = "synthetic signing secret";
-        let mut pairs = Pairs::default();
-        pairs.append("client_id", "sample");
-        pairs.append("resource", "https://example.test/mcp");
-        pairs.append("resource", "https://example.test/other");
-        let issued = pairs.signed(secret);
-        assert!(Pairs::parse(&issued).verify(secret));
-        assert!(!Pairs::parse(&issued.replace("sample", "forged")).verify(secret));
-        assert!(!Pairs::parse(&format!("{issued}&exp=9999999999")).verify(secret));
-        assert_eq!(
-            Pairs::parse(&issued).object().ok().unwrap()["resource"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2
-        );
-    }
-}
-
 async fn userinfo(State(app): State<App>, request: Request) -> Response {
     match oauth_grant::userinfo(&app, request.headers()).await {
         Ok(Some(value)) => json_response(StatusCode::OK, value),
@@ -1090,54 +1063,100 @@ async fn attendance_courses(State(app): State<App>, request: Request) -> Respons
     }
 }
 
+async fn attendance_dashboard(State(app): State<App>, request: Request) -> Response {
+    match attendance_dashboard_inner(&app, request).await {
+        Ok(dashboard) => json_response(StatusCode::OK, dashboard),
+        Err(status) => ([(header::CACHE_CONTROL, "no-store")], status).into_response(),
+    }
+}
+
+async fn attendance_dashboard_inner(app: &App, request: Request) -> Result<Value, StatusCode> {
+    let token_hash = attendance_token_hash(request.headers())?;
+    let params = Pairs::parse(request.uri().query().unwrap_or_default());
+    let [(key, course_id)] = params.0.as_slice() else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    if key != "courseId" || !crate::ledger::valid_uuid(course_id) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+    let mut db = app.pool.get().await.map_err(|_| unavailable)?;
+    let tx = db.transaction().await.map_err(|_| unavailable)?;
+    let (grant, _) = oauth_grant::attendance_course_grant(&tx, &app.issuer, &token_hash)
+        .await
+        .map_err(|_| unavailable)?
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let dashboard = oauth_grant::desktop_course_dashboard(&tx, &grant, course_id)
+        .await
+        .map_err(|_| unavailable)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    tx.commit().await.map_err(|_| unavailable)?;
+    Ok(dashboard)
+}
+
+async fn attendance_profile(State(app): State<App>, request: Request) -> Response {
+    match attendance_profile_inner(&app, request).await {
+        Ok(profile) => json_response(StatusCode::OK, profile),
+        Err(status) => ([(header::CACHE_CONTROL, "no-store")], status).into_response(),
+    }
+}
+
+async fn attendance_profile_inner(app: &App, request: Request) -> Result<Value, StatusCode> {
+    let token_hash = attendance_token_hash(request.headers())?;
+    let params = Pairs::parse(request.uri().query().unwrap_or_default());
+    let [(key, student_id)] = params.0.as_slice() else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    if key != "studentId" || !crate::ledger::valid_uuid(student_id) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+    let mut db = app.pool.get().await.map_err(|_| unavailable)?;
+    let tx = db.transaction().await.map_err(|_| unavailable)?;
+    let (_, grant) = attendance_grant(
+        app,
+        &tx,
+        &token_hash,
+        &[
+            oauth_client::ATTENDANCE_PROFILE_SCOPES,
+            oauth_client::ATTENDANCE_CHECKIN_PROFILE_SCOPES,
+        ],
+    )
+    .await?;
+    if grant.requires_setup() || grant.is_student() || !grant.can_read() {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let profile = crate::staff_reads::attendance_profile(&tx, &grant, student_id)
+        .await
+        .map_err(|_| unavailable)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    tx.commit().await.map_err(|_| unavailable)?;
+    Ok(profile)
+}
+
 async fn attendance_students(State(app): State<App>, request: Request) -> Response {
     let mut response = attendance_students_inner(&app, request).await;
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("no-store"),
-    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
 
 async fn attendance_students_inner(app: &App, request: Request) -> Response {
-    let Ok(Some(value)) = crate::oauth_dpop::one_header(request.headers(), "authorization", 4096) else {
-        return StatusCode::UNAUTHORIZED.into_response();
+    let token_hash = match attendance_token_hash(request.headers()) {
+        Ok(token_hash) => token_hash,
+        Err(status) => return status.into_response(),
     };
-    let Some((scheme, token)) = crate::oauth_dpop::authorization(value) else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    if !scheme.eq_ignore_ascii_case("Bearer") {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let hash = hash(token.as_bytes());
-    let Ok(body) = to_bytes(request.into_body(), 4096).await else {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-    };
-    let Ok(input) = serde_json::from_slice::<Value>(&body) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    let Some(object) = input.as_object() else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    if object.keys().any(|key| {
-        !matches!(
-            key.as_str(),
-            "studentId" | "name" | "fatherName" | "birthYear" | "allowDuplicate"
-        )
-    }) {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let Some(id) = input
-        .get("studentId")
-        .and_then(Value::as_str)
-        .filter(|id| crate::ledger::valid_uuid(id))
-    else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    let Some(name) = input.get("name").and_then(Value::as_str).filter(|name| {
-        *name == crate::ledger::js_trim(name) && (1..=200).contains(&name.encode_utf16().count())
-    }) else {
-        return StatusCode::BAD_REQUEST.into_response();
+    let input = if request.method() == Method::POST {
+        let Ok(body) = to_bytes(request.into_body(), 4096).await else {
+            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        };
+        let Ok(input) = serde_json::from_slice::<Value>(&body) else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        Some(input)
+    } else {
+        None
     };
     let Ok(mut db) = app.pool.get().await else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -1145,98 +1164,201 @@ async fn attendance_students_inner(app: &App, request: Request) -> Response {
     let Ok(tx) = db.transaction().await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let resource = format!("{}/oauth2/userinfo", app.issuer);
-    let row = match oauth_grant::access_row(&*tx, &hash, Some(&resource)).await {
-        Ok(Some(row)) => row,
-        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    };
-    let scopes = serde_json::from_value::<Vec<String>>(row.get("scopes"));
-    let resources = serde_json::from_value::<Vec<String>>(row.get("resources"));
-    if row.get::<_, String>("client") != oauth_client::ATTENDANCE
-        || !matches!(scopes, Ok(ref s) if s == &["identity", "attendance:students"])
-        || !matches!(resources, Ok(ref r) if r == &[resource.as_str()])
-        || row.get::<_, Option<Value>>("confirmation").is_some()
-    {
-        return StatusCode::FORBIDDEN.into_response();
+    if let Err(status) = check_attendance_student_grant(app, &tx, &token_hash).await {
+        return status.into_response();
     }
-    let available = tx.query_one(
-        r#"SELECT EXISTS (SELECT 1 FROM neon_auth."oauthResource" r JOIN neon_auth."oauthClientResource" cr ON cr."resourceId"=r.identifier WHERE r.identifier=$1 AND cr."clientId"=$2 AND NOT COALESCE(r.disabled,false))"#,
-        &[&resource, &oauth_client::ATTENDANCE],
-    ).await;
-    match available {
-        Ok(row) if row.get::<_, bool>(0) => (),
-        Ok(_) => return StatusCode::FORBIDDEN.into_response(),
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
-    let user: String = row.get("user");
-    let grant = match crate::access::load(&tx, &user).await {
-        Ok(Some(grant)) => grant,
-        Ok(None) => return StatusCode::FORBIDDEN.into_response(),
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    let result = match input {
+        Some(input) => roster_admin::create_desktop_student(&tx, input).await,
+        None => roster_admin::desktop_enrollment_teachers(&tx).await,
     };
-    if grant.requires_setup() || !grant.is_admin() || !grant.can_read() || !grant.can_write() {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    let prepare = async {
-        let allow_duplicate = roster_admin::allow_duplicate(&input)?;
-        roster_admin::lock_student_id(&tx, id).await?;
-        let mut candidates = Vec::new();
-        if tx
-            .query_opt("SELECT 1 FROM students WHERE id=$1::text::uuid", &[&id])
-            .await?
-            .is_none()
-        {
-            let father = roster_admin::optional_father_name(input.get("fatherName"))?;
-            let year = roster_admin::validate_birth_year(
-                &tx,
-                roster_admin::optional_birth_year(input.get("birthYear"))?,
-            )
-            .await?;
-            candidates = roster_admin::check_student_name(
-                &tx,
-                roster_admin::StudentName {
-                    id: Some(id),
-                    name,
-                    first: None,
-                    last: None,
-                    father,
-                    year,
-                    allow_duplicate,
-                },
-                None,
-                true,
-            )
-            .await?;
-            tx.execute(
-                "INSERT INTO students (id, name, group_name, active, father_name, birth_year)
-                 VALUES ($1::text::uuid, $2, '', true, $3, $4) ON CONFLICT (id) DO NOTHING",
-                &[&id, &name, &father, &year],
-            )
-            .await?;
-        }
-        Ok(candidates)
-    };
-    let candidates = match prepare.await {
-        Ok(candidates) => candidates,
+    let result = match result {
+        Ok(result) => result,
         Err(problem) => return crate::api::write_error(problem),
     };
-    match tx
-        .query_one("SELECT name FROM students WHERE id=$1::text::uuid", &[&id])
-        .await
-    {
-        Ok(row) if row.get::<_, String>(0) == name => (),
-        Ok(_) => return StatusCode::CONFLICT.into_response(),
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
     if tx.commit().await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
-    json_response(
-        StatusCode::OK,
-        crate::writes::with_duplicate_candidates(
-            json!({"studentId": id, "name": name}),
-            candidates,
-        ),
-    )
+    json_response(StatusCode::OK, result)
+}
+
+async fn search_attendance_students(State(app): State<App>, request: Request) -> Response {
+    let response = match search_attendance_students_inner(&app, request).await {
+        Ok(students) => json_response(StatusCode::OK, json!({"students": students})),
+        Err(status) => status.into_response(),
+    };
+    ([(header::CACHE_CONTROL, "no-store")], response).into_response()
+}
+
+async fn search_attendance_students_inner(
+    app: &App,
+    request: Request,
+) -> Result<Vec<Value>, StatusCode> {
+    let token_hash = attendance_token_hash(request.headers())?;
+    let params = Pairs::parse(request.uri().query().unwrap_or_default());
+    let [(key, query)] = params.0.as_slice() else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    let query = crate::ledger::js_trim(query);
+    if key != "query"
+        || !(2..=120).contains(&query.encode_utf16().count())
+        || normalize_name(query).is_empty()
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let mut db = app
+        .pool
+        .get()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let tx = db
+        .transaction()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    check_attendance_student_grant(app, &tx, &token_hash).await?;
+    let rows = tx
+        .query(
+            "SELECT id::text, name FROM students WHERE active ORDER BY name,id",
+            &[],
+        )
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let ids: Vec<&str> = rank_by_name(&rows, query, |row| row.get::<_, &str>(1))
+        .into_iter()
+        .take(20)
+        .map(|row| row.get(0))
+        .collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Look up qualifiers only for the names shown to the user.
+    let matched = tx
+        .query(
+            "SELECT jsonb_strip_nulls(jsonb_build_object('id', s.id, 'name', s.name,
+                'nameQualifier', public.ashbal_student_name_qualifier(s.id, s.name, s.first_name,
+                    s.last_name, s.father_name, s.birth_year)))
+             FROM unnest($1::text[]) WITH ORDINALITY AS ranked(id, position)
+             JOIN students s ON s.id=ranked.id::uuid WHERE s.active ORDER BY ranked.position",
+            &[&ids],
+        )
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(matched.into_iter().map(|row| row.get(0)).collect())
+}
+
+pub(crate) fn attendance_token_hash(headers: &HeaderMap) -> Result<String, StatusCode> {
+    let value = crate::oauth_dpop::one_header(headers, "authorization", 4096)
+        .ok()
+        .flatten()
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let (scheme, token) =
+        crate::oauth_dpop::authorization(value).ok_or(StatusCode::UNAUTHORIZED)?;
+    if !scheme.eq_ignore_ascii_case("Bearer") {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(hash(token.as_bytes()))
+}
+
+async fn check_attendance_student_grant(
+    app: &App,
+    tx: &Transaction<'_>,
+    token_hash: &str,
+) -> Result<(), StatusCode> {
+    let (_, grant) =
+        attendance_grant(app, tx, token_hash, &[&["identity", "attendance:students"]]).await?;
+    if !grant.is_admin() || !oauth_grant::can_sync_attendance(&grant) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(())
+}
+
+pub(crate) async fn attendance_grant(
+    app: &App,
+    tx: &Transaction<'_>,
+    token_hash: &str,
+    allowed_scopes: &[&[&str]],
+) -> Result<(String, crate::access::Grant), StatusCode> {
+    let resource = format!("{}/oauth2/userinfo", app.issuer);
+    let row = oauth_grant::access_row(tx, token_hash, Some(&resource))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let scopes = serde_json::from_value::<Vec<String>>(row.get("scopes"));
+    let resources = serde_json::from_value::<Vec<String>>(row.get("resources"));
+    if row.get::<_, String>("client") != oauth_client::ATTENDANCE
+        || !matches!(scopes, Ok(ref s) if allowed_scopes.iter().any(|allowed| s.as_slice() == *allowed))
+        || !matches!(resources, Ok(ref r) if r == &[resource.as_str()])
+        || row.get::<_, Option<Value>>("confirmation").is_some()
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let available: bool = tx
+        .query_one(
+            r#"SELECT EXISTS (
+                SELECT 1 FROM neon_auth."oauthResource" r
+                JOIN neon_auth."oauthClientResource" cr ON cr."resourceId"=r.identifier
+                WHERE r.identifier=$1 AND cr."clientId"=$2 AND NOT COALESCE(r.disabled,false)
+            )"#,
+            &[&resource, &oauth_client::ATTENDANCE],
+        )
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .get(0);
+    if !available {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let user: String = row.get("user");
+    let grant = crate::access::load(tx, &user)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::FORBIDDEN)?;
+    Ok((user, grant))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_continuation_matches_sanad_wire_format() {
+        let secret = b"synthetic signing secret";
+        let issued_at = 4_102_444_200_000;
+        // The pre-migration serializer signs the sorted query and leaves resources in wire order.
+        let legacy = concat!(
+            "client_id=sample&resource=https%3A%2F%2Fexample.test%2Fmcp",
+            "&resource=https%3A%2F%2Fexample.test%2Fother&exp=4102444800",
+            "&ba_iat=4102444200000&ba_param=ba_iat&ba_param=ba_param",
+            "&ba_param=client_id&ba_param=exp&ba_param=resource",
+            "&sig=9TQw%2FhhVRibmlemR47wbxcHSsZpn1ms15S1ZNWjBdk4%3D"
+        );
+        let mut pairs = Pairs::default();
+        pairs.append("client_id", "sample");
+        pairs.append("resource", "https://example.test/mcp");
+        pairs.append("resource", "https://example.test/other");
+        assert_eq!(
+            SignedQuery::sign(pairs.0, secret, issued_at).as_deref(),
+            Some(legacy)
+        );
+        assert!(SignedQuery::verify(legacy, secret, 4_102_444_800_000).is_some());
+        assert!(SignedQuery::verify(legacy, secret, 4_102_444_800_001).is_none());
+    }
+
+    #[test]
+    fn signed_query_keeps_repeated_resources_and_fails_after_tampering() {
+        let secret = "synthetic signing secret";
+        let mut pairs = Pairs::default();
+        pairs.append("client_id", "sample");
+        pairs.append("resource", "https://example.test/mcp");
+        pairs.append("resource", "https://example.test/other");
+        let issued = pairs.signed(secret).unwrap();
+        assert!(Pairs::verified(&issued, secret).is_some());
+        assert!(Pairs::verified(&issued.replace("sample", "forged"), secret).is_none());
+        assert!(Pairs::verified(&format!("{issued}&exp=9999999999"), secret).is_none());
+        assert_eq!(
+            Pairs::parse(&issued).object().ok().unwrap()["resource"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
 }

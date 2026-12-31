@@ -1,6 +1,82 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expectSeparateProfileForms, syntheticInvitation } from './inviteRecipient'
+import { invitationCourses } from './inviteCourseJourney'
+import { clickAccountAction } from './profileActions'
 
 test.use({ trace: 'off' })
+
+test('a closed invitation course leaves the teacher’s existing default alone', async ({ page }) => {
+  const invite = syntheticInvitation()
+  await invite.mock(page, { courses: invitationCourses })
+  await page.goto(`${invite.href}&course=${invitationCourses[2].id}`)
+  const course = page.locator('.workspace-course-name')
+  await expect(course).toHaveAccessibleDescription(invitationCourses[0].name)
+  await expect(page).toHaveURL(
+    (url) => !url.hash && url.searchParams.get('course') === invitationCourses[0].id,
+  )
+  await course.click()
+  await expect(page.getByRole('button', { name: 'Use global default' })).toBeVisible()
+  expect(invite.submissions()).toBe(1)
+})
+
+test('one invitation click opens the notebook and the profile can create a password', async ({
+  page,
+  browser,
+  baseURL,
+  isMobile,
+}, testInfo) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 680 })
+  const invite = syntheticInvitation()
+  await invite.mock(page)
+  await page.goto('/?page=app')
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
+  await page.goto(invite.href)
+  await expect(page.locator('.dashboard-actions')).toBeVisible()
+  await expect(page).toHaveURL((url) => url.searchParams.get('page') === 'app' && !url.hash)
+  await expect(page.getByLabel('New password')).toHaveCount(0)
+  expect(invite.submissions()).toBe(1)
+  await page.reload()
+  await expect(page.locator('.dashboard-actions')).toBeVisible()
+  expect(invite.submissions()).toBe(1)
+
+  const otherDevice = await browser.newContext(baseURL ? { baseURL } : {})
+  try {
+    const otherPage = await otherDevice.newPage()
+    await otherPage.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'en'))
+    await invite.mock(otherPage)
+    await otherPage.goto(invite.href)
+    await expect(otherPage.getByRole('alert')).toHaveText(
+      'This invitation link is invalid or has expired.',
+    )
+    await expect(otherPage).toHaveURL(`${baseURL}/?page=app`)
+    await otherPage.getByRole('button', { name: 'Continue', exact: true }).click()
+    await expect(otherPage.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
+    expect(invite.submissions()).toBe(2)
+  } finally {
+    await otherDevice.close()
+  }
+
+  await clickAccountAction(page, 'Profile settings')
+  const details = await expectSeparateProfileForms(page, 'en')
+  await testInfo.attach('profile-cards-en', {
+    body: await page.screenshot({ fullPage: true, animations: 'disabled', scale: 'css' }),
+    contentType: 'image/png',
+  })
+  const create = details.getByLabel('Create password')
+  await expect(create).toHaveAttribute('autocomplete', 'new-password')
+  await expect(page.getByLabel('Current password')).toHaveCount(0)
+  await create.fill('new-synthetic-password')
+  await details.getByRole('button', { name: 'Save details' }).click()
+  await expect(details.getByRole('status')).toHaveText('Details saved.')
+  await expect(details.getByLabel('Current password')).toBeVisible()
+  await clickAccountAction(page, 'العربية')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  await expectSeparateProfileForms(page, 'ar')
+  await testInfo.attach('profile-cards-ar', {
+    body: await page.screenshot({ fullPage: true, animations: 'disabled', scale: 'css' }),
+    contentType: 'image/png',
+  })
+})
 
 async function expectActionSpacing(save: Locator, signOut: Locator) {
   const saveBox = await save.boundingBox()
@@ -98,8 +174,22 @@ async function checkInvitedProfile(page: Page, role: 'teacher' | 'student', isMo
   const unrelatedReads: string[] = []
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname
-    if (path === '/api/student/attendance' || path === '/api/notebook') unrelatedReads.push(path)
+    if (
+      path === '/api/notebook' ||
+      (path === '/api/student/attendance' && (setup || role !== 'student'))
+    )
+      unrelatedReads.push(path)
   })
+  if (role === 'student')
+    await page.route('**/api/student/attendance', (route) =>
+      route.fulfill({
+        json: {
+          student: { studentId: userId, name: 'Synthetic Student', group: '' },
+          courses: [],
+          attendance: [],
+        },
+      }),
+    )
   await page.goto('/?page=app&view=profile&login=phone')
   const phoneInput = page.getByRole('textbox', { name: 'Phone number', exact: true })
   await phoneInput.fill(verifiedPhone)

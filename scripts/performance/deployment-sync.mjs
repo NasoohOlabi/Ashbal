@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { chromium, errors } from '@playwright/test'
 import { z } from 'zod'
-import { startDeploymentFixture } from '../../e2e/deploymentFixture.ts'
+import { startDeploymentFixture, waitForActivation } from '../../e2e/deploymentFixture.ts'
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -98,12 +98,7 @@ async function sample(browser, build) {
       await page.goto(fixture.origin, { waitUntil: 'commit', timeout: setupTimeoutMs })
       await oldHome.waitFor({ timeout: setupTimeoutMs })
       const coldReadyMs = Math.round(performance.now() - coldStarted)
-      await page.waitForFunction(
-        async () =>
-          (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated',
-        null,
-        { timeout: setupTimeoutMs },
-      )
+      await waitForActivation(page, setupTimeoutMs)
       recordTraffic('cold')
 
       const warmStarted = performance.now()
@@ -119,12 +114,15 @@ async function sample(browser, build) {
       await delay(idleMs)
       recordTraffic('idle')
 
-      const deployedAt = performance.now()
-      await fixture.deploy()
+      fixture.deploy()
+      const navigationStarted = performance.now()
       let recovery
       try {
-        await newHome.waitFor({ timeout: recoveryMs })
-        recovery = { outcome: 'refreshed', ms: Math.round(performance.now() - deployedAt) }
+        await page.reload({ waitUntil: 'commit', timeout: recoveryMs })
+        await newHome.waitFor({
+          timeout: Math.max(1, recoveryMs - (performance.now() - navigationStarted)),
+        })
+        recovery = { outcome: 'refreshed', ms: Math.round(performance.now() - navigationStarted) }
       } catch (error) {
         if (!(error instanceof errors.TimeoutError)) throw error
         recovery = {
@@ -200,7 +198,7 @@ try {
 process.stdout.write(
   JSON.stringify(
     {
-      protocol: 1,
+      protocol: 2,
       browserVersion,
       nodeVersion: process.version,
       platform: process.platform,

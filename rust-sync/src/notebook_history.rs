@@ -32,14 +32,20 @@ pub(crate) async fn history(
     } else {
         "s.active AND s.teacher_id = $1::text::uuid"
     };
-    // Scope ordinary records once, then attach reversals to their earlier target.
+    // Both a correction on this page and its earlier target are below the cursor.
+    // Later corrections still mark targets as reversed across page boundaries.
     let sql = format!(
         r#"
         WITH eligible AS MATERIALIZED (
           SELECT e.id::text AS id, e.sequence FROM events e
           JOIN students s ON s.id::text = CASE WHEN e.payload_packed THEN e.student_id::text ELSE e.payload->>'studentId' END
           LEFT JOIN course_enrollments ce ON ce.id=e.enrollment_id
-          WHERE $1::text IS NOT NULL AND {scope} AND ($2::text IS NULL OR s.id=$2::text::uuid)
+          WHERE $1::text IS NOT NULL AND {scope}
+            AND ($3::bigint IS NULL OR e.sequence<$3)
+            AND ($2::text IS NULL OR s.id=$2::text::uuid)
+            AND ($2::text IS NULL OR e.student_id=$2::text::uuid OR (
+              NOT e.payload_packed AND lower(e.payload->>'studentId')<>e.student_id::text
+              AND lower(e.payload->>'studentId')=lower($2)))
             AND (e.payload->>'kind'='note' OR (e.payload->>'kind'='attendance' AND
                 (($4::text IS NULL AND e.enrollment_id IS NULL) OR ce.course_id=$4::text::uuid)))
         ), reversals AS MATERIALIZED (
@@ -51,14 +57,17 @@ pub(crate) async fn history(
             UNION ALL
             SELECT r.id, r.sequence FROM reversals r JOIN eligible e ON e.id=r.target_id AND e.sequence<r.sequence
           ) visible WHERE $3::bigint IS NULL OR sequence<$3 ORDER BY sequence DESC LIMIT 101
+        ), last_reversals AS (
+          SELECT target_id, max(sequence) AS sequence FROM reversals GROUP BY target_id
         )
         SELECT e.sequence,e.id::text AS id,e.actor::text AS actor,
           to_char(e.client_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS client_time,
           to_char(e.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS received_at,
           wartaq_event_payload(e.payload,e.payload_packed,e.student_id,e.enrollment_id) AS payload,
-          EXISTS (SELECT 1 FROM reversals r WHERE r.target_id=p.id AND r.sequence>p.sequence)
+          COALESCE(r.sequence>p.sequence, false)
             AND e.payload->>'kind' IN ('attendance','note') AS reversed
-        FROM page p JOIN events e ON e.id=p.id::uuid ORDER BY e.sequence DESC"#
+        FROM page p JOIN events e ON e.id=p.id::uuid
+        LEFT JOIN last_reversals r ON r.target_id=p.id ORDER BY e.sequence DESC"#
     );
     let teacher = grant.id();
     let rows = tx

@@ -30,11 +30,11 @@
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFF;
 }
 :is(.ashbal-drafts, .ashbal-site) {
-  --ashbal-deep: #393d28;
-  --ashbal-teal: #625d30;
+  --ashbal-deep: var(--site-nav);
+  --ashbal-teal: var(--site-primary);
   --ashbal-turquoise: #9a803c;
   --ashbal-sky: #e9dfbb;
-  --ashbal-cloud: #faf8ef;
+  --ashbal-cloud: var(--site-page);
   --ashbal-sand: #e8d9c4;
   --ashbal-space: 8px;
   --ashbal-radius: 12px;
@@ -60,7 +60,7 @@
   display: none;
 }
 :is(.ashbal-drafts, .ashbal-site) :focus-visible {
-  outline: 3px solid #625d30;
+  outline: 3px solid var(--site-primary);
   outline-offset: 3px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -80,6 +80,13 @@
   height: 3rem;
   object-fit: contain;
   flex: none;
+}
+:root[data-mark='circle'] .ashbal-mark {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #fff4d8;
+  background: transparent;
+  padding: 0;
+  object-fit: contain;
 }
 .ashbal-mark-dark,
 :root[data-theme='dark'] .ashbal-mark-light,

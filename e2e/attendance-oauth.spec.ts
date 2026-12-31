@@ -94,7 +94,7 @@ test('the desktop app can sign in through browser consent and fetch only Ashbal 
       await expect(page.locator('input[name="username"]')).toBeVisible()
       await page.locator('input[name="username"]').fill(phone)
       await page.locator('input[name="password"]').fill(password)
-      await page.locator('#sign-in-form').getByRole('button').click()
+      await page.locator('#sign-in-form button[type="submit"]').click()
       await expect(page).toHaveURL(/\/mcp\/consent\?/)
       await expect(page.locator('#current')).toContainText(name)
       await expect(page.locator('#permissions')).toBeVisible()

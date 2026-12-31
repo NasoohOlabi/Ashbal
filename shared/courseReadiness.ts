@@ -1,3 +1,4 @@
+import { indexById } from './ids'
 import type { projectEvents } from './ledger'
 import type { Course, Enrollment, NeonRosterStudent } from './neon'
 
@@ -14,8 +15,9 @@ export function courseReadiness({
   attendance: ReturnType<typeof projectEvents>['attendance']
   recordedEnrollmentIds?: string[]
 }) {
-  const activeStudents = new Map(
-    students.filter((student) => student.active).map((student) => [student.studentId, student]),
+  const activeStudents = indexById(
+    students.filter((student) => student.active),
+    (student) => student.studentId,
   )
   const marked = new Set(
     recordedEnrollmentIds ??

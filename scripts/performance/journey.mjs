@@ -117,7 +117,8 @@ const classRow = (teacher) => teacher.getByLabel('Attendance for ' + name)
 const summaryCells = (page) =>
   page
     .getByRole('row')
-    .filter({ has: page.getByRole('rowheader', { name, exact: true }) })
+    .filter({ has: page.getByRole('rowheader').getByText(name, { exact: true }) })
+    .filter({ has: page.getByText('Fixture teacher 1', { exact: true }) })
     .getByRole('cell')
 const learnerMark = (learner, status) =>
   learner
@@ -131,7 +132,7 @@ function largeFixtureSummary(addedPresent) {
     if (((120 - day) * 960 + 1) % 41 !== 0) {
       const category = (7 + day) % 10
       totals[category < 7 ? 0 : category < 9 ? 1 : 2]++
-    }
+    } else totals[1]++ // A classmate still has a mark on this date.
     if (day % 7 === 0 && (1 + day) % 3 === 0) totals[3]++
   }
   return totals.map(String)
@@ -147,7 +148,9 @@ try {
         checking(dashboard).toBeVisible(),
       )
       await administrator.page.getByRole('button', { name: 'Settings', exact: true }).click()
-      await checking(administrator.page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+      await checking(
+        administrator.page.getByRole('heading', { name: 'Settings', exact: true }),
+      ).toBeVisible()
       await checking
         .poll(() =>
           administrator.page.evaluate(() => Boolean(localStorage.getItem('halaqa-offline-access'))),
@@ -197,6 +200,7 @@ try {
         (response) => new URL(response.url()).pathname === '/api/attendance/sync',
       )
       await present.click()
+      await administrator.page.getByRole('button', { name: 'Record for this date' }).click()
       const response = await delivery
       if (!response.ok() || (await response.json()).outcomes[0]?.kind !== 'saved')
         throw new Error('Administrator mark was not saved in Postgres')
@@ -265,7 +269,6 @@ try {
     const learner = await device()
     const administrator = await device()
     const present = classRow(staff.page).getByRole('button', { name: 'present', exact: true })
-    const absent = classRow(staff.page).getByRole('button', { name: 'absent', exact: true })
 
     await step('cold-teacher', async () => {
       await signIn(staff.page, attendanceUrl, '+12025551001', () => checking(present).toBeEnabled())
@@ -289,7 +292,7 @@ try {
         checking(learner.page.getByRole('heading', { name: 'My attendance' })).toBeVisible(),
       )
       await checking(
-        learner.page.getByText('Fixture course 1', { exact: true }).first(),
+        learner.page.getByRole('table').getByText('Fixture course 1', { exact: true }).first(),
       ).toBeVisible()
     })
     if (network === 'hplus-warm') {
@@ -301,6 +304,7 @@ try {
     await step('online-mark-propagation', async () => {
       await checking(present).toHaveAttribute('aria-pressed', 'false')
       await present.click()
+      await staff.page.getByRole('button', { name: 'Record for this date' }).click()
       await checking(present).toHaveAttribute('aria-pressed', 'true')
       await checking(learnerMark(learner.page, 'present')).toBeVisible()
     })
@@ -323,8 +327,41 @@ try {
       ).toBeVisible()
       await staff.page.getByRole('button', { name: 'Back to attendance' }).click()
     })
+    // Keep the session open when the first learner's Present is cleared offline.
+    const peer = staff.page
+      .getByLabel('Attendance for Fixture learner 0025')
+      .getByRole('button', { name: 'present', exact: true })
+    await step('mark-classmate', async () => {
+      const saved = staff.page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/attendance/sync',
+      )
+      await peer.click()
+      await staff.page.getByRole('button', { name: 'Record for this date' }).click()
+      const response = await saved
+      if (!response.ok() || (await response.json()).outcomes[0]?.kind !== 'saved')
+        throw new Error('Classmate mark was not saved')
+      // Reload only after the client commits the acknowledgement to its offline queue.
+      await checking
+        .poll(() =>
+          staff.page.evaluate(async () => {
+            const request = indexedDB.open('halaqa-offline-attendance')
+            return new Promise((resolve, reject) => {
+              request.onerror = () => reject(request.error)
+              request.onsuccess = () => {
+                const db = request.result
+                const pending = db.transaction('pending').objectStore('pending').getAll()
+                pending.onsuccess = () => resolve(pending.result.flat().length)
+                pending.onerror = () => reject(pending.error)
+                db.close()
+              }
+            })
+          }),
+        )
+        .toBe(0)
+    })
     await step('warm-reload', async () => {
       await staff.page.reload({ waitUntil: 'domcontentloaded' })
+      await checking(peer).toHaveAttribute('aria-pressed', 'true')
       await checking(present).toHaveAttribute('aria-pressed', 'true')
       await checking
         .poll(() => staff.page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
@@ -336,13 +373,14 @@ try {
       const beforeReload = meter.samples.length
       await staff.page.reload({ waitUntil: 'domcontentloaded' })
       await checking(present).toHaveAttribute('aria-pressed', 'true')
-      await absent.click()
+      await present.click()
+      await staff.page.getByRole('button', { name: 'Record for this date' }).click()
       const pending = staff.page
         .getByRole('status')
         .filter({ hasText: 'Offline · 1 pending changes' })
       await checking(pending).toBeVisible()
       await staff.page.reload({ waitUntil: 'domcontentloaded' })
-      await checking(absent).toHaveAttribute('aria-pressed', 'true')
+      await checking(present).toHaveAttribute('aria-pressed', 'false')
       await checking(pending).toBeVisible()
       if (
         meter.samples
@@ -361,10 +399,12 @@ try {
     if (network === 'lan' || network === 'hplus-admin') {
       await step('cold-administrator', async () => {
         await signIn(administrator.page, '/?page=app&view=settings', '+12025551000', () =>
-          checking(administrator.page.getByRole('heading', { name: 'Settings' })).toBeVisible(),
+          checking(
+            administrator.page.getByRole('heading', { name: 'Students', exact: true }),
+          ).toBeVisible(),
         )
         await checking(
-          administrator.page.getByRole('link', { name: 'Students', exact: true }),
+          administrator.page.getByRole('searchbox', { name: 'Find a student', exact: true }),
         ).toBeVisible()
       })
     }

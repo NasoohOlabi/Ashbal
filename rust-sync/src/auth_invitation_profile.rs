@@ -1,4 +1,4 @@
-use crate::{access, credentials, ledger, session_identity, writes::Error};
+use crate::{access, auth_invite_link, credentials, ledger, session_identity, writes::Error};
 use axum::{
     Json, Router,
     body::to_bytes,
@@ -75,7 +75,7 @@ struct Input<'a> {
     current: Option<&'a str>,
     new: Option<&'a str>,
 }
-fn input(value: &Value, setup: bool) -> Option<Input<'_>> {
+fn input(value: &Value, setup: bool, has_password: bool) -> Option<Input<'_>> {
     let obj = value.as_object()?;
     if setup {
         if obj.len() != 1 {
@@ -86,7 +86,7 @@ fn input(value: &Value, setup: bool) -> Option<Input<'_>> {
             current: None,
             new: Some(password(obj.get("newPassword")?)?),
         })
-    } else {
+    } else if has_password {
         if obj
             .keys()
             .any(|k| k != "phone" && k != "currentPassword" && k != "newPassword")
@@ -105,6 +105,21 @@ fn input(value: &Value, setup: bool) -> Option<Input<'_>> {
             phone: Some(contact(obj.get("phone")?)?),
             current: Some(current),
             new,
+        })
+    } else {
+        if obj.is_empty() || obj.keys().any(|key| key != "phone" && key != "newPassword") {
+            return None;
+        }
+        Some(Input {
+            phone: match obj.get("phone") {
+                Some(value) => Some(contact(value)?),
+                None => None,
+            },
+            current: None,
+            new: match obj.get("newPassword") {
+                Some(value) => Some(password(value)?),
+                None => None,
+            },
         })
     }
 }
@@ -186,6 +201,10 @@ async fn save(app: &App, request: Request) -> Response {
     }
     match access::load(&tx, &user_id).await {
         Ok(Some(_)) => (),
+        Ok(None)
+            if crate::guardian::active(&tx, &user_id)
+                .await
+                .unwrap_or(false) => {}
         Ok(None) => return error(StatusCode::FORBIDDEN, "Forbidden"),
         Err(_) => return unavailable(),
     }
@@ -213,31 +232,44 @@ pub(crate) async fn save_with_access(
     value: Result<Value, Error>,
 ) -> Result<Value, Error> {
     let account = tx.query_opt(
-        "SELECT invitation_username IS NOT NULL OR invitation_request_id IS NOT NULL, invitation_requires_setup, invitation_phone FROM app_accounts WHERE auth_user_id = $1",
+        "SELECT invitation_username IS NOT NULL OR invitation_request_id IS NOT NULL, invitation_requires_setup, invitation_phone, false FROM app_accounts WHERE auth_user_id = $1 UNION ALL SELECT true,false,contact,true FROM guardian_access WHERE user_id::text=$1 AND phone IS NOT NULL",
         &[&user_id],
     ).await?.ok_or(Error::Forbidden)?;
+    let guardian: bool = account.get(3);
+    if guardian && session_id.is_none() {
+        return Err(Error::Forbidden);
+    }
     let setup: bool = account.get(1);
     if !account.get::<_, bool>(0) || (setup && session_id.is_none()) {
         return Err(Error::Forbidden);
     }
     let previous_phone: Option<String> = account.get(2);
     let value = value?;
-    let data = input(&value, setup).ok_or(Error::Invalid)?;
     let row = tx.query_opt(
-        r#"SELECT password FROM neon_auth.account WHERE "userId"::text = $1 AND "providerId" = 'credential' LIMIT 1 FOR UPDATE"#,
+        r#"SELECT password FROM neon_auth.account WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1 LIMIT 1 FOR UPDATE"#,
         &[&user_id],
     ).await?.ok_or(Error::Invalid)?;
-    let stored = row.get::<_, Option<String>>(0).ok_or(Error::Invalid)?;
+    let stored: Option<String> = row.get(0);
+    if stored.is_none() {
+        if setup {
+            return Err(Error::Invalid);
+        }
+        if session_id.is_none() {
+            return Err(Error::Forbidden);
+        }
+    }
+    let data = input(&value, setup, stored.is_some()).ok_or(Error::Invalid)?;
     let current = data.current.map(str::to_owned);
     let new = data.new.map(str::to_owned);
     let hash = tokio::task::spawn_blocking(move || {
-        if current
-            .as_deref()
-            .is_some_and(|p| !credentials::verify_password(p, &stored))
-            || new
+        if stored.as_deref().is_some_and(|stored| {
+            current
                 .as_deref()
-                .is_some_and(|p| credentials::verify_password(p, &stored))
-        {
+                .is_some_and(|p| !credentials::verify_password(p, stored))
+                || new
+                    .as_deref()
+                    .is_some_and(|p| credentials::verify_password(p, stored))
+        }) {
             return Err(Error::Invalid);
         }
         new.map(|password| {
@@ -248,13 +280,14 @@ pub(crate) async fn save_with_access(
     .await
     .map_err(|error| Error::Other(error.into()))??;
     let phone = data.phone.or(previous_phone.as_deref());
-    tx.execute("UPDATE app_accounts SET invitation_phone = $2, invitation_requires_setup = false WHERE auth_user_id = $1", &[&user_id, &phone]).await?;
+    tx.execute(if guardian {"UPDATE guardian_access SET contact=$2 WHERE user_id::text=$1"} else {"UPDATE app_accounts SET invitation_phone = $2, invitation_requires_setup = false WHERE auth_user_id = $1"}, &[&user_id, &phone]).await?;
     let rotated = hash.is_some();
     if let Some(hash) = hash {
-        tx.execute(r#"UPDATE neon_auth.account SET password = $2, "updatedAt" = now() WHERE "userId"::text = $1 AND "providerId" = 'credential'"#, &[&user_id, &hash]).await?;
+        tx.execute(r#"UPDATE neon_auth.account SET password = $2, "updatedAt" = now() WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1"#, &[&user_id, &hash]).await?;
         tx.execute(r#"DELETE FROM neon_auth.session WHERE "userId"::text = $1 AND id IS DISTINCT FROM $2::text::uuid"#, &[&user_id, &session_id]).await?;
         let suffix = format!(":{user_id}");
         tx.execute("DELETE FROM neon_auth.verification WHERE starts_with(identifier, $1) AND right(identifier, length($2)) = $2", &[&"wartaq:telegram:", &suffix]).await?;
+        auth_invite_link::revoke(tx, user_id).await?;
     }
     Ok(json!({"saved":true,"sessionRevoked":rotated && session_id.is_none()}))
 }
@@ -263,10 +296,13 @@ mod tests {
     use super::*;
     #[test]
     fn setup_and_profile_validate_separately() {
-        assert!(input(&json!({"newPassword":"password-123"}), true).is_some());
+        assert!(input(&json!({"newPassword":"password-123"}), true, true).is_some());
+        assert!(input(&json!({"newPassword":"password-123"}), false, false).is_some());
+        assert!(input(&json!({"newPassword":"password-123"}), false, true).is_none());
         assert!(
             input(
                 &json!({"newPassword":"password-123", "verifiedPhone":"+12025550101"}),
+                true,
                 true
             )
             .is_none()
@@ -274,21 +310,24 @@ mod tests {
         assert!(
             input(
                 &json!({"phone":" +1 (202) 555-0101 ","currentPassword":"old"}),
-                false
+                false,
+                true
             )
             .is_some()
         );
         assert!(
             input(
                 &json!({"phone":"+1+2025550101","currentPassword":"old"}),
-                false
+                false,
+                true
             )
             .is_none()
         );
         assert!(
             input(
                 &json!({"phone":"1234567","currentPassword":"old","newPassword":null}),
-                false
+                false,
+                true
             )
             .is_none()
         );

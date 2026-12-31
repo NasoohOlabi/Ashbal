@@ -1,52 +1,58 @@
-import { Save, Trash2, UserRoundPlus, X } from 'lucide-react'
-import { useState } from 'react'
+import { Save, Trash2, X } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import type { z } from 'zod'
 import { neonAdminBoardSchema } from '../shared/neon'
+import { useRecordDraft } from './useRecordDraft'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import type { RosterTeacherView } from './queryState'
+import { RosterPhotoAction, RosterPhotoThumbnail, RosterPortrait } from './RosterPhoto'
+import { isRosterPhotoId, useRosterPhoto, useRosterPhotoIndex } from './rosterPhotos'
 
 type Teacher = z.infer<typeof neonAdminBoardSchema>['teacherDirectory'][number]
 type Navigate = (mode: RosterTeacherView, id?: string) => void
-type SaveRequest = (path: string, body: unknown) => Promise<boolean>
+type SaveRequest = (path: string, body: unknown, revision?: string) => Promise<boolean>
 
 export function TeacherProfiles({
   teachers,
   teacherId,
   mode,
   onNavigate,
+  backLabel = '',
   save,
   busy,
   offline,
   ar,
+  accountAccess,
+  photoUserId,
+  photoRefresh,
+  canEditPhoto,
 }: {
   teachers: Teacher[]
   teacherId: string
   mode: RosterTeacherView
   onNavigate: Navigate
+  backLabel?: string
   save: SaveRequest
   busy: boolean
   offline: boolean
   ar: boolean
+  accountAccess?: ReactNode
+  photoUserId?: string
+  photoRefresh: number
+  canEditPhoto: boolean
 }) {
   const teacher = teachers.find((item) => item.teacherId === teacherId)
   const t = (en: string, arabic: string) => (ar ? arabic : en)
+  const photoIds = useRosterPhotoIndex(
+    'teacher',
+    mode === 'list' ? photoUserId : undefined,
+    photoRefresh,
+  )
   if (mode === 'list')
     return (
       <section className="panel role-section">
-        <div className="flex items-center justify-between gap-4">
-          <h2 className="title">{t('Teachers', 'المعلمون')}</h2>
-          <button
-            className="icon-button"
-            disabled={offline}
-            onClick={() => onNavigate('new')}
-            aria-label={t('Add teacher', 'إضافة معلم')}
-            title={t('Add teacher', 'إضافة معلم')}
-          >
-            <UserRoundPlus size={22} aria-hidden="true" />
-          </button>
-        </div>
-        <table className="mobile-record-table role-table">
+        <table className="mobile-record-table role-table teacher-profiles-table">
           <thead>
             <tr>
               <th scope="col">{t('Name', 'الاسم')}</th>
@@ -60,10 +66,18 @@ export function TeacherProfiles({
               <tr key={item.teacherId}>
                 <td dir="auto" data-label={t('Name', 'الاسم')}>
                   <button
-                    className="roster-groups-link"
+                    className="roster-groups-link roster-photo-name"
                     onClick={() => onNavigate('edit', item.teacherId)}
                   >
-                    {item.name}
+                    {photoUserId && photoIds?.has(item.teacherId) && (
+                      <RosterPhotoThumbnail
+                        userId={photoUserId}
+                        kind="teacher"
+                        id={item.teacherId}
+                        refresh={photoRefresh}
+                      />
+                    )}
+                    <bdi>{item.name}</bdi>
                   </button>
                 </td>
                 <td dir="auto" data-label={t('Phone', 'الهاتف')}>
@@ -73,9 +87,11 @@ export function TeacherProfiles({
                   {item.groups.join(ar ? '، ' : ', ') || '—'}
                 </td>
                 <td data-label={t('Access', 'الوصول')}>
-                  {item.approvedAccess
-                    ? t('Approved access', 'وصول معتمد')
-                    : t('No active access', 'لا وصول نشط')}
+                  <span className="table-pill">
+                    {item.approvedAccess
+                      ? t('Approved access', 'وصول معتمد')
+                      : t('No active access', 'لا وصول نشط')}
+                  </span>
                 </td>
               </tr>
             ))}
@@ -84,10 +100,6 @@ export function TeacherProfiles({
         {!teachers.length && <p>{t('No teachers.', 'لا يوجد معلمون.')}</p>}
       </section>
     )
-  const backLabel =
-    mode === 'remove'
-      ? t('Back to teacher', 'العودة إلى المعلم')
-      : t('Back to teachers', 'العودة إلى المعلمين')
   const back = () => onNavigate(mode === 'remove' ? 'edit' : 'list', teacherId)
   if (mode !== 'new' && !teacher)
     return (
@@ -130,17 +142,22 @@ export function TeacherProfiles({
       </>
     )
   return (
-    <TeacherForm
-      key={teacher?.teacherId ?? 'new'}
-      teacher={teacher}
-      save={save}
-      busy={busy}
-      offline={offline}
-      ar={ar}
-      back={back}
-      backLabel={backLabel}
-      onNavigate={onNavigate}
-    />
+    <>
+      <TeacherForm
+        key={teacher?.teacherId ?? 'new'}
+        teacher={teacher}
+        save={save}
+        busy={busy}
+        offline={offline}
+        ar={ar}
+        back={back}
+        backLabel={backLabel}
+        onNavigate={onNavigate}
+        photoUserId={photoUserId}
+        canEditPhoto={canEditPhoto}
+      />
+      {mode === 'edit' && accountAccess}
+    </>
   )
 }
 
@@ -153,6 +170,8 @@ function TeacherForm({
   back,
   backLabel,
   onNavigate,
+  photoUserId,
+  canEditPhoto,
 }: {
   teacher?: Teacher
   save: SaveRequest
@@ -162,13 +181,19 @@ function TeacherForm({
   back: () => void
   backLabel: string
   onNavigate: Navigate
+  photoUserId?: string
+  canEditPhoto: boolean
 }) {
   const t = (en: string, arabic: string) => (ar ? arabic : en)
   const [id] = useState(() => teacher?.teacherId ?? crypto.randomUUID())
-  const [name, setName] = useState(teacher?.name ?? '')
-  const [phone, setPhone] = useState(teacher?.phone ?? '')
-  const [email, setEmail] = useState(teacher?.email ?? '')
-  const [notes, setNotes] = useState(teacher?.notes ?? '')
+  const [{ name, phone, email, notes, revision }, change] = useRecordDraft({
+    name: teacher?.name ?? '',
+    phone: teacher?.phone ?? '',
+    email: teacher?.email ?? '',
+    notes: teacher?.notes ?? '',
+    revision: teacher?.revision,
+  })
+  const photo = useRosterPhoto('teacher', teacher?.teacherId, photoUserId)
   return (
     <>
       <WorkspacePageHeader
@@ -176,15 +201,29 @@ function TeacherForm({
         parent={<WorkspaceBackButton label={backLabel} onClick={back} />}
         actions={
           teacher && (
-            <button
-              className="secondary icon-button"
-              disabled={busy || offline}
-              aria-label={t('Remove teacher', 'إزالة المعلم')}
-              title={t('Remove teacher', 'إزالة المعلم')}
-              onClick={() => onNavigate('remove', id)}
-            >
-              <Trash2 size={18} aria-hidden="true" />
-            </button>
+            <>
+              {canEditPhoto && photoUserId && isRosterPhotoId(id) && (
+                <RosterPhotoAction
+                  userId={photoUserId}
+                  kind="teacher"
+                  id={id}
+                  name={teacher.name}
+                  ar={ar}
+                  photo={photo}
+                />
+              )}
+              {teacher.role !== 'administrator' && (
+                <button
+                  className="secondary icon-button"
+                  disabled={busy || offline}
+                  aria-label={t('Remove teacher', 'إزالة المعلم')}
+                  title={t('Remove teacher', 'إزالة المعلم')}
+                  onClick={() => onNavigate('remove', id)}
+                >
+                  <Trash2 size={18} aria-hidden="true" />
+                </button>
+              )}
+            </>
           )
         }
       />
@@ -192,61 +231,72 @@ function TeacherForm({
         className="panel roster-groups-panel roster-groups-form"
         onSubmit={(event) => {
           event.preventDefault()
-          void save('/api/admin/teachers/save', {
-            id,
-            name: name.trim(),
-            phone: phone.trim() || null,
-            email: email.trim() || null,
-            notes: notes.trim() || null,
-          }).then((ok) => {
+          void save(
+            '/api/admin/teachers/save',
+            {
+              id,
+              name: name.trim(),
+              phone: phone.trim() || null,
+              email: email.trim() || null,
+              notes: notes.trim() || null,
+            },
+            revision,
+          ).then((ok) => {
             if (ok) onNavigate('list')
           })
         }}
       >
         <label>
           {t('Name', 'الاسم')}
-          <input
-            required
-            maxLength={100}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            disabled={offline}
-          />
+          <span className="roster-photo-name">
+            <RosterPortrait image={photo.image} />
+            <input
+              placeholder={t('Enter teacher’s name', 'أدخل اسم المعلم')}
+              required
+              maxLength={100}
+              value={name}
+              onChange={(event) => change({ name: event.target.value })}
+              disabled={busy}
+            />
+          </span>
         </label>
         <label>
           {t('Phone', 'الهاتف')}
           <input
+            placeholder="09xx xxx xxx"
             type="tel"
             maxLength={40}
             value={phone}
-            onChange={(event) => setPhone(event.target.value)}
-            disabled={offline}
+            onChange={(event) => change({ phone: event.target.value })}
+            disabled={busy}
           />
         </label>
         <label>
           {t('Email', 'البريد الإلكتروني')}
           <input
+            placeholder="name@example.com"
             type="email"
             maxLength={320}
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            disabled={offline}
+            onChange={(event) => change({ email: event.target.value })}
+            disabled={busy}
           />
         </label>
         <label>
           {t('Notes', 'ملاحظات')}
           <textarea
+            placeholder={t('Add notes', 'أضف ملاحظات')}
             className="w-full"
             maxLength={2000}
             value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-            disabled={offline}
+            onChange={(event) => change({ notes: event.target.value })}
+            disabled={busy}
           />
         </label>
         <div className="roster-groups-actions">
           <button
             className="primary icon-button"
-            disabled={busy || offline || !name.trim()}
+            disabled={busy || !name.trim()}
             aria-label={t('Save', 'حفظ')}
             title={t('Save', 'حفظ')}
           >

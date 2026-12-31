@@ -1,7 +1,16 @@
-﻿import { createAuthClient } from 'better-auth/react'
+import { createQueryClient, RequestError } from '@nasooholabi/sanad-core/query'
+import { createAuthClient } from 'better-auth/react'
 import { z } from 'zod'
 import { accountFetch, newEditVersion } from './accountRequest'
-import { grantChangeEvent, grantStorageKey, localGrant } from './offlineAccess'
+import { sessionFetch } from './sessionFetch'
+import { metric } from './peers/metrics'
+import { observePeerSupport } from './peers/support'
+import {
+  grantChangeEvent,
+  grantStorageKey,
+  localGrant,
+  unchangedGrantNotice,
+} from './offlineAccess'
 import {
   neonAccountSchema,
   neonBatchSchema,
@@ -9,8 +18,16 @@ import {
   studentNameIssueSchema,
   type StudentNameIssue,
 } from '../shared/neon'
-import type { LedgerEvent } from '../shared/ledger'
-import { notebookSummarySchema } from './notebookSummary'
+import type { Attendance, LedgerEvent } from '../shared/ledger'
+import {
+  applyNotebookDelta,
+  NotebookDeltaError,
+  notebookViewSchema,
+  type NotebookFocus,
+  type NotebookView,
+} from './notebookDelta'
+
+export type { NotebookFocus, NotebookView }
 
 export const apiUrl = window.location.origin
 export const authClient = createAuthClient({ sessionOptions: { refetchInterval: 60 * 60 } })
@@ -34,6 +51,8 @@ export function announceSessionChange() {
 }
 
 export function resetWorkspace() {
+  // Storage events and the broadcast only reach other documents.
+  window.dispatchEvent(new Event(sessionChangeEvent))
   announceSessionChange()
   window.location.replace(window.location.pathname + '?page=app')
 }
@@ -64,134 +83,140 @@ export class AccessDeniedEvent extends Event {
   }
 }
 
-const privateReadPaths = new Set(['/api/notebook', '/api/admin', '/api/student/attendance'])
-const notebookViewSchema = neonSnapshotSchema.extend({
-  focus: z
-    .discriminatedUnion('kind', [
-      z.object({ kind: z.literal('session'), recordedEnrollmentIds: z.array(z.uuid()) }),
-      z.object({ kind: z.literal('summary'), summary: notebookSummarySchema }),
-      z.object({ kind: z.literal('register'), summary: notebookSummarySchema }),
-      z.object({ kind: z.literal('student') }),
-      z.object({ kind: z.literal('catalog') }),
-      z.object({
-        kind: z.literal('history'),
-        nextBefore: z
-          .string()
-          .regex(/^[1-9]\d{0,18}$/)
-          .nullable(),
-        reversedIds: z.array(z.uuid()),
-      }),
-    ])
-    .optional(),
-})
-export type NotebookView = z.infer<typeof notebookViewSchema>
-export type NotebookFocus =
-  | { kind: 'session'; date: string; course: string }
-  | { kind: 'summary'; course: string }
-  | { kind: 'student'; student: string }
-  | { kind: 'register' }
-  | { kind: 'catalog' }
-  | { kind: 'history'; course: string; student: string; before: string }
-
 export function savesNetworkData() {
   return Boolean(
     (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData,
   )
 }
-let privateReadScope = ''
-let privateReadSequence = 0
-const privateReads = new Map<string, { path: string; validator: string; value: unknown }>()
-const privateReadVersions = new Map<string, number>()
-function clearPrivateReads() {
-  privateReads.clear()
-  privateReadVersions.clear()
-  privateReadScope = ''
-  privateReadSequence++
+
+// Sanad also uses 409 for a locally invalidated read. Only an HTTP conflict
+// passes through parseError and carries an application error as its details.
+export function isStaleAccountRead(error: unknown): error is RequestError {
+  return (
+    error instanceof RequestError &&
+    error.status === 409 &&
+    !(error.details instanceof NeonRequestError)
+  )
 }
-window.addEventListener(grantChangeEvent, clearPrivateReads)
-window.addEventListener('storage', (event) => {
-  if (event.key === grantStorageKey || event.key === null) clearPrivateReads()
+
+function httpError(path: string, status: number, raw?: unknown) {
+  if (
+    (status === 400 || status === 409) &&
+    [
+      '/api/admin/students',
+      '/api/admin/students/enroll',
+      '/api/admin/students/attendance',
+      '/api/admin/accounts/invite',
+      '/api/student/sync',
+      '/api/student/update',
+    ].includes(path.split('?', 1)[0])
+  ) {
+    const parsed = studentNameIssueSchema.safeParse(raw)
+    if (parsed.success) return new NeonRequestError(status, parsed.data)
+  }
+  return new NeonRequestError(status)
+}
+
+let scopeEpoch = 0
+const queries = createQueryClient({
+  origin: apiUrl,
+  fetch: sessionFetch,
+  generation: (userId) => localGrant(userId)?.generation,
+  privatePaths: ['/api/notebook', '/api/admin', '/api/student/attendance'],
+  subscribe: (invalidate) => {
+    const clear = () => {
+      scopeEpoch++
+      invalidate()
+    }
+    const storage = (event: StorageEvent) => {
+      if (
+        (event.key === grantStorageKey && !unchangedGrantNotice(event)) ||
+        event.key === sessionChangeEvent ||
+        event.key === null
+      )
+        clear()
+    }
+    window.addEventListener(grantChangeEvent, clear)
+    window.addEventListener(sessionChangeEvent, clear)
+    window.addEventListener('storage', storage)
+    return () => {
+      window.removeEventListener(grantChangeEvent, clear)
+      window.removeEventListener(sessionChangeEvent, clear)
+      window.removeEventListener('storage', storage)
+    }
+  },
+  onAccessDenied: (userId, status) => {
+    scopeEpoch++
+    window.dispatchEvent(new AccessDeniedEvent(userId, status))
+  },
+  onResponse: (path, headers) => {
+    if (path.split('?', 1)[0] === '/api/me') observePeerSupport(new Response(null, { headers }))
+  },
+  parseError: httpError,
 })
+
+function translateRequestError(cause: unknown): never {
+  if (isStaleAccountRead(cause)) throw cause
+  if (cause instanceof RequestError) {
+    if (cause.details instanceof NeonRequestError) throw cause.details
+    throw new NeonRequestError(cause.status)
+  }
+  throw cause
+}
 
 export async function request(
   path: string,
   userId: string,
   body?: unknown,
   reportDenial = true,
-  edit = body !== undefined ? newEditVersion() : undefined,
+  edit: Parameters<typeof accountFetch>[3] = body !== undefined ? newEditVersion() : undefined,
   signal?: AbortSignal,
 ): Promise<unknown> {
+  if (body === undefined) {
+    try {
+      return await queries.request(path, userId, {
+        cache: true,
+        reportDenial,
+        ...(signal !== undefined ? { signal } : {}),
+      })
+    } catch (cause) {
+      translateRequestError(cause)
+    }
+  }
+  // Do not turn a committed write into a stale read or replay it after a 304.
   const generation = localGrant(userId)?.generation
-  const scope = generation ? JSON.stringify([userId, generation]) : ''
-  if (scope !== privateReadScope) {
-    clearPrivateReads()
-    privateReadScope = scope
-  }
-  const endpoint = path.split('?', 1)[0]
-  const cacheable = body === undefined && !!scope && privateReadPaths.has(endpoint)
-  const entry = cacheable ? privateReads.get(endpoint) : undefined
-  const cached = entry?.path === path ? entry : undefined
-  const epoch = privateReadSequence
-  const version = cacheable ? (privateReadVersions.get(endpoint) ?? 0) + 1 : 0
-  if (cacheable) privateReadVersions.set(endpoint, version)
-  const deny = (status: 401 | 403) => {
-    if (privateReadScope === scope) {
-      clearPrivateReads()
-    }
-    if (reportDenial && localGrant(userId)?.generation === generation)
-      window.dispatchEvent(new AccessDeniedEvent(userId, status))
-  }
-  let response = await accountFetch(path, userId, body, edit, cached?.validator, signal)
-  if (response.status === 304) {
-    if (
-      cached &&
-      privateReadScope === scope &&
-      localGrant(userId)?.generation === generation &&
-      privateReads.get(endpoint) === cached
-    )
-      return cached.value
-    if (privateReadScope !== scope || localGrant(userId)?.generation !== generation)
-      throw new NeonRequestError(409)
-    response = await accountFetch(path, userId, body, edit, undefined, signal)
-  }
+  const epoch = scopeEpoch
+  const response = await accountFetch(path, userId, body, edit, undefined, signal)
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) deny(response.status)
     if (
-      (endpoint === '/api/admin/students' ||
-        endpoint === '/api/admin/students/enroll' ||
-        endpoint === '/api/admin/students/attendance' ||
-        endpoint === '/api/admin/accounts/invite' ||
-        endpoint === '/api/student/sync' ||
-        endpoint === '/api/student/update') &&
-      (response.status === 400 || response.status === 409)
+      (response.status === 401 || response.status === 403) &&
+      epoch === scopeEpoch &&
+      localGrant(userId)?.generation === generation
     ) {
-      const body = await response.json().catch(() => undefined)
-      const reason = studentNameIssueSchema.safeParse(body)
-      if (reason.success) throw new NeonRequestError(response.status, reason.data)
+      queries.invalidate()
+      if (reportDenial) window.dispatchEvent(new AccessDeniedEvent(userId, response.status))
     }
-    throw new NeonRequestError(response.status)
+    const raw: unknown =
+      response.status === 400 || response.status === 409
+        ? await response.json().catch(() => undefined)
+        : undefined
+    throw httpError(path, response.status, raw)
   }
-  const value: unknown = await response.json()
-  const validator = response.headers.get('ETag')
-  if (
-    cacheable &&
-    validator &&
-    privateReadScope === scope &&
-    localGrant(userId)?.generation === generation &&
-    epoch === privateReadSequence &&
-    version === privateReadVersions.get(endpoint)
-  )
-    privateReads.set(endpoint, { path, validator, value })
-  return value
+  return response.json()
 }
 export type InvitationProfile = z.infer<
   typeof import('../shared/invitations').invitationProfileSchema
 >
 
-export async function getAccount(userId: string) {
-  return z
-    .object({ account: neonAccountSchema })
-    .parse(await request('/api/me', userId, undefined, false)).account
+export async function getAccount(userId: string, stillSignedIn?: () => boolean) {
+  const read = () => request('/api/me', userId, undefined, false)
+  const raw = await read().catch((cause: unknown) => {
+    // Two tabs may open together. The first grant saved by one invalidates
+    // the other's unscoped GET. Recheck the server once for the same login.
+    if (isStaleAccountRead(cause) && stillSignedIn?.() && localGrant(userId)) return read()
+    throw cause
+  })
+  return z.object({ account: neonAccountSchema }).parse(raw).account
 }
 
 export class InvalidNotebookSnapshotError extends Error {
@@ -205,6 +230,40 @@ export async function getNotebook(userId: string) {
   if (snapshot.focus) throw new InvalidNotebookSnapshotError()
   return snapshot
 }
+
+const readNotebook = queries.createSnapshotReader<string, NotebookView>({
+  endpoint: '/api/notebook',
+  parse: (raw) => notebookViewSchema.parse(raw),
+  mode: (snapshot) => (snapshot.focus ? 'focus' : 'full'),
+  applyDelta: (base, raw) => applyNotebookDelta(base, raw),
+  matches: (snapshot, context) =>
+    !snapshot.focus ||
+    snapshot.focus.kind === new URLSearchParams(context?.split('?')[1]).get('focusView'),
+  baseHeader: 'X-Notebook-Base',
+  deltaHeader: 'X-Notebook-Delta',
+  cost: (snapshot) => ({
+    events: snapshot.events.length,
+    marks:
+      snapshot.focus?.kind === 'summary' || snapshot.focus?.kind === 'register'
+        ? snapshot.focus.summary.attendance.length
+        : 0,
+  }),
+  onMeasure: ({ kind, elapsedMs, encodedBytes, baselineBytes }) => {
+    metric(
+      kind === 'unchanged'
+        ? 'notebookUnchanged'
+        : kind === 'delta'
+          ? 'notebookDelta'
+          : 'notebookFull',
+    )
+    metric('notebookMs', elapsedMs)
+    if (encodedBytes !== undefined) metric('notebookBytes', encodedBytes)
+    if (encodedBytes !== undefined && baselineBytes !== undefined) {
+      metric('baselineBytes', baselineBytes)
+      metric('deltaBytes', encodedBytes)
+    }
+  },
+})
 
 export async function getNotebookView(userId: string, focus?: NotebookFocus, signal?: AbortSignal) {
   const query = new URLSearchParams()
@@ -220,26 +279,41 @@ export async function getNotebookView(userId: string, focus?: NotebookFocus, sig
       if (focus.course) query.set('focusCourse', focus.course)
     }
   }
+  const path = focus ? `/api/notebook?${query}` : '/api/notebook'
   try {
-    const path = focus ? `/api/notebook?${query}` : '/api/notebook'
-    const snapshot = notebookViewSchema.parse(
-      await request(path, userId, undefined, true, undefined, signal),
-    )
-    if (snapshot.focus && snapshot.focus.kind !== focus?.kind)
-      throw new InvalidNotebookSnapshotError()
-    return snapshot
+    return await readNotebook(path, userId, focus ? path : undefined, signal)
   } catch (cause) {
-    if (cause instanceof NeonRequestError) throw cause
-    if (cause instanceof z.ZodError || cause instanceof SyntaxError)
+    if (cause instanceof RequestError) translateRequestError(cause)
+    if (cause instanceof NeonRequestError || cause instanceof InvalidNotebookSnapshotError)
+      throw cause
+    if (
+      cause instanceof z.ZodError ||
+      cause instanceof SyntaxError ||
+      cause instanceof NotebookDeltaError ||
+      // Fetch rejects with TypeError on disconnects. Only these snapshot
+      // protocol errors indicate an invalid view that must block edits.
+      (cause instanceof TypeError &&
+        (cause.message === 'Delta without a validated base' ||
+          cause.message === 'Snapshot does not match the request context'))
+    )
       throw new InvalidNotebookSnapshotError()
     throw new Error('The request failed. Please try again.')
   }
 }
 export async function postEvents(userId: string, events: LedgerEvent[]) {
   try {
-    return neonSnapshotSchema.parse(
-      await request('/api/events', userId, neonBatchSchema.parse({ events })),
+    const result = await request(
+      '/api/events',
+      userId,
+      neonBatchSchema.parse({ events, returnMinimal: true }),
     )
+    const ack = z.strictObject({ saved: z.int() }).safeParse(result)
+    if (ack.success) {
+      if (ack.data.saved !== events.length) throw new Error('Unexpected event count')
+      return null
+    }
+    // Older servers still return a full notebook during rolling upgrades.
+    return neonSnapshotSchema.parse(result)
   } catch (cause) {
     if (cause instanceof NeonRequestError) throw cause
     throw new Error('The request failed. Please try again.')
@@ -252,4 +326,22 @@ export async function postCorrections(userId: string, events: LedgerEvent[]) {
     .parse(await request('/api/events/correct', userId, neonBatchSchema.parse({ events })))
   if (saved !== events.length)
     throw new Error('The correction response did not match the submitted batch.')
+}
+
+export type EnrollPresentRequest = Pick<Attendance, 'studentId'> & {
+  courseId: string
+  attendance: Pick<LedgerEvent, 'clientTime'> &
+    Pick<Attendance, 'date'> & { id: ReturnType<typeof newEditVersion>['id'] }
+}
+
+const enrollPresentResultSchema = z.object({ saved: z.literal(true) })
+
+export async function enrollAndMarkPresent(userId: string, body: EnrollPresentRequest) {
+  const { id, clientTime } = body.attendance
+  return enrollPresentResultSchema.parse(
+    await request('/api/admin/attendance/enroll-present', userId, body, true, {
+      id,
+      time: clientTime,
+    }),
+  )
 }

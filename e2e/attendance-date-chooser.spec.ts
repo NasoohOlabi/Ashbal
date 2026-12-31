@@ -1,5 +1,6 @@
 import { offlineCheckpoint } from './offlineCheckpoint'
 import { expect, test } from '@playwright/test'
+import { verifyAttendanceDateGuard, verifyAttendanceDateNavigation } from './attendanceDateJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 test.use({
@@ -7,6 +8,17 @@ test.use({
     args: ['--disable-blink-features=InputMultipleFieldsUI,InputMultipleFieldsUIWithPointerChecks'],
   },
 })
+
+test('fresh attendance navigation uses today and Back returns to Dashboard', async ({ page }) => {
+  await verifyAttendanceDateNavigation(page)
+})
+
+for (const language of ['en', 'ar'] as const) {
+  test(`confirms past attendance before saving in ${language}`, async ({ page }, testInfo) => {
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 })
+    await verifyAttendanceDateGuard(page, testInfo, language)
+  })
+}
 
 test(
   'keeps the native chevron clear of the date in Arabic',
@@ -33,6 +45,7 @@ test(
     const value = node.shadowRoots?.[0]?.children?.[0]
     if (!value) throw new Error('Missing native chooser value')
     const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: value.backendNodeId })
+    if (!object.objectId) throw new Error('Missing resolved chooser objectId')
     const { result } = await cdp.send('Runtime.callFunctionOn', {
       objectId: object.objectId,
       returnByValue: true,

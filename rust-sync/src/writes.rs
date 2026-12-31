@@ -1,3 +1,5 @@
+use sanad_core::sync::parse_revisions;
+pub(crate) use sanad_core::wire::receipt_fingerprint;
 use serde_json::{Value, json};
 
 #[derive(Debug)]
@@ -69,11 +71,70 @@ impl From<tokio_postgres::Error> for Error {
     fn from(error: tokio_postgres::Error) -> Self {
         if error
             .code()
-            .is_some_and(|code| matches!(code.code(), "23505" | "W0001"))
+            .is_some_and(|code| matches!(code.code(), "23505" | "W0001" | "40001"))
         {
             Self::Conflict
         } else {
             Self::Other(error.into())
         }
     }
+}
+
+// Call inside a repeatable-read transaction. A concurrent UPDATE after this
+// comparison then raises 40001 instead of silently replacing the newer row.
+pub(crate) async fn check_revisions(
+    tx: &tokio_postgres::Transaction<'_>,
+    path: &str,
+    input: &serde_json::Value,
+    base: &str,
+) -> Result<(), Error> {
+    let (table, field) = match path {
+        "/api/admin/students" => ("students", "studentId"),
+        "/api/admin/teachers/save" => ("teachers", "id"),
+        "/api/groups/save" => ("groups", "id"),
+        "/api/admin/courses" | "/api/admin/courses/status" | "/api/admin/courses/settings" => {
+            ("courses", "id")
+        }
+        p if p.starts_with("/api/admin/enrollments") => ("course_enrollments", "id"),
+        _ => return Err(Error::Invalid),
+    };
+    let ids = input["ids"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(&input[field]));
+    let ids = ids
+        .iter()
+        .map(|id| {
+            id.as_str()
+                .filter(|v| crate::ledger::valid_uuid(v))
+                .ok_or(Error::Invalid)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let revisions = parse_revisions(base, ids.len()).ok_or(Error::Invalid)?;
+    let revision = if matches!(table, "teachers" | "groups") {
+        "saved.xmin::text"
+    } else {
+        "COALESCE(saved.edit_xid,0)::text"
+    };
+    let sql = format!(
+        "SELECT EXISTS(SELECT FROM unnest($1::text[],$2::text[]) AS expected(id,revision)
+        LEFT JOIN {table} AS saved ON saved.id=expected.id::uuid
+        WHERE saved.id IS NULL OR {revision}<>expected.revision)"
+    );
+    if tx
+        .query_one(&sql, &[&ids, &revisions])
+        .await?
+        .get::<_, bool>(0)
+    {
+        return Err(Error::Conflict);
+    }
+    Ok(())
+}
+
+#[test]
+fn receipt_fingerprint_preserves_utf8_and_leading_zeroes() {
+    assert_eq!(
+        receipt_fingerprint(r#"[8,"مرحبا 🐈"]"#),
+        "05376d3036f4feef8929fd3c6dc774bcf9a66e767e7be73ae08b412fdb4ab5f3"
+    );
 }

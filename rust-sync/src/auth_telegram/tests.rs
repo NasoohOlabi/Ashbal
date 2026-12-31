@@ -148,10 +148,9 @@ async fn share(router: &Router, actor: u64, phone: &str, date: u64) -> bool {
 }
 
 #[tokio::test]
+#[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
 async fn signed_telegram_route_issues_session_once_for_an_eligible_verified_phone() {
-    let Ok(url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-        return;
-    };
+    let url = crate::test_support::database_url();
     let (bot, signer) = bot();
     let api = crate::api::create(
         &url,
@@ -287,6 +286,17 @@ async fn signed_telegram_route_issues_session_once_for_an_eligible_verified_phon
     .unwrap();
     let proof = attempt(start(&router, &signer, ACTOR + 2).await).await;
     assert!(share(&router, ACTOR + 2, PHONE, clock()).await);
+    assert_eq!(
+        browser(&router, json!({"action":"finish","attempt":proof}))
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    db.execute("UPDATE app_accounts SET invitation_requires_setup = false, invitation_request_id = gen_random_uuid() WHERE auth_user_id = $1", &[&user_id]).await.unwrap();
+    db.execute(r#"INSERT INTO neon_auth.account ("accountId", "providerId", "userId") VALUES ($1, 'credential', $1::text::uuid)"#, &[&user_id]).await.unwrap();
+    let proof = attempt(start(&router, &signer, ACTOR + 5).await).await;
+    assert!(share(&router, ACTOR + 5, PHONE, clock()).await);
     assert_eq!(
         browser(&router, json!({"action":"finish","attempt":proof}))
             .await

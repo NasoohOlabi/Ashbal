@@ -1,16 +1,14 @@
 import { LanguageSwitch } from './i18n'
 import { useLanguage } from './useLanguage'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { NeonAccount } from '../shared/neon'
-import type {
-  invitationProfileInputSchema,
-  invitationSetupInputSchema,
-} from '../shared/invitations'
 import { z } from 'zod'
 import {
   AccessDeniedEvent,
   authClient,
   getAccount,
+  isStaleAccountRead,
   NeonRequestError,
   request,
   announceSessionChange,
@@ -27,18 +25,25 @@ import { AccountChoices } from './AccountChoices'
 import { TelegramSignIn } from './TelegramSignIn'
 import {
   authorizeLocalGrant,
+  rememberProfileName,
   clearOfflineAccess,
   grantStorageKey,
   localGrant,
   offlineAccess,
+  unchangedGrantNotice,
   type CachedAccess,
 } from './offlineAccess'
-import { subscribeWorkspaceChanges } from './syncStream'
+import { subscribeWorkspaceChanges, subscribeWorkspaceReconnect } from './syncStream'
+import { onNetworkRecovery } from './networkRecovery'
+import { prepareOfflineQueues } from './offlineDatabase'
+import { checkForPwaUpdate, usePwaRegistration } from './pwa'
 import './auth.css'
 
+const offlineSignIn = 'Connect to the internet to sign in.'
 const deviceLimitMessage = 'Five accounts are signed in. Sign out of one to add another.'
 
 function AuthHeader() {
+  usePwaRegistration()
   const { language } = useLanguage()
   return (
     <header className="workspace-auth-header">
@@ -71,11 +76,9 @@ function cachedAccount(): { userId: string; value: NeonAccount } | null {
   }
 }
 
-export function NeonAuth({
-  children,
-  onSignOut,
-}: {
+type NeonAuthProps = {
   onSignOut: () => void
+  prepareWorkspace: () => void
   children: (
     userId: string,
     teacher: NeonAccount,
@@ -83,7 +86,56 @@ export function NeonAuth({
     profile: Profile,
     cached?: CachedAccess,
   ) => React.ReactNode
-}) {
+}
+
+// A replacement document can take time to open. Retire the old session and
+// its subscriptions immediately, in the switching tab and in every other tab.
+export function NeonAuth(props: NeonAuthProps) {
+  const { t } = useLanguage()
+  const [replacing, setReplacing] = useState(false)
+  useEffect(() => {
+    let leaving = false
+    const hideWorkspace = () => {
+      leaving = true
+      flushSync(() => setReplacing(true))
+    }
+    const refreshWorkspace = () => {
+      if (leaving) return
+      hideWorkspace()
+      window.location.replace(window.location.pathname + '?page=app')
+    }
+    const changed = (event: StorageEvent) => {
+      if (event.key === sessionChangeEvent) refreshWorkspace()
+    }
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      hideWorkspace()
+      window.location.reload()
+    }
+    window.addEventListener(sessionChangeEvent, hideWorkspace)
+    window.addEventListener('pageshow', restored)
+    window.addEventListener('storage', changed)
+    let channel: BroadcastChannel | undefined
+    try {
+      channel = new BroadcastChannel(sessionChangeEvent)
+      channel.onmessage = (event: MessageEvent<unknown>) => {
+        if (event.data !== sessionChangeSource) refreshWorkspace()
+      }
+    } catch {
+      /* BroadcastChannel can be unavailable. */
+    }
+    return () => {
+      window.removeEventListener(sessionChangeEvent, hideWorkspace)
+      window.removeEventListener('storage', changed)
+      window.removeEventListener('pageshow', restored)
+      channel?.close()
+    }
+  }, [])
+  if (replacing) return <WorkspaceLoading message={t('Loading your session…')} />
+  return <ActiveSession {...props} />
+}
+
+function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps) {
   const { t, errorMessage, language } = useLanguage()
   const session = authClient.useSession()
   const userId = session.data?.user.id
@@ -92,11 +144,25 @@ export function NeonAuth({
   const [offlineSession, setOfflineSession] = useState(cachedAccount)
   const [connectionLost, setConnectionLost] = useState(false)
   const validation = useRef(0)
+  const sessionName = useEffectEvent(() => session.data?.user.name)
   const [account, setAccount] = useState<
     | { kind: 'ready'; userId: string; value: NeonAccount }
-    | { kind: 'denied' | 'error'; userId: string; message: string }
+    | { kind: 'denied' | 'error' | 'storage'; userId: string; message: string }
     | null
   >(null)
+  const confirmedName = session.data?.user.name
+  useEffect(() => {
+    if (
+      userId &&
+      account?.kind === 'ready' &&
+      account.userId === userId &&
+      confirmedName &&
+      !session.error &&
+      !sessionDenied &&
+      localGrant(userId)?.account.id === account.value.id
+    )
+      rememberProfileName(userId, confirmedName)
+  }, [userId, account, confirmedName, session.error, sessionDenied])
   useEffect(() => {
     const cached = cachedAccount()
     if (sessionDenied || sessionMissing || (cached && userId && cached.userId !== userId)) {
@@ -122,50 +188,35 @@ export function NeonAuth({
   const [addingAccount, setAddingAccount] = useState(false)
   const [choosingAccount, setChoosingAccount] = useState(false)
   const addAccount = () => {
-    clearOfflineAccess()
-    setOfflineSession(null)
     setError('')
     setAddingAccount(true)
     setChoosingAccount(false)
   }
   useEffect(() => {
-    let leaving = false
-    const refreshWorkspace = () => {
-      if (leaving) return
-      leaving = true
-      window.location.replace(window.location.pathname + '?page=app')
-    }
     const changed = (event: StorageEvent) => {
-      if (event.key === sessionChangeEvent) refreshWorkspace()
-      if (event.key === grantStorageKey && event.oldValue && !event.newValue) {
-        validation.current += 1
-        setOfflineSession(null)
-        setAccount(null)
-        setAccountAttempt((value) => value + 1)
-      }
+      if (event.key !== null && (event.key !== grantStorageKey || unchangedGrantNotice(event)))
+        return
+      // Another tab's first grant can be readable before its storage event.
+      // If the event invalidates our retry, start a new validation for the
+      // current session instead of leaving the access screen pending.
+      validation.current += 1
+      setOfflineSession(null)
+      setAccount(null)
+      setAccountAttempt((value) => value + 1)
     }
-    const restored = (event: PageTransitionEvent) => {
-      if (event.persisted) window.location.reload()
-    }
-    window.addEventListener('pageshow', restored)
     window.addEventListener('storage', changed)
-    let channel: BroadcastChannel | undefined
-    try {
-      channel = new BroadcastChannel(sessionChangeEvent)
-      channel.onmessage = (event: MessageEvent<unknown>) => {
-        if (event.data !== sessionChangeSource) refreshWorkspace()
-      }
-    } catch {
-      /* BroadcastChannel can be unavailable. */
-    }
-    return () => {
-      window.removeEventListener('storage', changed)
-      window.removeEventListener('pageshow', restored)
-      channel?.close()
-    }
+    return () => window.removeEventListener('storage', changed)
   }, [])
   const [error, setError] = useState('')
+  useEffect(() => {
+    if (error === offlineSignIn)
+      return onNetworkRecovery(() =>
+        setError((message) => (message === offlineSignIn ? '' : message)),
+      )
+  }, [error])
   const [busy, setBusy] = useState(false)
+  const [editingSignIn, setEditingSignIn] = useState(false)
+  const [waitingForSignIn, setWaitingForSignIn] = useState(false)
   const [telegramBusy, setTelegramBusy] = useState(false)
   const [stalled, setStalled] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -195,9 +246,34 @@ export function NeonAuth({
     if (session.error && !session.isRefetching) await refreshSession()
   })
   useEffect(() => {
-    if (!reconnectUser) return
-    return subscribeWorkspaceChanges(reconnectUser, repairSession)
-  }, [reconnectUser])
+    if (reconnectUser) return subscribeWorkspaceChanges(reconnectUser, repairSession)
+    // An unprepared browser has no workspace stream to repair its session.
+    if (!userId && !sessionDenied && !sessionMissing)
+      return onNetworkRecovery(() => void repairSession())
+  }, [reconnectUser, userId, sessionDenied, sessionMissing])
+  // Some browsers signal online before the first session read can reach
+  // the server. Give a dropped guest read one retry, never a password POST
+  // or a server rejection. A confirmed guest starts a fresh retry budget.
+  const guestReadRetried = useRef(false)
+  useEffect(() => {
+    if (sessionMissing) guestReadRetried.current = false
+    if (
+      !editingSignIn ||
+      userId ||
+      offlineSession ||
+      !session.error ||
+      session.error.status ||
+      guestReadRetried.current ||
+      !navigator.onLine
+    )
+      return
+    const timer = window.setTimeout(() => {
+      if (!navigator.onLine) return
+      guestReadRetried.current = true
+      void repairSession()
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [editingSignIn, userId, offlineSession, session.error, sessionMissing])
   useEffect(() => {
     if (!session.isPending && !retrying) return
     const timer = window.setTimeout(() => setStalled(true), 10000)
@@ -206,20 +282,48 @@ export function NeonAuth({
   if (stalled && !session.isPending && !retrying) setStalled(false)
   useEffect(() => {
     if (!userId || logout !== 'idle' || addingAccount || sessionDenied) return
+    prepareWorkspace()
     let cancelled = false
     const refresh = async () => {
       const attempt = ++validation.current
       try {
-        const value = await getAccount(userId)
+        const value = await getAccount(userId, () => !cancelled && attempt === validation.current)
         if (cancelled || attempt !== validation.current) return
         if (value.expiresAt !== null && Date.parse(value.expiresAt) <= Date.now())
           throw new NeonRequestError(403)
-        authorizeLocalGrant(userId, value)
+        try {
+          await prepareOfflineQueues()
+        } catch {
+          if (cancelled || attempt !== validation.current) return
+          const previous = localGrant(userId)?.account
+          if (
+            !previous ||
+            previous.id !== value.id ||
+            previous.role !== value.role ||
+            previous.canWrite !== value.canWrite ||
+            previous.expiresAt !== value.expiresAt
+          )
+            clearOfflineAccess()
+          setOfflineSession(null)
+          // A student can use the live, server-projected view without a new
+          // persistent grant while an older tab holds the notebook database.
+          if (value.role === 'student') {
+            setConnectionLost(!navigator.onLine)
+            setAccount({ kind: 'ready', userId, value })
+          } else setAccount({ userId, kind: 'storage', message: '' })
+          return
+        }
+        if (cancelled || attempt !== validation.current) return
+        authorizeLocalGrant(userId, value, sessionName())
         setOfflineSession(cachedAccount())
-        setConnectionLost(false)
+        // A refresh started online can finish after the browser disconnects.
+        setConnectionLost(!navigator.onLine)
         setAccount({ kind: 'ready', userId, value })
       } catch (cause: unknown) {
         if (cancelled || attempt !== validation.current) return
+        // A superseded validation already returned above. If the current
+        // one lost its scope, offer Retry without publishing a cached grant.
+        if (isStaleAccountRead(cause)) setOfflineSession(null)
         const denied =
           cause instanceof NeonRequestError && (cause.status === 401 || cause.status === 403)
         if (denied) {
@@ -236,11 +340,13 @@ export function NeonAuth({
     }
     if (!navigator.onLine) void refresh()
     const unsubscribe = subscribeWorkspaceChanges(userId, refresh, { skipLedger: true })
+    const stopUpdateChecks = subscribeWorkspaceReconnect(userId, checkForPwaUpdate)
     return () => {
       cancelled = true
+      stopUpdateChecks()
       unsubscribe()
     }
-  }, [userId, accountAttempt, logout, addingAccount, sessionDenied])
+  }, [userId, accountAttempt, logout, addingAccount, sessionDenied, prepareWorkspace])
   useEffect(() => {
     const denied = (event: Event) => {
       if (
@@ -324,6 +430,7 @@ export function NeonAuth({
     offlineSession &&
     (!userId || userId === offlineSession.userId) &&
     account?.kind !== 'denied' &&
+    account?.kind !== 'storage' &&
     (account?.kind !== 'ready' || Boolean(session.error) || connectionLost)
   ) {
     return children(
@@ -331,7 +438,7 @@ export function NeonAuth({
       offlineSession.value,
       signOut,
       {
-        name: offlineSession.value.name,
+        name: localGrant(offlineSession.userId)?.profileName ?? offlineSession.value.name,
         image: null,
         update: async () => {
           throw new Error(
@@ -354,30 +461,39 @@ export function NeonAuth({
         </button>
       </main>
     )
-  if ((session.isPending || retrying) && !stalled)
-    return <WorkspaceLoading message={t('Loading your session…')} />
-  if (session.error || stalled)
+  // Better Auth rechecks a guest session on reconnect. Keep the uncontrolled
+  // fields mounted through that check without copying credentials into state.
+  const keepForm = editingSignIn && !userId && !offlineSession && !addingAccount
+  const checkingSession = (session.isPending || retrying) && !stalled
+  if (checkingSession && !keepForm) return <WorkspaceLoading message={t('Loading your session…')} />
+  const sessionRecovery = !checkingSession && (session.error || stalled) && (
+    <>
+      <p role="alert">{t('Could not check your session. Please try again.')}</p>
+      <button
+        type="button"
+        className="secondary"
+        onClick={() => {
+          const generation = ++retryGeneration.current
+          setStalled(false)
+          setRetrying(true)
+          setAttempt((value) => value + 1)
+          void session
+            .refetch()
+            .catch(() => {})
+            .finally(() => {
+              if (retryGeneration.current === generation) setRetrying(false)
+            })
+        }}
+      >
+        {t('Try again')}
+      </button>
+    </>
+  )
+  if (sessionRecovery && !keepForm)
     return (
       <main id="main-content" tabIndex={-1} className="workspace-auth panel space-y-3">
         <AuthHeader />
-        <p role="alert">{t('Could not check your session. Please try again.')}</p>
-        <button
-          className="secondary"
-          onClick={() => {
-            const generation = ++retryGeneration.current
-            setStalled(false)
-            setRetrying(true)
-            setAttempt((value) => value + 1)
-            void session
-              .refetch()
-              .catch(() => {})
-              .finally(() => {
-                if (retryGeneration.current === generation) setRetrying(false)
-              })
-          }}
-        >
-          {t('Try again')}
-        </button>
+        {sessionRecovery}
       </main>
     )
   if (userId && !addingAccount) {
@@ -395,7 +511,22 @@ export function NeonAuth({
       return (
         <main id="main-content" tabIndex={-1} className="workspace-auth panel space-y-3">
           <AuthHeader />
-          <p role="alert">{errorMessage(account.message)}</p>
+          <p role="alert">
+            {account.kind === 'storage'
+              ? language === 'ar'
+                ? 'أغلق علامات التبويب الأخرى للتطبيق، ثم أعد تحميل الصفحة لتحديث العمل المحفوظ. لا تمسح بيانات الموقع.'
+                : 'Close other tabs running the app, then reload to update saved work. Keep this site’s data.'
+              : account.kind === 'error'
+                ? language === 'ar'
+                  ? 'اتصل بالإنترنت للتحقق من صلاحية حسابك على هذا الجهاز.'
+                  : 'Connect to verify your account on this device.'
+                : errorMessage(account.message)}
+          </p>
+          {account.kind === 'storage' && (
+            <button className="secondary" onClick={() => window.location.reload()}>
+              {language === 'ar' ? 'إعادة تحميل الصفحة' : 'Reload'}
+            </button>
+          )}
           {account.kind === 'error' && (
             <button
               className="secondary"
@@ -418,10 +549,7 @@ export function NeonAuth({
     if (!account || account.userId !== userId || account.kind !== 'ready')
       return <WorkspaceLoading message={t('Checking your access…')} />
     const invitation = account.value.invitationProfile
-    const updateInvitation = async (
-      details:
-        z.input<typeof invitationProfileInputSchema> | z.input<typeof invitationSetupInputSchema>,
-    ) => {
+    const updateInvitation: NonNullable<Profile['updateInvitation']> = async (details) => {
       await request('/api/me/invitation-profile', userId, details, false)
       setAccountAttempt((value) => value + 1)
       if (details.newPassword) announceSessionChange()
@@ -464,6 +592,9 @@ export function NeonAuth({
       updateInvitation: invitation ? updateInvitation : undefined,
       name: session.data?.user.name ?? '',
       image: session.data?.user.image ?? null,
+      refresh: async () => {
+        await session.refetch()
+      },
       update: async (name, image) => {
         const result = await authClient.updateUser(
           { name, ...(image === undefined ? {} : { image }) },
@@ -474,9 +605,13 @@ export function NeonAuth({
       },
     })
   }
-  const signInBusy = busy || telegramBusy
+  const signInBusy = busy || telegramBusy || checkingSession || Boolean(sessionRecovery)
   const signedIn = async () => {
+    setEditingSignIn(false)
     if (addingAccount) {
+      // A failed or canceled sign-in keeps the current account and its unsent edits.
+      clearOfflineAccess()
+      setOfflineSession(null)
       resetWorkspace()
     } else {
       announceSessionChange()
@@ -507,25 +642,40 @@ export function NeonAuth({
         aria-labelledby="sign-in-title"
         aria-busy={busy}
         className="panel space-y-3 auth-form"
+        onInput={() => setEditingSignIn(!addingAccount)}
         onSubmit={async (event) => {
           event.preventDefault()
-          if (session.isPending || session.error || signInBusy) return
+          if (signInBusy) return
+          if (!navigator.onLine) {
+            setEditingSignIn(!addingAccount)
+            setError(offlineSignIn)
+            return
+          }
           const form = event.currentTarget
           const credentials = new FormData(form)
           const phone = credentials.get('username')
           const password = credentials.get('password')
           if (typeof phone !== 'string' || typeof password !== 'string') return
+          setEditingSignIn(!addingAccount)
           setBusy(true)
           setError('')
+          const waiting = window.setTimeout(() => setWaitingForSignIn(true), 600)
           try {
-            const response = await fetch('/api/auth/sign-in/phone', {
+            const signingIn = fetch('/api/auth/sign-in/phone', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ phone, password }),
+              signal: AbortSignal.timeout(15000),
             })
+            if (!addingAccount) prepareWorkspace()
+            const response = await signingIn
             if (!response.ok) {
               setError(
-                response.status === 409 ? deviceLimitMessage : 'Invalid phone number or password.',
+                response.status === 409
+                  ? deviceLimitMessage
+                  : response.status >= 500 || response.status === 429
+                    ? 'The authentication service is unavailable. Please try again.'
+                    : 'Invalid phone number or password.',
               )
               return
             }
@@ -539,6 +689,8 @@ export function NeonAuth({
                 : 'The authentication service is unavailable. Please try again.',
             )
           } finally {
+            window.clearTimeout(waiting)
+            setWaitingForSignIn(false)
             setBusy(false)
           }
         }}
@@ -548,7 +700,7 @@ export function NeonAuth({
         </h1>
         <TelegramSignIn
           busy={telegramBusy}
-          disabled={busy || offline}
+          disabled={signInBusy || offline}
           setBusy={setTelegramBusy}
           onSignIn={signedIn}
           deviceLimitMessage={deviceLimitMessage}
@@ -575,6 +727,7 @@ export function NeonAuth({
         <label htmlFor="current-password">
           {t('Password')}
           <input
+            placeholder={language === 'ar' ? 'أدخل كلمة المرور' : 'Enter password'}
             id="current-password"
             name="password"
             required
@@ -584,20 +737,24 @@ export function NeonAuth({
             autoComplete="current-password"
           />
         </label>
-        {error && (
-          <p role="alert">
-            {error === 'Invalid phone number or password.'
-              ? language === 'ar'
-                ? 'رقم الهاتف أو كلمة المرور غير صحيحة.'
-                : error
-              : errorMessage(error)}
+        {waitingForSignIn && (
+          <p role="status">
+            {language === 'ar'
+              ? 'بانتظار الاتصال للتحقق من تسجيل الدخول.'
+              : 'Waiting for a connection to verify your sign-in.'}
           </p>
         )}
-        <button
-          type="submit"
-          className="primary auth-sign-in"
-          disabled={signInBusy || session.isPending || Boolean(session.error)}
-        >
+        {sessionRecovery ||
+          (error && (
+            <p role="alert">
+              {error === 'Invalid phone number or password.'
+                ? language === 'ar'
+                  ? 'رقم الهاتف أو كلمة المرور غير صحيحة.'
+                  : error
+                : errorMessage(error)}
+            </p>
+          ))}
+        <button type="submit" className="primary auth-sign-in" disabled={signInBusy}>
           {busy ? t('Please wait…') : t('Sign in')}
         </button>
         <p className="muted">

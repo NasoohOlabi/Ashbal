@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest-runner'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { Pool } from 'pg'
 import { z } from 'zod'
@@ -10,12 +10,12 @@ const url = process.env.TEST_STUDENT_TRANSFER_DATABASE_URL
 const integration = url ? test : test.skip
 
 integration(
-  'versioned backups round-trip domain records, receipts, edit versions and student flags',
+  'versioned backups round-trip roster accounts, receipts, edit versions, flags, trash, groups and exact grades',
   async () => {
     if (!url) throw new Error('Disposable database required')
     const admin = new Pool({ connectionString: url })
     const names = Array.from(
-      { length: 21 },
+      { length: 22 },
       () => `transfer_${crypto.randomUUID().replaceAll('-', '')}`,
     )
     const pools: Pool[] = []
@@ -47,6 +47,7 @@ integration(
       if (result.error) throw result.error
       if (succeeds) expect(result.status, result.stderr).toBe(0)
       else expect(result.status, result.stderr).toBe(1)
+      return result.stdout
     }
     const migrate = async (pool: Pool, file: string) =>
       pool.query((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''))
@@ -82,6 +83,10 @@ integration(
         [student, teacher],
       )
       run('export', files[0], urls[0])
+      const saved = await readFile(files[0], 'utf8')
+      expect(run('export', files[0], urls[0], false)).toBe('')
+      expect(await readFile(files[0], 'utf8')).toBe(saved)
+      expect(await readdir(directory)).toEqual(['v1.json'])
       await migrate(source, 'neon/004-student-names.sql')
       await source.query(
         "UPDATE students SET name = 'First Last', first_name = 'First', last_name = 'Last' WHERE id = $1",
@@ -285,6 +290,14 @@ integration(
       ])
       run('compare', files[18], urls[0], false)
       run('export', files[19], urls[0])
+      await migrate(source, 'neon/042-student-trash.sql')
+      run('compare', files[19], urls[0])
+      await source.query(
+        "UPDATE students SET active = false, deleted_at = '2026-11-26T14:15:16.123456Z' WHERE id = $1",
+        [student],
+      )
+      run('compare', files[19], urls[0], false)
+      run('export', files[20], urls[0])
       for (let index = 0; index < targets.length; index++) {
         await migrate(targets[index], 'neon/003-courses.sql')
         await migrate(targets[index], 'neon/004-student-names.sql')
@@ -344,6 +357,37 @@ integration(
           if (index === 19) run('import', files[index], urls[index + 1], false)
           await migrate(targets[index], 'neon/037-student-flags.sql')
         }
+        if (index === 20) {
+          run('import', files[index], urls[index + 1], false)
+          await migrate(targets[index], 'neon/042-student-trash.sql')
+        }
+        if (index === 2) {
+          const target = targets[index]
+          await target.query(`
+            SELECT setval(pg_get_serial_sequence('events', 'sequence'), 123, false);
+            CREATE SEQUENCE restore_commit_probe;
+            CREATE FUNCTION reject_restore() RETURNS trigger LANGUAGE plpgsql
+            AS $$ BEGIN
+              PERFORM nextval('restore_commit_probe');
+              RAISE EXCEPTION 'synthetic commit failure';
+            END; $$;
+            CREATE CONSTRAINT TRIGGER reject_restore AFTER INSERT ON events
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_restore();
+          `)
+          expect(run('import', files[index], urls[index + 1], false)).toBe('')
+          // Sequence advances survive rollback, proving that the deferred trigger ran.
+          expect(
+            (await target.query('SELECT is_called FROM restore_commit_probe')).rows[0],
+          ).toEqual({ is_called: true })
+          expect((await target.query('SELECT id FROM events')).rowCount).toBe(0)
+          expect(
+            (await target.query('SELECT last_value::text, is_called FROM events_sequence_seq'))
+              .rows[0],
+          ).toEqual({ last_value: '123', is_called: false })
+          await target.query(
+            'DROP TRIGGER reject_restore ON events; DROP FUNCTION reject_restore(); DROP SEQUENCE restore_commit_probe',
+          )
+        }
         run('import', files[index], urls[index + 1])
         run('compare', files[index], urls[index + 1])
       }
@@ -355,7 +399,15 @@ integration(
                 .version,
           ),
         ),
-      ).toEqual(Array.from({ length: 20 }, (_, index) => index + 1))
+      ).toEqual(Array.from({ length: 21 }, (_, index) => index + 1))
+      expect(
+        (
+          await targets[20].query(
+            "SELECT active, deleted_at = '2026-11-26T14:15:16.123456Z'::timestamptz AS archived FROM students WHERE id = $1",
+            [student],
+          )
+        ).rows[0],
+      ).toEqual({ active: false, archived: true })
       const flags = async (pool: Pool) =>
         (await pool.query('SELECT flag, student_id FROM student_flags ORDER BY student_id')).rows
       expect(await flags(targets[18])).toEqual([])
@@ -529,6 +581,203 @@ integration(
         crypto.randomUUID(),
       ])
       run('compare', files[0], urls[1], false)
+
+      const current = [source, targets[0], targets[1], targets[2]]
+      for (const target of current.slice(1))
+        await target.query('TRUNCATE neon_auth."user", public.teachers, public.courses CASCADE')
+      const pointsVisibility = '050-course-points-visibility.sql'
+      const rosterPhotos = '051-roster-photos.sql'
+      const primaryPhone = '068-primary-phone.sql'
+      const migrations = (await readdir('neon'))
+        .filter(
+          (name) =>
+            name.endsWith('.sql') && ![pointsVisibility, rosterPhotos, primaryPhone].includes(name),
+        )
+        .sort()
+      for (const pool of current) {
+        await migrate(pool, 'railway/002-mcp-oauth.sql')
+        for (const file of migrations) await migrate(pool, `neon/${file}`)
+      }
+      const assignedGroup = crypto.randomUUID(),
+        unassignedGroup = crypto.randomUUID()
+      await source.query(
+        "INSERT INTO groups (id, name, teacher_id, course_id) VALUES ($1, 'Assigned', $2, $3), ($4, 'No teacher', NULL, $5)",
+        [assignedGroup, teacher, courseA, unassignedGroup, courseB],
+      )
+      for (const [id, group] of [
+        [student, assignedGroup],
+        [unassigned, unassignedGroup],
+      ])
+        await source.query('UPDATE students SET group_id = $2 WHERE id = $1', [id, group])
+      const exactScore = '87.1234567890123456789'
+      await source.query(
+        'UPDATE course_enrollments SET practical = $2, theory = NULL, group_id = $3 WHERE id = $1',
+        [enrollmentA, exactScore, assignedGroup],
+      )
+      await source.query(
+        `UPDATE students SET whatsapp = '0995120073', personal_phone = '01001', father_phone = '01002',
+         mother_phone = '01003', other_phone = '01004', other_phone_label = 'Home' WHERE id = $1`,
+        [student],
+      )
+      const previousFile = resolve(directory, 'v26.json')
+      run('export', previousFile, urls[0])
+      const pointsEnabled = async (pool: Pool) =>
+        (await pool.query('SELECT points_enabled FROM courses WHERE id = $1', [courseB])).rows[0]
+          .points_enabled
+      for (const pool of current) await migrate(pool, `neon/${pointsVisibility}`)
+      expect(await pointsEnabled(source)).toBe(true)
+      run('import', previousFile, urls[3])
+      run('compare', previousFile, urls[3])
+      expect(await pointsEnabled(targets[2])).toBe(true)
+      await source.query('ALTER TABLE courses ALTER COLUMN points_enabled DROP DEFAULT')
+      run('export', resolve(directory, 'partial-points-visibility.json'), urls[0], false)
+      await source.query('ALTER TABLE courses ALTER COLUMN points_enabled SET DEFAULT true')
+      await source.query('UPDATE courses SET points_enabled = false WHERE id = $1', [courseB])
+      await migrate(source, `neon/${pointsVisibility}`)
+      expect(await pointsEnabled(source)).toBe(false)
+      run('compare', previousFile, urls[0], false)
+
+      const beforePhotos = resolve(directory, 'v27.json')
+      run('export', beforePhotos, urls[0])
+      await source.query('ALTER TABLE students ADD COLUMN roster_photo text')
+      run('export', resolve(directory, 'partial-photos.json'), urls[0], false)
+      await source.query('ALTER TABLE students DROP COLUMN roster_photo')
+      for (const pool of current) await migrate(pool, `neon/${rosterPhotos}`)
+      run('compare', beforePhotos, urls[0])
+      const photo =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+      await source.query('UPDATE teachers SET roster_photo = $1 WHERE id = $2', [photo, teacher])
+      run('compare', beforePhotos, urls[0], false)
+      await source.query('UPDATE students SET roster_photo = $1 WHERE id = $2', [photo, student])
+      await migrate(source, `neon/${rosterPhotos}`)
+      const beforePhones = resolve(directory, 'v28.json')
+      run('export', beforePhones, urls[0])
+      for (const pool of current) await migrate(pool, `neon/${primaryPhone}`)
+      run('compare', beforePhones, urls[0])
+      await source.query("UPDATE students SET unspecified_phone = '01005' WHERE id = $1", [student])
+      run('compare', beforePhones, urls[0], false)
+      const currentFile = resolve(directory, 'v29.json')
+      run('export', currentFile, urls[0])
+      const currentBackup = z
+        .object({
+          version: z.literal(29),
+          tables: z.array(
+            z.object({ name: z.string(), rows: z.array(z.record(z.string(), z.json())) }),
+          ),
+        })
+        .parse(JSON.parse(await readFile(currentFile, 'utf8')))
+      expect(
+        currentBackup.tables.find(({ name }) => name === 'public.course_enrollments')?.rows,
+      ).toContainEqual(
+        expect.objectContaining({ id: enrollmentA, practical: exactScore, theory: null }),
+      )
+      expect(
+        currentBackup.tables.find(({ name }) => name === 'public.courses')?.rows,
+      ).toContainEqual(expect.objectContaining({ id: courseB, points_enabled: false }))
+      expect(
+        currentBackup.tables.find(({ name }) => name === 'public.app_accounts')?.rows,
+      ).toContainEqual(
+        expect.objectContaining({
+          role: 'student',
+          student_id: student,
+          roster_provisioned: true,
+          verified_phone: '+963995120073',
+          roster_sign_in_phone: '+963995120073',
+        }),
+      )
+      expect(
+        currentBackup.tables.find(({ name }) => name === 'neon_auth.account')?.rows,
+      ).toContainEqual(expect.objectContaining({ providerId: 'credential', password: null }))
+      run('import', currentFile, urls[1])
+      run('compare', currentFile, urls[1])
+      expect(
+        (await targets[0].query('SELECT roster_photo FROM students WHERE id = $1', [student]))
+          .rows[0].roster_photo,
+      ).toBe(photo)
+      expect(
+        (await targets[0].query('SELECT roster_photo FROM teachers WHERE id = $1', [teacher]))
+          .rows[0].roster_photo,
+      ).toBe(photo)
+      expect(await pointsEnabled(targets[0])).toBe(false)
+      expect(
+        (
+          await targets[0].query(
+            'SELECT personal_phone, father_phone, mother_phone, other_phone, other_phone_label, unspecified_phone FROM students WHERE id = $1',
+            [student],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          personal_phone: '01001',
+          father_phone: '01002',
+          mother_phone: '01003',
+          other_phone: '01004',
+          other_phone_label: 'Home',
+          unspecified_phone: '01005',
+        },
+      ])
+      const groups = await targets[0].query(
+        `SELECT s.id, g.id AS group_id, g.name, g.course_id, g.teacher_id
+         FROM students s JOIN groups g ON g.id = s.group_id WHERE s.id = ANY($1::uuid[])`,
+        [[student, unassigned]],
+      )
+      expect(groups.rows).toHaveLength(2)
+      expect(groups.rows).toEqual(
+        expect.arrayContaining([
+          {
+            id: student,
+            group_id: assignedGroup,
+            name: 'Assigned',
+            course_id: courseA,
+            teacher_id: teacher,
+          },
+          {
+            id: unassigned,
+            group_id: unassignedGroup,
+            name: 'No teacher',
+            course_id: courseB,
+            teacher_id: null,
+          },
+        ]),
+      )
+      expect(
+        (
+          await targets[0].query(
+            'SELECT practical::text, theory::text, group_id FROM course_enrollments WHERE id = $1',
+            [enrollmentA],
+          )
+        ).rows[0],
+      ).toEqual({ practical: exactScore, theory: null, group_id: assignedGroup })
+      await targets[0].query('UPDATE course_enrollments SET practical = $2 WHERE id = $1', [
+        enrollmentA,
+        '87.1234567890123456788',
+      ])
+      run('compare', currentFile, urls[1], false)
+      run('compare', files[20], urls[0], false)
+
+      run('import', files[20], urls[2])
+      expect(
+        (
+          await targets[1].query(
+            `SELECT g.teacher_id, c.name, c.open
+         FROM students s JOIN groups g ON g.id = s.group_id JOIN courses c ON c.id = g.course_id
+         WHERE s.id = $1`,
+            [student],
+          )
+        ).rows,
+      ).toEqual([{ teacher_id: teacher, name: 'Imported roster', open: false }])
+      expect(
+        (await targets[1].query('SELECT group_id FROM students WHERE id = $1', [unassigned])).rows,
+      ).toEqual([{ group_id: null }])
+      expect(
+        (
+          await targets[1].query(
+            `SELECT a.role FROM app_accounts a JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+         WHERE a.student_id = $1`,
+            [unassigned],
+          )
+        ).rows,
+      ).toEqual([{ role: 'student' }])
     } finally {
       await Promise.all(pools.map((pool) => pool.end()))
       for (const name of names) await admin.query(`DROP DATABASE IF EXISTS "${name}"`)
@@ -536,5 +785,6 @@ integration(
       await rm(directory, { recursive: true, force: true })
     }
   },
-  120000,
+  // Each legacy version starts several CLI processes, which is slower on Windows.
+  process.platform === 'win32' ? 300000 : 120000,
 )

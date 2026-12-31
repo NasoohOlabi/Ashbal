@@ -10,7 +10,7 @@ test(
   { tag: '@offline' },
   async ({ page }, testInfo) => {
     await mockSyntheticNotebook(page)
-    await page.goto('/?page=app&view=settings')
+    await page.goto('/?page=app&view=settings&settingsSection=hub')
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
     await offlineCheckpoint(page, 'signed-in')
     const header = page.locator('.workspace-brand')
@@ -121,23 +121,17 @@ test(
   async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: 'dark' })
     await page.addInitScript(() => localStorage.setItem('halaqa-theme', 'dark'))
-    await mockSyntheticNotebook(page, { role: 'teacher' })
+    await mockSyntheticNotebook(page, { role: 'teacher', names: ['أحمد', 'Omar', 'Lina'] })
     await page.goto('/?page=app')
     await offlineCheckpoint(page)
-    await page.getByRole('button', { name: /Continue attendance/ }).click()
-    await page.getByRole('button', { name: 'Filter options' }).click()
-    await page.getByRole('button', { name: 'All', exact: true }).click()
-    await page
-      .getByRole('dialog', { name: 'Filter options' })
-      .getByRole('button', { name: 'Close' })
-      .click()
+    await page.getByRole('button', { name: 'Take attendance', exact: true }).click()
     const group = page.getByRole('group', { name: 'Attendance for Omar' })
-    const absent = group.getByRole('button', { name: 'absent', exact: true })
-    await expect(group).toHaveCSS('background-color', 'rgb(58, 56, 46)')
-    await absent.press('Space')
-    await expect(absent).toHaveAttribute('aria-pressed', 'true')
-    await expect(absent).toHaveCSS('color', 'rgb(239, 119, 119)')
-    await expect(absent).toHaveCSS('outline-color', 'rgb(224, 200, 121)')
+    const present = group.getByRole('button', { name: 'present', exact: true })
+    await expect(present).toHaveCSS('background-color', 'rgb(58, 56, 46)')
+    await present.press('Space')
+    await expect(present).toHaveAttribute('aria-pressed', 'true')
+    await expect(present).toHaveCSS('color', 'rgb(158, 211, 174)')
+    await expect(present).toHaveCSS('outline-color', 'rgb(224, 200, 121)')
     await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
 
     const navigation = page.locator('.workspace-rail')
@@ -193,6 +187,7 @@ test(
     await expect(second.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expect(second.getByRole('combobox', { name: 'Color theme' })).toHaveValue('dark')
     await second.close()
+    if (offline) await reconnect(page)
     await page.addInitScript(() => {
       Object.defineProperty(window, 'localStorage', {
         get() {
@@ -207,7 +202,6 @@ test(
     await page.getByRole('combobox', { name: 'Color theme' }).selectOption('light')
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-    if (offline) await reconnect(page)
     await mockSyntheticNotebook(page, { role: 'teacher' })
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await page.getByRole('button', { name: 'Profile', exact: true }).click()

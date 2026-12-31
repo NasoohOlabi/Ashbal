@@ -1,15 +1,24 @@
-import { offlineCheckpoint } from './offlineCheckpoint'
+import { offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { expect, test } from '@playwright/test'
 import { z } from 'zod'
 import { enrollmentSchema, neonAdminStudentEnrollSchema } from '../shared/neon'
-import { today } from '../src/queryState'
+import { attendanceToday } from '../src/queryState'
+import { verifyAttendanceEnrollment } from './attendanceEnrollmentJourney'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
 const quickAttendance = neonAdminStudentEnrollSchema.extend({
   attendance: z.object({ id: z.uuid(), date: z.iso.date(), clientTime: z.iso.datetime() }),
 })
 
-for (const language of ['en', 'ar']) {
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `enroll an existing student and mark Present in ${language}`,
+    { tag: '@offline' },
+    async ({ page }, testInfo) => {
+      await verifyAttendanceEnrollment(page, testInfo, language)
+    },
+  )
+
   test(
     `add a student and mark Present from attendance in ${language}`,
     { tag: '@offline' },
@@ -41,10 +50,13 @@ for (const language of ['en', 'ar']) {
           },
         })
       })
+      const attempts: { id: string; time: string }[] = []
       await page.route('**/api/admin/students/attendance', async (route) => {
         const body = quickAttendance.parse(route.request().postDataJSON())
+        const headers = route.request().headers()
+        attempts.push({ id: headers['x-edit-id'], time: headers['x-edit-time'] })
         saves.push(body)
-        if (saves.length === 1) {
+        if (!notebook.events.some((event) => event.id === body.attendance.id)) {
           const { student, enrollment, attendance } = body
           if (!('firstName' in student)) throw new Error('The student form should send split names')
           notebook.students.push({
@@ -79,11 +91,12 @@ for (const language of ['en', 'ar']) {
               status: 'present',
             },
           })
-          return route.abort()
         }
-        await route.fulfill({ json: { accounts: [], teachers: [], students: notebook.students } })
+        // The server committed the first request but its response never arrived.
+        if (saves.length === 1) return route.abort()
+        await route.fulfill({ json: { workspaceSaved: true, revision: String(saves.length) } })
       })
-      const session = `/?page=app&view=notebook&tab=attendance&course=${courseId}&date=${today()}`
+      const session = `/?page=app&view=notebook&tab=attendance&course=${courseId}&date=${attendanceToday()}`
       await page.goto(session + '&q=Omar')
       const heading = page.getByRole('heading', { level: 1, name: courseName, exact: true })
       await expect(heading).toBeVisible()
@@ -126,18 +139,17 @@ for (const language of ['en', 'ar']) {
       await popup
         .getByRole('button', { name: label('No, it’s a different person', 'لا، هذا طالب آخر') })
         .click()
-      await expect.poll(() => saves.length).toBe(1)
-      await expect(save).toBeEnabled()
-      await expect(firstName).toHaveValue(first)
-      await save.click()
       await expect(add).toBeVisible()
-      expect(saves).toHaveLength(2)
-      expect(lookups).toBe(2)
+      await expect(firstName).toHaveCount(0)
+      await expect.poll(() => saves.length).toBe(2)
+      expect(attempts[0].id).toBeTruthy()
+      expect(attempts[0].time).toBeTruthy()
+      expect(attempts[1]).toEqual(attempts[0])
       expect(saves[1]).toEqual(saves[0])
       expect(saves[0]).toMatchObject({
         student: { firstName: first, lastName: last, active: true },
         enrollment: { courseId },
-        attendance: { date: today() },
+        attendance: { date: attendanceToday() },
       })
       const row = page.locator('.attendance-table tbody tr').filter({
         has: page.getByRole('button', { name: `${first} ${last}`, exact: true }),
@@ -152,13 +164,32 @@ for (const language of ['en', 'ar']) {
       if (await offlineCheckpoint(page)) {
         await page.reload()
         await expect(present).toHaveAttribute('aria-pressed', 'true')
-        await expect(add).toHaveCount(0)
-        await page.goto(session.replace('view=notebook', 'view=add-attendance-student'))
-        await expect(firstName).toBeVisible()
-        await expect(save).toBeDisabled()
+        await add.click()
+        const second = label('Sara', 'سارة')
+        await firstName.fill(second)
+        await page.getByLabel(label('Last name', 'اسم العائلة'), { exact: true }).fill(last)
+        await save.click()
+        const secondPresent = page
+          .locator('.attendance-table tbody tr')
+          .filter({
+            has: page.getByRole('button', { name: `${second} ${last}`, exact: true }),
+          })
+          .getByRole('button', { name: label('present', 'حاضر'), exact: true })
+        await expect(secondPresent).toHaveAttribute('aria-pressed', 'true')
+        await page.reload()
+        await expect(secondPresent).toHaveAttribute('aria-pressed', 'true')
         expect(saves).toHaveLength(2)
+        await reconnect(page)
+        await expect.poll(() => saves.length).toBe(3)
+        expect(attempts[2].id).not.toBe(attempts[0].id)
+        expect(saves[2]).toMatchObject({
+          student: { firstName: second, lastName: last },
+          enrollment: { courseId },
+          attendance: { date: attendanceToday() },
+        })
+        await expect(secondPresent).toHaveAttribute('aria-pressed', 'true')
       }
-      await page.goto(session.replace(today(), '2020-01-01'))
+      await page.goto(session.replace(attendanceToday(), '2020-01-01'))
       await expect(heading).toBeVisible()
       await expect(add).toHaveCount(0)
     },

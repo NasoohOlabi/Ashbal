@@ -1,12 +1,20 @@
 import { expect, test } from '@playwright/test'
-import { mcpConsentPage } from '../server/mcp-consent'
+import { consentPage, verifyAttendanceConsent } from './mcpConsentJourney'
 
-for (const width of [320, 1440]) {
+for (const { viewport, hasTouch, size } of [
+  { viewport: { width: 320, height: 800 }, hasTouch: true, size: '320px' },
+  { viewport: { width: 800, height: 360 }, hasTouch: true, size: '800×360' },
+  { viewport: { width: 1440, height: 800 }, hasTouch: false, size: '1440px' },
+]) {
   for (const language of ['en', 'ar']) {
     for (const path of ['/mcp/login', '/mcp/consent']) {
-      test(`MCP setup handoff at ${path} ${width}px ${language}`, async ({ browser, baseURL }) => {
+      test(`MCP setup handoff at ${path} ${size} ${language}`, async ({
+        browser,
+        baseURL,
+      }, testInfo) => {
         const context = await browser.newContext({
-          viewport: { width, height: 800 },
+          viewport,
+          hasTouch,
           storageState: { cookies: [], origins: [] },
         })
         let pending = true
@@ -16,12 +24,7 @@ for (const width of [320, 1440]) {
           const request = route.request()
           const url = new URL(request.url())
           if (url.pathname === '/mcp/consent' || url.pathname === '/mcp/login') {
-            const page = mcpConsentPage(new Request(url))
-            await route.fulfill({
-              status: 200,
-              headers: Object.fromEntries(page.headers),
-              body: await page.text(),
-            })
+            await route.fulfill(consentPage(url.pathname))
           } else if (url.pathname === '/api/auth/get-session') {
             await route.fulfill({ json: { user: { id: 'synthetic-user', name: 'Synthetic' } } })
           } else if (url.pathname === '/api/auth/sign-in/phone') {
@@ -68,14 +71,62 @@ for (const width of [320, 1440]) {
           'autocomplete',
           'username',
         )
-        await expect(form.locator('input[name="password"]')).toHaveAttribute(
-          'autocomplete',
-          'current-password',
+        const password = form.getByLabel(language === 'ar' ? 'كلمة المرور' : 'Password', {
+          exact: true,
+        })
+        await expect(password).toHaveAttribute('autocomplete', 'current-password')
+        await expect(password).toHaveAttribute(
+          'placeholder',
+          language === 'ar' ? 'أدخل كلمة المرور' : 'Enter password',
         )
+        await expect(password).toHaveAttribute('type', 'password')
         if (path === '/mcp/login') {
+          const showLabel = language === 'ar' ? 'إظهار كلمة المرور' : 'Show password'
+          const hideLabel = language === 'ar' ? 'إخفاء كلمة المرور' : 'Hide password'
+          const show = form.getByRole('button', { name: showLabel, exact: true })
+          const hide = form.getByRole('button', { name: hideLabel, exact: true })
+          const submit = form.getByRole('button', {
+            name: language === 'ar' ? 'تسجيل الدخول' : 'Sign in',
+            exact: true,
+          })
+          await expect(show).toHaveAttribute('title', showLabel)
+          await expect(show).toHaveCSS('width', '44px')
+          await expect(show).toHaveCSS('height', '44px')
+          expect(
+            await show.evaluate((button, rtl) => {
+              const field = button.parentElement?.getBoundingClientRect()
+              const bounds = button.getBoundingClientRect()
+              return field && (rtl ? bounds.left - field.left : field.right - bounds.right)
+            }, language === 'ar'),
+          ).toBe(1)
+          if (viewport.height === 360) {
+            await submit.scrollIntoViewIfNeeded()
+            await testInfo.attach(`password-toggle-${language}`, {
+              body: await page.screenshot({ scale: 'css' }),
+              contentType: 'image/png',
+            })
+          }
           await form.locator('input[name="username"]').fill('0912345678')
-          await form.locator('input[name="password"]').fill('synthetic-password')
-          await form.getByRole('button').click()
+          await password.fill('synthetic-password')
+          if (hasTouch) {
+            await show.tap()
+          } else {
+            await page.keyboard.press('Tab')
+            await expect(show).toBeFocused()
+            await page.keyboard.press('Space')
+          }
+          await expect(password).toHaveAttribute('type', 'text')
+          await expect(password).toHaveValue('synthetic-password')
+          await expect(hide).toHaveAttribute('title', hideLabel)
+          if (hasTouch) await hide.tap()
+          else await page.keyboard.press('Enter')
+          await expect(password).toHaveAttribute('type', 'password')
+          await expect(password).toHaveValue('synthetic-password')
+          await show.click()
+          await expect(password).toHaveAttribute('type', 'text')
+          expect(signInBody).toBeUndefined()
+          await submit.click()
+          await expect(password).toHaveAttribute('type', 'password')
           await expect(page.getByRole('alert')).toHaveText(
             language === 'ar'
               ? 'تعذر إكمال الطلب. تحقق من البيانات وحاول مرة أخرى.'
@@ -109,8 +160,74 @@ for (const width of [320, 1440]) {
         )
         await page.locator(path === '/mcp/consent' ? '#accept' : '#resume').click()
         await expect.poll(() => consentQuery).toBe(query)
+        await expect(page).toHaveURL(`${baseURL}/synthetic-finished`)
         await context.close()
       })
     }
   }
 }
+
+for (const language of ['en', 'ar'] as const) {
+  test(`Masjid Attendance consent in ${language}`, async ({ page, isMobile }, info) => {
+    await page.setViewportSize({ width: isMobile ? 320 : 1440, height: 800 })
+    await verifyAttendanceConsent(page, info, language)
+  })
+}
+
+test('MCP declines the original request after switching to a saved account', async ({ page }) => {
+  const first = { userId: 'original-user', name: 'Original Account', identifier: '+12025550123' }
+  const second = { userId: 'saved-user', name: 'Saved Account', identifier: '+12025550124' }
+  let active = first
+  const query =
+    'client_id=synthetic&scope=mcp%3Aread%20mcp%3Awrite&state=state%2B1&signed=synthetic'
+  const consent = `/mcp/consent?${query}`
+  const denied = '/client-result?error=access_denied&state=state%2B1'
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    const { pathname } = new URL(request.url())
+    switch (pathname) {
+      case '/mcp/consent':
+        return route.fulfill(consentPage(pathname))
+      case '/api/auth/get-session':
+        return route.fulfill({ json: { user: { id: active.userId, name: active.name } } })
+      case '/api/device-accounts':
+        return route.fulfill({ json: { accounts: [first, second] } })
+      case '/api/me':
+        expect(request.headers()['x-user-id']).toBe(active.userId)
+        return route.fulfill({ json: { account: { invitationProfile: { requiresSetup: false } } } })
+      case '/api/device-accounts/switch':
+        expect(request.method()).toBe('POST')
+        expect(request.postDataJSON()).toEqual({ userId: second.userId })
+        active = second
+        return route.fulfill({ json: { ok: true } })
+      case '/api/auth/oauth2/consent':
+        expect(request.method()).toBe('POST')
+        expect(request.headers()['x-user-id']).toBe(second.userId)
+        expect(request.postDataJSON()).toEqual({ oauth_query: query, accept: false })
+        return route.fulfill({ json: { url: denied } })
+      case '/client-result':
+        return route.fulfill({ contentType: 'text/html', body: '<h1>Access declined</h1>' })
+      default:
+        return route.fulfill({ status: 404 })
+    }
+  })
+
+  await page.goto(consent)
+  await expect(page.locator('#current')).toContainText(first.name)
+  const permissions = page.locator('#permissions').getByRole('listitem')
+  await expect(permissions.filter({ hasText: 'sensitive student details' })).toBeVisible()
+  await expect(permissions.filter({ hasText: 'Changes may be permanent' })).toBeVisible()
+  await expect(page.locator('#persistence')).toBeHidden()
+  const switchAccount = page.getByRole('combobox', { name: 'Switch account' })
+  await expect(switchAccount.getByRole('option')).toHaveText(
+    `${second.name} · ${second.identifier}`,
+  )
+  await switchAccount.selectOption(second.userId)
+  await page.getByRole('button', { name: 'Use selected account' }).click()
+  await expect(page.locator('#current')).toContainText(second.name)
+  await expect(switchAccount.getByRole('option')).toHaveText(`${first.name} · ${first.identifier}`)
+  await expect(page).toHaveURL(consent)
+  await page.getByRole('button', { name: 'Decline', exact: true }).click()
+  await expect(page).toHaveURL(denied)
+  await expect(page.getByRole('heading', { name: 'Access declined' })).toBeVisible()
+})

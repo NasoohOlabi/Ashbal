@@ -4,11 +4,13 @@ export function WorkspacePageHeader({
   title,
   parent,
   actions,
+  toolbar,
   children,
 }: {
   title: ReactNode
   parent?: ReactNode
   actions?: ReactNode
+  toolbar?: ReactNode
   children?: ReactNode
 }) {
   return (
@@ -20,6 +22,7 @@ export function WorkspacePageHeader({
         </div>
         {actions && <div className="workspace-page-actions">{actions}</div>}
       </div>
+      {toolbar && <div className="workspace-page-toolbar">{toolbar}</div>}
       {children}
     </header>
   )

@@ -145,7 +145,14 @@ export function resolvePointPage(value: string): { firstPage: number; lastPage: 
     return page >= 1 && page <= 604 ? { firstPage: page, lastPage: page } : null
   }
 
-  const name = surahName(value)
-  const surah = namedSurahs.get(name) ?? surahsWithoutArticle.get(name.replace(/^ال/, ''))
+  const number = namedSurahNumber(value)
+  const surah = number ? surahChoices[number - 1] : undefined
   return surah ? { firstPage: surah.firstPage, lastPage: surah.lastPage } : null
+}
+
+// A single named entry covers only that surah, even on a shared page.
+export function namedSurahNumber(value: string) {
+  const name = surahName(value)
+  const choice = namedSurahs.get(name) ?? surahsWithoutArticle.get(name.replace(/^ال/, ''))
+  return choice ? surahChoices.indexOf(choice) + 1 : undefined
 }

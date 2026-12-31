@@ -1,8 +1,12 @@
+import jsQR from 'jsqr'
+import { Check, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 type CameraProps = {
   active: boolean
   facing: 'user' | 'environment'
+  allowCardChanges?: boolean
+  feedback?: { kind: 'accepted' | 'problem'; text: string }
   onCode: (code: string) => void
   onClear: () => void
   onError: (message: string) => void
@@ -10,7 +14,16 @@ type CameraProps = {
 }
 
 // Frames and decoded values stay in memory and are never sent to a service.
-export function QrCamera({ active, facing, onCode, onClear, onError, onPause }: CameraProps) {
+export function QrCamera({
+  active,
+  facing,
+  allowCardChanges = false,
+  feedback,
+  onCode,
+  onClear,
+  onError,
+  onPause,
+}: CameraProps) {
   const video = useRef<HTMLVideoElement>(null)
   const opening = useRef(Promise.resolve())
   const callbacks = useRef({ onCode, onClear, onError, onPause })
@@ -25,7 +38,7 @@ export function QrCamera({ active, facing, onCode, onClear, onError, onPause }: 
     let cancelled = false
     let stream: MediaStream | undefined
     let timer = 0
-    let held = false
+    let held: string | null = null
     let absentFrames = 0
     const canvas = document.createElement('canvas')
     const context = canvas.getContext('2d', { willReadFrequently: true })
@@ -45,7 +58,6 @@ export function QrCamera({ active, facing, onCode, onClear, onError, onPause }: 
     async function start() {
       try {
         if (!context || !navigator.mediaDevices?.getUserMedia) throw new Error('camera')
-        const decoder = (await import('jsqr')).default
         if (cancelled) return
         const next = await navigator.mediaDevices.getUserMedia({
           audio: false,
@@ -87,15 +99,15 @@ export function QrCamera({ active, facing, onCode, onClear, onError, onPause }: 
               )
               const frame = context?.getImageData(0, 0, size, size)
               const code =
-                frame && decoder(frame.data, size, size, { inversionAttempts: 'dontInvert' })
+                frame && jsQR(frame.data, size, size, { inversionAttempts: 'dontInvert' })
               if (code) {
                 absentFrames = 0
-                if (!held) {
-                  held = true
+                if (held === null || (allowCardChanges && code.data !== held)) {
+                  held = code.data
                   callbacks.current.onCode(code.data)
                 }
-              } else if (++absentFrames >= 4 && held) {
-                held = false
+              } else if (++absentFrames >= 4 && held !== null) {
+                held = null
                 callbacks.current.onClear()
               }
             }
@@ -113,19 +125,27 @@ export function QrCamera({ active, facing, onCode, onClear, onError, onPause }: 
       document.removeEventListener('visibilitychange', visibility)
       stop()
     }
-  }, [active, facing])
+  }, [active, facing, allowCardChanges])
 
   return (
-    <div className="qr-camera">
-      <video
-        ref={video}
-        autoPlay
-        muted
-        playsInline
-        className={mirror ? 'qr-camera-mirrored' : undefined}
-      />
-      <span className="qr-camera-guide" aria-hidden="true" />
-      {actual && <small>{actual}</small>}
+    <div className="qr-camera-preview">
+      <div className="qr-camera">
+        <video
+          ref={video}
+          autoPlay
+          muted
+          playsInline
+          className={mirror ? 'qr-camera-mirrored' : undefined}
+        />
+        <span className="qr-camera-guide" aria-hidden="true" />
+        {actual && <small>{actual}</small>}
+      </div>
+      {feedback && (
+        <div className={`qr-camera-feedback ${feedback.kind}`} aria-hidden="true">
+          <span>{feedback.kind === 'accepted' ? <Check /> : <X />}</span>
+          <strong>{feedback.text}</strong>
+        </div>
+      )}
     </div>
   )
 }

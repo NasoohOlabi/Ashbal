@@ -11,6 +11,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+pub(crate) const MAX_IMAGE_LENGTH: usize = 120_000;
+
 #[derive(Clone)]
 struct App {
     pool: deadpool_postgres::Pool,
@@ -58,8 +60,8 @@ fn unavailable() -> Response {
 fn origin(headers: &HeaderMap, app: &App) -> bool {
     headers.get(header::ORIGIN) == Some(&app.origin)
 }
-fn image_valid(image: &str) -> bool {
-    if image.encode_utf16().count() > 120_000 {
+pub(crate) fn image_valid(image: &str) -> bool {
+    if image.encode_utf16().count() > MAX_IMAGE_LENGTH {
         return false;
     }
     let Some((kind, encoded)) = image
@@ -115,12 +117,13 @@ async fn profile(State(app): State<App>, request: Request) -> Response {
     let Some(token) = session_identity::token(&parts.headers, &app.secret, app.secure) else {
         return error(StatusCode::UNAUTHORIZED, "Unauthorized");
     };
-    let body_bytes = to_bytes(body, 121_024).await;
+    let service_unavailable = || error(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable");
+    let body_bytes = to_bytes(body, MAX_IMAGE_LENGTH + 1024).await;
     let Ok(mut db) = app.pool.get().await else {
-        return unavailable();
+        return service_unavailable();
     };
     let Ok(tx) = db.transaction().await else {
-        return unavailable();
+        return service_unavailable();
     };
     if tx
         .execute(
@@ -130,10 +133,12 @@ async fn profile(State(app): State<App>, request: Request) -> Response {
         .await
         .is_err()
     {
-        return unavailable();
+        return service_unavailable();
     }
-    let Ok(Some(row)) = tx.query_opt(USER, &[&token]).await else {
-        return error(StatusCode::UNAUTHORIZED, "Unauthorized");
+    let row = match tx.query_opt(USER, &[&token]).await {
+        Ok(Some(row)) => row,
+        Ok(None) => return error(StatusCode::UNAUTHORIZED, "Unauthorized"),
+        Err(_) => return service_unavailable(),
     };
     let user_id: String = row.get(0);
     if parts
@@ -160,7 +165,7 @@ async fn profile(State(app): State<App>, request: Request) -> Response {
         tx.execute("UPDATE neon_auth.\"user\" SET name = $1, \"updatedAt\" = date_trunc('milliseconds', statement_timestamp()) WHERE id::text = $2", &[&name, &user_id]).await
     };
     if result.is_err() || tx.commit().await.is_err() {
-        return unavailable();
+        return service_unavailable();
     }
     let remember = !auth_get_session::marker(&parts.headers, &app.secret, app.secure);
     response(

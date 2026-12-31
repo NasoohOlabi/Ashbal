@@ -1,19 +1,20 @@
 import { createHash } from 'node:crypto'
 import { profileUpdateSchema, validProfileUpdate } from '../server/profile'
 import { saveGradeEdit } from '../server/gradeSync'
+import { issueInvitation, revokeInvitation, signInEligibility } from '../server/invitation-links'
 import {
   revokeTelegramGrants,
-  rosterGrantBinding,
-  rosterPhoneSchema,
-  rosterStudentForPhone,
   telegramGrantBinding,
   telegramTeacherGrantBinding,
 } from '../shared/telegram-grants'
+import { parseUserId, studentIdSchema, teacherIdSchema } from '../shared/ids'
 import { z } from 'zod'
 import { hashPassword, verifyPassword } from 'better-auth/crypto'
 import {
   invitationRequestSchema,
+  invitationResponseSchema,
   invitationProfileInputSchema,
+  invitationPasswordlessProfileInputSchema,
   invitationProfileSchema,
   invitationSetupInputSchema,
   verifiedPhoneInputSchema,
@@ -31,6 +32,8 @@ import {
   enrollmentMaterialsSchema,
   enrollmentGradesSchema,
   gradeDecisionInputSchema,
+  studentContactPhoneFields,
+  studentContactPhoneSchema,
   studentProfileVersionSchema,
   teacherStudentUpdateSchema,
   gradeDecisionSchema,
@@ -78,6 +81,27 @@ const eventRow = z.object({
   received_at: z.date(),
   payload: z.unknown(),
 })
+const studentContactPhoneColumns = {
+  personalPhone: 'personal_phone',
+  fatherPhone: 'father_phone',
+  motherPhone: 'mother_phone',
+  otherPhone: 'other_phone',
+  otherPhoneLabel: 'other_phone_label',
+  unspecifiedPhone: 'unspecified_phone',
+}
+const phoneColumns = studentContactPhoneFields.map((field) => studentContactPhoneColumns[field])
+const selectStudentContactPhones = (prefix = '') =>
+  studentContactPhoneFields
+    .map((field) => `${prefix}${studentContactPhoneColumns[field]} AS "${field}"`)
+    .join(', ')
+
+function populatedContactPhones(student: z.infer<typeof studentContactPhoneSchema>) {
+  return Object.fromEntries(
+    studentContactPhoneFields.flatMap((field) =>
+      student[field] == null ? [] : [[field, student[field]]],
+    ),
+  )
+}
 // Memorization has its own projection. Contact retry receipts are also internal.
 const visibleLedgerEvent = `(e.payload->>'kind' = 'contact_receipt'
   AND e.payload = jsonb_build_object('kind', 'contact_receipt', 'fingerprint', e.payload->>'fingerprint')
@@ -104,7 +128,7 @@ async function courseBoard(
   const values = teacher.role === 'administrator' ? [] : [teacher.id]
   const enrollments = (
     await db.query(
-      `SELECT ce.id, ce.course_id AS "courseId", ce.student_id AS "studentId", ce.level,
+      `SELECT ce.id, ${teacher.role === 'administrator' ? 'COALESCE(ce.edit_xid,0)::text AS revision,' : ''} ce.course_id AS "courseId", ce.student_id AS "studentId", ce.level,
     ${teacher.role === 'administrator' ? 'ce.practical::float8' : 'NULL::float8'} AS practical,
     ${teacher.role === 'administrator' ? 'ce.theory::float8' : 'NULL::float8'} AS theory,
     ${teacher.role === 'administrator' ? 'ce.notes' : "''::text"} AS notes, ce.active, ce.handbook_received AS "handbookReceived",
@@ -119,12 +143,12 @@ async function courseBoard(
     teacher.role === 'administrator'
       ? (
           await db.query(
-            'SELECT id, name, open, attendance_minimum AS "attendanceMinimum", practical_minimum AS "practicalMinimum", theory_minimum AS "theoryMinimum" FROM courses ORDER BY id FOR SHARE',
+            'SELECT id, COALESCE(edit_xid,0)::text AS revision, name, open, points_enabled AS "pointsEnabled", attendance_minimum AS "attendanceMinimum", practical_minimum AS "practicalMinimum", theory_minimum AS "theoryMinimum" FROM courses ORDER BY id FOR SHARE',
           )
         ).rows
       : (
           await db.query(
-            'SELECT c.id, c.name, c.open FROM courses c WHERE EXISTS (SELECT 1 FROM course_enrollments ce JOIN students s ON s.id = ce.student_id WHERE ce.course_id = c.id AND s.teacher_id = $1 AND s.active) ORDER BY c.id FOR SHARE OF c',
+            'SELECT c.id, c.name, c.open, c.points_enabled AS "pointsEnabled" FROM courses c WHERE EXISTS (SELECT 1 FROM course_enrollments ce JOIN students s ON s.id = ce.student_id WHERE ce.course_id = c.id AND s.teacher_id = $1 AND s.active) ORDER BY c.id FOR SHARE OF c',
             [teacher.id],
           )
         ).rows
@@ -153,12 +177,13 @@ async function snapshot(
         whatsapp: z.string().nullable().optional(),
         location: z.string().nullable().optional(),
         birth_year: z.number().int().nullable().optional(),
+        ...studentContactPhoneSchema.shape,
       }),
     )
     .parse(
       (
         await db.query(
-          `SELECT s.id, s.name, s.group_name, s.active, s.first_name, s.last_name, s.whatsapp, s.location, s.birth_year, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name FROM students s WHERE ${scope} ORDER BY s.name, s.id FOR SHARE`,
+          `SELECT s.id, s.name, s.group_name, s.active, s.first_name, s.last_name, s.whatsapp, s.location, s.birth_year, ${selectStudentContactPhones('s.')}, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name FROM students s WHERE ${scope} ORDER BY s.name, s.id FOR SHARE`,
           values,
         )
       ).rows,
@@ -175,6 +200,7 @@ async function snapshot(
       whatsapp: s.whatsapp ?? null,
       location: s.location ?? null,
       birthYear: s.birth_year ?? null,
+      ...populatedContactPhones(s),
     }))
   const events = z
     .array(eventRow)
@@ -233,8 +259,8 @@ async function readBody(request: Request) {
 
 const accountRow = z.object({
   role: z.enum(['teacher', 'administrator', 'student']),
-  teacher_id: z.uuid().nullable(),
-  student_id: z.uuid().nullable(),
+  teacher_id: teacherIdSchema.nullable(),
+  student_id: studentIdSchema.nullable(),
   active: z.boolean(),
   expires_at: z.date().nullable(),
 })
@@ -245,7 +271,8 @@ async function adminBoard(db: PoolClient) {
   // ponytail: bounded to 1000 accounts; add pagination when that ceiling matters.
   const accounts = (
     await db.query(`SELECT u.id AS "authUserId", u.name AS "profileName", COALESCE(t.name, s.name, u.name, '') AS name,
-    a.verified_phone AS "verifiedPhone", a.role, COALESCE(a.active, false) AS active, a.expires_at AS "expiresAt", a.teacher_id AS "teacherId", a.student_id AS "studentId"
+    a.verified_phone AS "verifiedPhone", (a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL) AS invited,
+    a.role, COALESCE(a.active, false) AS active, a.expires_at AS "expiresAt", a.teacher_id AS "teacherId", a.student_id AS "studentId"
     FROM neon_auth."user" u LEFT JOIN app_accounts a ON a.auth_user_id = u.id::text
     LEFT JOIN teachers t ON t.id = a.teacher_id LEFT JOIN students s ON s.id = a.student_id
     ORDER BY u.id LIMIT 1000`)
@@ -262,14 +289,46 @@ async function adminBoard(db: PoolClient) {
   ).rows
   const students = (
     await db.query(
-      'SELECT id AS "studentId", name, COALESCE(first_name, name) AS "firstName", COALESCE(last_name, \'\') AS "lastName", group_name AS "group", COALESCE((SELECT g.name FROM groups g WHERE g.id=students.group_id), \'\') AS "groupName", active, teacher_id AS "teacherId", whatsapp, location, birth_year AS "birthYear" FROM students ORDER BY name, id',
+      `SELECT id AS "studentId", COALESCE(edit_xid,0)::text AS revision, name, COALESCE(first_name, name) AS "firstName", COALESCE(last_name, '') AS "lastName", group_name AS "group", COALESCE((SELECT g.name FROM groups g WHERE g.id=students.group_id), '') AS "groupName", active, teacher_id AS "teacherId", whatsapp, location, birth_year AS "birthYear", ${selectStudentContactPhones()} FROM students ORDER BY name, id`,
     )
   ).rows
-  return neonAdminBoardSchema.parse({ accounts, teachers, students })
+  const board = neonAdminBoardSchema.parse({ accounts, teachers, students })
+  for (const student of board.students)
+    for (const field of studentContactPhoneFields)
+      if (student[field] === null) delete student[field]
+  return board
 }
 
 function generateTemporaryPassword() {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString('base64url')
+}
+
+async function checkRevisions(db: PoolClient, path: string, body: unknown, base: string) {
+  const table =
+    path === '/api/admin/students'
+      ? 'students'
+      : path.startsWith('/api/admin/courses')
+        ? 'courses'
+        : path.startsWith('/api/admin/enrollments')
+          ? 'course_enrollments'
+          : null
+  if (!table) throw new HttpError(400)
+  const input = z
+    .object({
+      id: z.uuid().optional(),
+      studentId: z.uuid().optional(),
+      ids: z.array(z.uuid()).optional(),
+    })
+    .parse(body)
+  const ids = input.ids ?? [z.uuid().parse(table === 'students' ? input.studentId : input.id)]
+  const revisions = z.array(z.string().regex(/^\d+$/)).length(ids.length).parse(base.split(','))
+  const result = await db.query(
+    `SELECT 1 FROM unnest($1::uuid[], $2::text[]) AS expected(id,revision)
+    LEFT JOIN ${table} AS saved ON saved.id=expected.id
+    WHERE saved.id IS NULL OR COALESCE(saved.edit_xid,0)::text<>expected.revision LIMIT 1`,
+    [ids, revisions],
+  )
+  if (result.rowCount) throw new HttpError(409)
 }
 
 async function manage(db: PoolClient, path: string, body: unknown, subject: string) {
@@ -287,16 +346,14 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
     const invitations = []
     for (const person of people) {
       const userId = crypto.randomUUID()
-      const temporaryPassword = generateTemporaryPassword()
-      const hash = await hashPassword(temporaryPassword)
       const name = `${person.firstName} ${person.lastName}`
       await db.query(
         'INSERT INTO neon_auth."user" (id, name, email, "emailVerified") VALUES ($1, $2, $3, true)',
         [userId, name, `${userId}@invitation.invalid`],
       )
       await db.query(
-        `INSERT INTO neon_auth.account (id, "accountId", "providerId", "userId", password) VALUES ($1, $2::text, 'credential', $2::text::uuid, $3)`,
-        [crypto.randomUUID(), userId, hash],
+        `INSERT INTO neon_auth.account ("accountId", "providerId", "userId") VALUES ($1::text, 'credential', $1::text::uuid)`,
+        [userId],
       )
       const recordId = crypto.randomUUID()
       if (person.role === 'student') {
@@ -305,7 +362,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
           [recordId, name, person.firstName, person.lastName],
         )
         await db.query(
-          'INSERT INTO app_accounts (auth_user_id, role, student_id, invitation_request_id, verified_phone, invitation_requires_setup) VALUES ($1, $2, $3, $4, $5, true)',
+          'INSERT INTO app_accounts (auth_user_id, role, student_id, invitation_request_id, verified_phone) VALUES ($1, $2, $3, $4, $5)',
           [userId, person.role, recordId, requestId, person.phone],
         )
       } else {
@@ -314,7 +371,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
           [recordId, userId, name],
         )
         await db.query(
-          'INSERT INTO app_accounts (auth_user_id, role, teacher_id, invitation_request_id, verified_phone, invitation_requires_setup) VALUES ($1, $2, $3, $4, $5, true)',
+          'INSERT INTO app_accounts (auth_user_id, role, teacher_id, invitation_request_id, verified_phone) VALUES ($1, $2, $3, $4, $5)',
           [userId, person.role, recordId, requestId, person.phone],
         )
       }
@@ -323,10 +380,46 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
         lastName: person.lastName,
         role: person.role,
         phone: person.phone,
-        temporaryPassword,
+        code: await issueInvitation(db, userId),
       })
     }
     return { invitations }
+  } else if (path === '/api/admin/accounts/reissue-invitation') {
+    const { authUserId } = z.strictObject({ authUserId: z.uuid() }).parse(body)
+    if (authUserId === subject) throw new HttpError(403)
+    const result = await db.query(
+      `SELECT u.name, a.role, a.verified_phone FROM app_accounts a
+       JOIN neon_auth."user" u ON u.id::text = a.auth_user_id
+       WHERE a.auth_user_id = $1 AND a.verified_phone IS NOT NULL AND ${signInEligibility}
+         AND (a.invitation_request_id IS NOT NULL OR a.invitation_username IS NOT NULL)
+       FOR UPDATE OF a`,
+      [authUserId],
+    )
+    if (!result.rowCount) throw new HttpError(400)
+    const {
+      name,
+      role,
+      verified_phone: phone,
+    } = z
+      .object({ name: z.string(), role: accountRow.shape.role, verified_phone: z.string() })
+      .parse(result.rows[0])
+    const updated = await db.query(
+      `UPDATE neon_auth.account SET password = NULL, "updatedAt" = now()
+       WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1`,
+      [authUserId],
+    )
+    if (updated.rowCount !== 1) throw new HttpError(400)
+    await db.query(
+      'UPDATE app_accounts SET invitation_requires_setup = false WHERE auth_user_id = $1',
+      [authUserId],
+    )
+    await db.query('DELETE FROM neon_auth.session WHERE "userId"::text = $1', [authUserId])
+    await revokeTelegramGrants(db, authUserId)
+    return {
+      invitations: [
+        { firstName: name, lastName: '', role, phone, code: await issueInvitation(db, authUserId) },
+      ],
+    }
   } else if (path === '/api/admin/accounts/verify-phone') {
     const input = verifiedPhoneInputSchema.parse(body)
     if (input.authUserId === subject) throw new HttpError(403)
@@ -341,6 +434,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
     if (!updated.rowCount) throw new HttpError(400)
     if (previous.rows[0]?.verified_phone !== input.phone) {
       await db.query('DELETE FROM neon_auth.session WHERE "userId"::text = $1', [input.authUserId])
+      await revokeInvitation(db, input.authUserId)
       await revokeTelegramGrants(db, input.authUserId)
     }
     return adminBoard(db)
@@ -392,8 +486,10 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
   } else if (path === '/api/admin/courses') {
     const course = courseInputSchema.parse(body)
     await db.query(
-      'INSERT INTO courses (id, name) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name',
-      [course.id, course.name],
+      `INSERT INTO courses (id, name, points_enabled) VALUES ($1, $2, COALESCE($3, true))
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name,
+           points_enabled = COALESCE($3, courses.points_enabled)`,
+      [course.id, course.name, course.pointsEnabled ?? null],
     )
     return { saved: true }
   } else if (path === '/api/admin/courses/settings') {
@@ -417,11 +513,12 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
     const value = enrollmentMaterialsSchema.parse(body)
     const column = value.item === 'folder' ? 'folder_received_on' : 'quran_juz_received_on'
     const current = await db.query(
-      `SELECT ${column} IS NOT NULL AS received FROM course_enrollments WHERE id = $1 FOR UPDATE`,
+      `SELECT ${column} IS NOT NULL AS received, COALESCE(edit_id::text=current_setting('wartaq.edit_id',true) AND edit_xid<>txid_current(),false) AS reused FROM course_enrollments WHERE id = $1 FOR UPDATE`,
       [value.id],
     )
     if (!current.rowCount) throw new HttpError(400)
     if (z.boolean().parse(current.rows[0].received) !== value.received) {
+      if (z.boolean().parse(current.rows[0].reused)) throw new HttpError(409)
       await db.query(
         `UPDATE course_enrollments SET ${column} = CASE WHEN $2 THEN (clock_timestamp() AT TIME ZONE 'Asia/Damascus')::date ELSE NULL END WHERE id = $1`,
         [value.id, value.received],
@@ -603,6 +700,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
     )
     if (updated.rowCount !== 1) throw new HttpError(400)
     await db.query('DELETE FROM neon_auth.session WHERE "userId"::text = $1', [authUserId])
+    await revokeInvitation(db, authUserId)
     await revokeTelegramGrants(db, authUserId)
     if (generated) {
       return { loginIdentifier: verifiedPhone, loginMethod: 'phone', temporaryPassword: password }
@@ -612,6 +710,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
     if (authUserId === subject) throw new HttpError(403)
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [authUserId])
     await db.query('UPDATE app_accounts SET active = false WHERE auth_user_id = $1', [authUserId])
+    await revokeInvitation(db, authUserId)
     await revokeTelegramGrants(db, authUserId)
   } else {
     const combined =
@@ -628,6 +727,10 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
         ? student.name
         : [student.firstName, student.lastName].filter(Boolean).join(' ')
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [student.studentId])
+    await db.query(
+      "SELECT 1 FROM app_accounts WHERE student_id = $1 AND role = 'student' FOR UPDATE",
+      [student.studentId],
+    )
     const current = await db.query('SELECT teacher_id FROM students WHERE id = $1 FOR UPDATE', [
       student.studentId,
     ])
@@ -641,13 +744,20 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
       if (!teacher.rows.length) throw new HttpError(400)
     }
     await db.query(
-      `INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO students (id, teacher_id, name, group_name, active, first_name, last_name, whatsapp, location, birth_year, ${phoneColumns.join(', ')})
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, ${phoneColumns.map((_, index) => `$${14 + index}`).join(', ')})
       ON CONFLICT (id) DO UPDATE SET teacher_id = EXCLUDED.teacher_id, name = EXCLUDED.name, active = EXCLUDED.active,
         first_name = CASE WHEN EXCLUDED.first_name IS NULL AND students.name = EXCLUDED.name THEN students.first_name ELSE EXCLUDED.first_name END,
         last_name = CASE WHEN EXCLUDED.first_name IS NULL AND students.name = EXCLUDED.name THEN students.last_name ELSE EXCLUDED.last_name END,
         whatsapp = CASE WHEN $11 THEN EXCLUDED.whatsapp ELSE students.whatsapp END,
         location = CASE WHEN $12 THEN EXCLUDED.location ELSE students.location END,
-        birth_year = CASE WHEN $13 THEN EXCLUDED.birth_year ELSE students.birth_year END`,
+        birth_year = CASE WHEN $13 THEN EXCLUDED.birth_year ELSE students.birth_year END,
+        ${phoneColumns
+          .map(
+            (column, index) =>
+              `${column} = CASE WHEN $${14 + phoneColumns.length + index} THEN EXCLUDED.${column} ELSE students.${column} END`,
+          )
+          .join(', ')}`,
       [
         student.studentId,
         student.teacherId,
@@ -662,8 +772,12 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
         student.whatsapp !== undefined,
         student.location !== undefined,
         student.birthYear !== undefined,
+        ...studentContactPhoneFields.map((field) => student[field] ?? null),
+        ...studentContactPhoneFields.map((field) => student[field] !== undefined),
       ],
     )
+    if (!current.rows.length)
+      await db.query('SELECT ashbal_provision_roster_student($1::uuid)', [student.studentId])
     if (combined) {
       await manage(
         db,
@@ -680,7 +794,11 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
   return adminBoard(db)
 }
 
-async function studentAttendance(db: PoolClient, student: z.infer<typeof studentRow>) {
+async function studentAttendance(
+  db: PoolClient,
+  student: z.infer<typeof studentRow>,
+  browserPortal = false,
+) {
   const rows = z
     .array(eventRow)
     .parse(
@@ -701,26 +819,95 @@ async function studentAttendance(db: PoolClient, student: z.infer<typeof student
     }),
   )
   const courseRows = z
-    .array(z.object({ id: z.uuid(), name: z.string() }))
+    .array(
+      z.object({
+        enrollment_id: z.uuid().nullable(),
+        id: z.uuid(),
+        name: z.string(),
+        open: z.boolean(),
+        enrolled: z.boolean(),
+        flagged: z.boolean(),
+        points_enabled: z.boolean(),
+      }),
+    )
     .parse(
       (
         await db.query(
-          'SELECT ce.id, c.name FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.student_id = $1',
-          [student.id],
+          `SELECT ce.id AS enrollment_id, c.id, c.name, c.open, COALESCE(ce.active,false) AS enrolled,
+            (c.global_default AND c.open) AS flagged, c.points_enabled
+       FROM courses c LEFT JOIN course_enrollments ce ON ce.course_id=c.id AND ce.student_id=$1
+      WHERE ce.id IS NOT NULL OR ($2 AND c.global_default AND c.open)
+      ORDER BY c.name, c.id`,
+          [student.id, browserPortal],
         )
       ).rows,
     )
-  const attendance = projectEvents(events).attendance.map(({ value }) => ({
-    date: value.date,
-    status: value.status,
-    ...(value.enrollmentId
+  const byEnrollment = new Map(courseRows.map((row) => [row.enrollment_id, row]))
+  const projected = projectEvents(events)
+  const attendance: z.infer<typeof neonStudentAttendanceSchema>['attendance'] =
+    projected.attendance.map(({ value }) => ({
+      date: value.date,
+      status: value.status,
+      ...(value.enrollmentId
+        ? {
+            enrollmentId: value.enrollmentId,
+            course: byEnrollment.get(value.enrollmentId)?.name ?? null,
+          }
+        : {}),
+    }))
+  if (browserPortal) {
+    // Keep clears in the sequence fold and filter them only after selecting the latest mark.
+    const peers = await db.query(
+      `WITH own AS MATERIALIZED (
+         SELECT ce.id, ce.course_id FROM course_enrollments ce JOIN students s ON s.id=ce.student_id
+         WHERE ce.student_id=$1 AND ce.active AND s.active AND s.deleted_at IS NULL
+       ), latest AS (
+         SELECT DISTINCT ON (ce.id, e.payload->>'date')
+           ce.course_id, e.payload->>'date' AS day, e.payload->>'status' AS status
+         FROM own JOIN course_enrollments ce ON ce.course_id=own.course_id
+         JOIN events e ON e.enrollment_id=ce.id AND e.student_id=ce.student_id
+         WHERE ce.student_id <> $1 AND e.payload->>'kind'='attendance' AND NOT EXISTS (
+           SELECT 1 FROM events r WHERE r.student_id=e.student_id
+             AND r.payload->>'kind'='reversal' AND r.payload->>'targetId'=e.id::text
+             AND r.sequence > e.sequence
+         )
+         ORDER BY ce.id, e.payload->>'date', e.sequence DESC
+       )
+       SELECT DISTINCT own.id AS enrollment_id, latest.day
+       FROM latest JOIN own ON own.course_id=latest.course_id
+       WHERE latest.status IN ('present','absent','excused','early','late')
+       ORDER BY 1, 2`,
+      [student.id],
+    )
+    const dates = z.array(z.object({ enrollment_id: z.uuid(), day: z.string().nullable() }))
+    const isoDate = z.iso.date()
+    for (const { enrollment_id: enrollmentId, day } of dates.parse(peers.rows)) {
+      if (!isoDate.safeParse(day).success || day === null) continue
+      const course = byEnrollment.get(enrollmentId)?.name
+      const mark = projected.attendanceVersions.get(
+        attendanceScopeKey({ studentId: student.id, enrollmentId, date: day }),
+      )?.value
+      if (course !== undefined && !mark)
+        attendance.push({ date: day, status: 'absent', enrollmentId, course })
+    }
+    for (const mark of attendance) {
+      const course = mark.enrollmentId && byEnrollment.get(mark.enrollmentId)
+      if (course) mark.courseId = course.id
+    }
+  }
+  return neonStudentAttendanceSchema.parse({
+    ...(browserPortal
       ? {
-          enrollmentId: value.enrollmentId,
-          course: courseRows.find((entry) => entry.id === value.enrollmentId)?.name ?? null,
+          courses: courseRows.map(({ id, name, open, enrolled, flagged, points_enabled }) => ({
+            id,
+            name,
+            open,
+            enrolled,
+            ...(flagged ? { globalDefault: true } : {}),
+            ...(!points_enabled ? { pointsEnabled: false } : {}),
+          })),
         }
       : {}),
-  }))
-  return neonStudentAttendanceSchema.parse({
     student: {
       studentId: student.id,
       name: student.name,
@@ -730,6 +917,36 @@ async function studentAttendance(db: PoolClient, student: z.infer<typeof student
     attendance,
   })
 }
+
+const getPaths = new Set(['/api/me', '/api/notebook', '/api/student/attendance', '/api/admin'])
+const postPaths = new Set([
+  '/api/events',
+  '/api/attendance/sync',
+  '/api/student/sync',
+  '/api/student/update',
+  '/api/me/invitation-profile',
+  '/api/admin/accounts/invite',
+  '/api/admin/accounts/reissue-invitation',
+  '/api/admin/accounts/invite-message',
+  '/api/admin/accounts/verify-phone',
+  '/api/admin/accounts/grant',
+  '/api/admin/accounts/disable',
+  '/api/admin/accounts/reset-password',
+  '/api/admin/accounts/reset-password-generated',
+  '/api/admin/students',
+  '/api/admin/courses',
+  '/api/admin/courses/status',
+  '/api/admin/courses/settings',
+  '/api/admin/enrollments',
+  '/api/admin/enrollments/assignment',
+  '/api/admin/enrollments/membership',
+  '/api/admin/enrollments/save',
+  '/api/admin/enrollments/grades',
+  '/api/admin/enrollments/decision',
+  '/api/admin/enrollments/handbook',
+  '/api/admin/enrollments/materials',
+  '/api/admin/students/enroll',
+])
 
 export function createHandler(
   pool: Pool,
@@ -745,7 +962,7 @@ export function createHandler(
         kind: 'reveal'
         reveal: (db: PoolClient, subject: string, requestId: string) => Promise<unknown | null>
       },
-  telegramCredential?: { identifier: string; role: 'student' | 'teacher' | 'roster-student' },
+  telegramCredential?: { identifier: string; role: 'student' | 'teacher' },
 ) {
   return async (request: Request): Promise<Response> => {
     const origin = request.headers.get('origin')
@@ -756,6 +973,7 @@ export function createHandler(
         : {}
     const privateResponse =
       path === '/api/admin/accounts/invite' ||
+      path === '/api/admin/accounts/reissue-invitation' ||
       path === '/api/admin/accounts/invite-message' ||
       path === '/api/admin/accounts/reset-password-generated'
     const reply = (body: unknown, status = 200) =>
@@ -778,101 +996,12 @@ export function createHandler(
         },
       })
     if (path === '/health' && request.method === 'GET') return reply({ ok: true })
-    if (
-      ![
-        '/api/me',
-        '/api/mcp/profile',
-        '/api/me/invitation-profile',
-        '/api/notebook',
-        '/api/events',
-        '/api/attendance/sync',
-        '/api/student/sync',
-        '/api/student/update',
-        '/api/student/attendance',
-        '/api/admin',
-        '/api/admin/accounts/invite',
-        '/api/admin/accounts/invite-message',
-        '/api/admin/accounts/verify-phone',
-        '/api/admin/accounts/grant',
-        '/api/admin/accounts/disable',
-        '/api/admin/accounts/reset-password',
-        '/api/admin/accounts/reset-password-generated',
-        '/api/admin/students',
-        '/api/admin/courses',
-        '/api/admin/courses/status',
-        '/api/admin/courses/settings',
-        '/api/admin/enrollments',
-        '/api/admin/enrollments/assignment',
-        '/api/admin/enrollments/membership',
-        '/api/admin/enrollments/save',
-        '/api/admin/enrollments/grades',
-        '/api/admin/enrollments/decision',
-        '/api/admin/enrollments/handbook',
-        '/api/admin/enrollments/materials',
-        '/api/admin/students/enroll',
-      ].includes(path)
-    )
-      return reply({ error: 'Not found' }, 404)
-    if (
-      ([
-        '/api/events',
-        '/api/attendance/sync',
-        '/api/student/sync',
-        '/api/student/update',
-        '/api/me/invitation-profile',
-        '/api/admin/accounts/invite',
-        '/api/admin/accounts/invite-message',
-        '/api/admin/accounts/verify-phone',
-        '/api/admin/accounts/grant',
-        '/api/admin/accounts/disable',
-        '/api/admin/accounts/reset-password',
-        '/api/admin/accounts/reset-password-generated',
-        '/api/admin/students',
-        '/api/admin/courses',
-        '/api/admin/courses/status',
-        '/api/admin/courses/settings',
-        '/api/admin/enrollments',
-        '/api/admin/enrollments/assignment',
-        '/api/admin/enrollments/membership',
-        '/api/admin/enrollments/save',
-        '/api/admin/enrollments/grades',
-        '/api/admin/enrollments/decision',
-        '/api/admin/enrollments/handbook',
-        '/api/admin/enrollments/materials',
-        '/api/admin/students/enroll',
-      ].includes(path) &&
-        request.method !== 'POST') ||
-      (![
-        '/api/mcp/profile',
-        '/api/events',
-        '/api/attendance/sync',
-        '/api/student/sync',
-        '/api/student/update',
-        '/api/me/invitation-profile',
-        '/api/admin/accounts/invite',
-        '/api/admin/accounts/invite-message',
-        '/api/admin/accounts/verify-phone',
-        '/api/admin/accounts/grant',
-        '/api/admin/accounts/disable',
-        '/api/admin/accounts/reset-password',
-        '/api/admin/accounts/reset-password-generated',
-        '/api/admin/students',
-        '/api/admin/courses',
-        '/api/admin/courses/status',
-        '/api/admin/courses/settings',
-        '/api/admin/enrollments',
-        '/api/admin/enrollments/assignment',
-        '/api/admin/enrollments/membership',
-        '/api/admin/enrollments/save',
-        '/api/admin/enrollments/grades',
-        '/api/admin/enrollments/decision',
-        '/api/admin/enrollments/handbook',
-        '/api/admin/enrollments/materials',
-        '/api/admin/students/enroll',
-      ].includes(path) &&
-        request.method !== 'GET')
-    )
-      return reply({ error: 'Method not allowed' }, 405)
+    if (path !== '/api/mcp/profile') {
+      const isPost = postPaths.has(path)
+      if (!isPost && !getPaths.has(path)) return reply({ error: 'Not found' }, 404)
+      if (request.method !== (isPost ? 'POST' : 'GET'))
+        return reply({ error: 'Method not allowed' }, 405)
+    }
     const bearer = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)
     if (!bearer && !verifyRequest) return reply({ error: 'Unauthorized' }, 401)
     let subject: string
@@ -887,29 +1016,12 @@ export function createHandler(
     try {
       const db = await pool.connect()
       try {
-        if (telegramCredential?.role === 'roster-student') {
-          if (path !== '/api/student/attendance') throw new HttpError(403)
-          await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
-          const credential = await db.query(
-            `SELECT s.id, s.name, s.group_name, s.active, s.whatsapp, v.value AS binding
-             FROM neon_auth.verification v JOIN students s ON s.id = $2
-             WHERE v.identifier = $1 AND v."expiresAt" > now() AND s.active`,
-            [telegramCredential.identifier, subject],
-          )
-          const student = studentRow
-            .extend({ whatsapp: rosterPhoneSchema, binding: z.string() })
-            .safeParse(credential.rows[0])
-          if (
-            !student.success ||
-            student.data.binding !== rosterGrantBinding(subject, student.data.whatsapp) ||
-            (await rosterStudentForPhone(db, student.data.whatsapp)) !== subject
-          )
-            throw new HttpError(403)
-          const response = await studentAttendance(db, student.data)
-          await db.query('COMMIT')
-          return reply(response)
-        }
-        await db.query('BEGIN')
+        const base = request.headers.get('x-edit-base')
+        await db.query(
+          base === null && path !== '/api/student/attendance'
+            ? 'BEGIN'
+            : 'BEGIN ISOLATION LEVEL REPEATABLE READ',
+        )
         const editTime = request.headers.get('x-edit-time')
         const editId = request.headers.get('x-edit-id')
         if (editTime !== null || editId !== null) {
@@ -917,17 +1029,15 @@ export function createHandler(
             time: editTime,
             id: editId,
           })
-          if (Date.parse(edit.time) > Date.now() + 5 * 60 * 1000) throw new HttpError(409)
-          await db.query(
-            "SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)",
-            [edit.time, edit.id],
-          )
+          await db.query("SELECT set_config('wartaq.edit_id', $1, true)", [edit.id])
         }
         if (
           [
             '/api/me/invitation-profile',
             '/api/admin/accounts/invite',
+            '/api/admin/accounts/reissue-invitation',
             '/api/admin/accounts/verify-phone',
+            '/api/admin/accounts/disable',
             '/api/admin/accounts/reset-password',
             '/api/admin/accounts/reset-password-generated',
           ].includes(path)
@@ -936,7 +1046,8 @@ export function createHandler(
         const result = await db.query(
           `SELECT role, teacher_id, student_id, active, expires_at,
             invitation_request_id, invitation_username IS NOT NULL AS "hasLegacyInvitation", verified_phone AS "verifiedPhone", invitation_phone AS phone,
-            invitation_requires_setup AS "requiresSetup"
+            invitation_requires_setup AS "requiresSetup", EXISTS (SELECT 1 FROM neon_auth.account
+              WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1 AND password IS NOT NULL) AS "hasPassword"
            FROM app_accounts WHERE auth_user_id = $1 FOR UPDATE`,
           [subject],
         )
@@ -953,11 +1064,12 @@ export function createHandler(
             (!isStudent && (!account.teacher_id || path === '/api/me/invitation-profile'))
           )
             throw new HttpError(403)
+          const userId = parseUserId(subject)
           const binding =
             isStudent && account.student_id
-              ? telegramGrantBinding(subject, phone.data, account.student_id)
+              ? telegramGrantBinding(userId, phone.data, account.student_id)
               : account.teacher_id &&
-                telegramTeacherGrantBinding(subject, phone.data, account.teacher_id)
+                telegramTeacherGrantBinding(userId, phone.data, account.teacher_id)
           const credential = await db.query(
             `SELECT 1 FROM neon_auth.verification
                WHERE identifier = $1 AND value = $2 AND "expiresAt" > now()
@@ -983,7 +1095,8 @@ export function createHandler(
                 )
           if (!eligible.rowCount) throw new HttpError(403)
           if (!invitationProfile) throw new HttpError(403)
-          if (invitationProfile.requiresSetup && !sessionId) throw new HttpError(403)
+          if ((invitationProfile.requiresSetup || !invitationProfile.hasPassword) && !sessionId)
+            throw new HttpError(403)
           if (sessionId) {
             // A reset or sign-out may revoke this session while the request waits for the lock.
             const session = await db.query(
@@ -993,31 +1106,41 @@ export function createHandler(
             if (!session.rowCount) throw new HttpError(401)
           }
           const body = await readBody(request)
-          const edit = invitationProfile.requiresSetup
-            ? null
-            : invitationProfileInputSchema.parse(body)
-          const newPassword = edit
-            ? edit.newPassword
-            : invitationSetupInputSchema.parse(body).newPassword
           const credential = await db.query(
-            `SELECT password FROM neon_auth.account WHERE "userId"::text = $1 AND "providerId" = 'credential' FOR UPDATE`,
+            `SELECT password FROM neon_auth.account WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1 FOR UPDATE`,
             [subject],
           )
           const password = z.string().nullable().parse(credential.rows[0]?.password)
+          const edit = invitationProfile.requiresSetup
+            ? invitationSetupInputSchema.parse(body)
+            : password
+              ? invitationProfileInputSchema.parse(body)
+              : invitationPasswordlessProfileInputSchema.parse(body)
+          const { newPassword } = edit
           if (
-            !password ||
-            (edit && !(await verifyPassword({ hash: password, password: edit.currentPassword }))) ||
-            (newPassword && (await verifyPassword({ hash: password, password: newPassword })))
+            (invitationProfile.requiresSetup && !password) ||
+            ('currentPassword' in edit &&
+              typeof edit.currentPassword === 'string' &&
+              (!password ||
+                !(await verifyPassword({ hash: password, password: edit.currentPassword })))) ||
+            (password &&
+              newPassword &&
+              (await verifyPassword({ hash: password, password: newPassword })))
           )
             throw new HttpError(400)
           await db.query(
             'UPDATE app_accounts SET invitation_phone = $2, invitation_requires_setup = false WHERE auth_user_id = $1',
-            [subject, edit?.phone ?? invitationProfile.phone],
+            [
+              subject,
+              'phone' in edit && typeof edit.phone === 'string'
+                ? edit.phone
+                : invitationProfile.phone,
+            ],
           )
           if (newPassword) {
             const hash = await hashPassword(newPassword)
             await db.query(
-              `UPDATE neon_auth.account SET password = $2, "updatedAt" = now() WHERE "userId"::text = $1 AND "providerId" = 'credential'`,
+              `UPDATE neon_auth.account SET password = $2, "updatedAt" = now() WHERE "userId"::text = $1 AND "providerId" = 'credential' AND "accountId" = $1`,
               [subject, hash],
             )
             await db.query(
@@ -1025,6 +1148,7 @@ export function createHandler(
               [subject, sessionId ?? null],
             )
             await revokeTelegramGrants(db, subject)
+            await revokeInvitation(db, subject)
           }
           await db.query('COMMIT')
           return reply({ saved: true, sessionRevoked: !!newPassword && !sessionId })
@@ -1034,7 +1158,7 @@ export function createHandler(
         if (account.role === 'student') {
           if (!account.student_id) throw new HttpError(403)
           const result = await db.query(
-            `SELECT s.id, s.name, s.group_name, s.active, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name FROM students s WHERE s.id = $1 FOR SHARE`,
+            `SELECT s.id, s.name, s.group_name, s.active, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name FROM students s WHERE s.id = $1 AND s.deleted_at IS NULL FOR SHARE`,
             [account.student_id],
           )
           if (!result.rows.length) throw new HttpError(403)
@@ -1054,17 +1178,22 @@ export function createHandler(
             return reply({ account: profile })
           }
           if (path !== '/api/student/attendance') throw new HttpError(403)
-          const response = await studentAttendance(db, {
-            ...student,
-            assigned_group_name: telegramCredential ? undefined : student.assigned_group_name,
-          })
+          const response = await studentAttendance(
+            db,
+            {
+              ...student,
+              assigned_group_name: telegramCredential ? undefined : student.assigned_group_name,
+            },
+            !telegramCredential,
+          )
           await db.query('COMMIT')
           return reply(response)
         }
         if (!account.teacher_id) throw new HttpError(403)
         const staff = await db.query(
-          'SELECT id, name, active, access_mode, expires_at FROM teachers WHERE id = $1 FOR UPDATE',
-          [account.teacher_id],
+          `SELECT id, name, active, access_mode, expires_at FROM teachers
+            WHERE id = $1 AND (NOT $2::boolean OR archived_at IS NULL) FOR UPDATE`,
+          [account.teacher_id, !!telegramCredential],
         )
         if (!staff.rows.length) throw new HttpError(403)
         const row = teacherRow.parse(staff.rows[0])
@@ -1116,20 +1245,26 @@ export function createHandler(
           if (!teacher.canWrite) throw new HttpError(403)
           const student = teacherStudentUpdateSchema.parse(await readBody(request))
           const current = await db.query(
-            `SELECT COALESCE(first_name, name) AS "firstName", COALESCE(last_name, '') AS "lastName", group_name AS "group", whatsapp, location, birth_year AS "birthYear" FROM students WHERE id = $1 AND active AND ($2::boolean OR teacher_id = $3) FOR UPDATE`,
+            `SELECT COALESCE(first_name, name) AS "firstName", COALESCE(last_name, '') AS "lastName", group_name AS "group", whatsapp, location, birth_year AS "birthYear", ${selectStudentContactPhones()} FROM students WHERE id = $1 AND active AND ($2::boolean OR teacher_id = $3) FOR UPDATE`,
             [student.studentId, teacher.role === 'administrator', teacher.id],
           )
           if (!current.rows.length) throw new HttpError(403)
           const currentStudent = studentProfileVersionSchema.parse(current.rows[0])
           if (
-            editTime === null &&
             studentProfileVersionSchema
               .keyof()
-              .options.some((field) => currentStudent[field] !== student.expected[field])
+              .options.some(
+                (field) =>
+                  student.expected[field] !== undefined &&
+                  (currentStudent[field] ?? null) !== student.expected[field],
+              )
           )
             throw new HttpError(409)
+          const updatedPhones = studentContactPhoneFields.filter(
+            (field) => student[field] !== undefined,
+          )
           const result = await db.query(
-            `UPDATE students SET first_name = $2, last_name = $3, name = $4, whatsapp = $5, location = $6, birth_year = $7
+            `UPDATE students SET first_name = $2, last_name = $3, name = $4, whatsapp = $5, location = $6, birth_year = $7${updatedPhones.map((field, index) => `, ${studentContactPhoneColumns[field]} = $${10 + index}`).join('')}
              WHERE id = $1 AND active AND ($8::boolean OR teacher_id = $9)`,
             [
               student.studentId,
@@ -1141,6 +1276,7 @@ export function createHandler(
               student.birthYear,
               teacher.role === 'administrator',
               teacher.id,
+              ...updatedPhones.map((field) => student[field]),
             ],
           )
           if (!result.rowCount) throw new HttpError(403)
@@ -1156,29 +1292,20 @@ export function createHandler(
             const { requestId } = z
               .strictObject({ requestId: z.uuid() })
               .parse(await readBody(request))
-            response = await invitationReceipt.reveal(db, subject, requestId)
-            if (!response) throw new HttpError(404)
+            const receipt = invitationResponseSchema.safeParse(
+              await invitationReceipt.reveal(db, subject, requestId),
+            )
+            if (!receipt.success) throw new HttpError(404)
+            response = receipt.data
           } else if (path === '/api/admin') response = await adminBoard(db)
           else {
             const body = await readBody(request)
+            if (base !== null) await checkRevisions(db, path, body, base)
             const gradeEdit = path === gradePath ? gradeOperationSchema.safeParse(body) : undefined
             const recovery =
               path === gradePath && !gradeEdit?.success
                 ? gradeRecoverySchema.safeParse(body)
                 : undefined
-            const timedGrade = gradeEdit?.success
-              ? gradeEdit.data
-              : recovery?.success
-                ? recovery.data.operation
-                : undefined
-            if (timedGrade?.editTime) {
-              if (Date.parse(timedGrade.editTime) > Date.now() + 5 * 60 * 1000)
-                throw new HttpError(409)
-              await db.query(
-                "SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)",
-                [timedGrade.editTime, timedGrade.requestId],
-              )
-            }
             if (gradeEdit?.success)
               response = await saveGradeEdit(db, subject, teacher, gradeEdit.data)
             else if (recovery?.success)
@@ -1190,6 +1317,20 @@ export function createHandler(
                 recovery.data.grant,
               )
             else response = await manage(db, path, body, subject)
+            if (
+              base !== null &&
+              (path === '/api/admin/enrollments/assignment' ||
+                path === '/api/admin/enrollments/materials')
+            ) {
+              const input = z
+                .object({ id: z.uuid().optional(), ids: z.array(z.uuid()).optional() })
+                .parse(body)
+              const saved = await db.query(
+                'SELECT COALESCE(edit_xid,0)::text AS revision FROM course_enrollments WHERE id=$1',
+                [input.id ?? input.ids?.[0]],
+              )
+              response = { saved: true, revision: z.string().parse(saved.rows[0].revision) }
+            }
             if (path === '/api/admin/accounts/invite' && invitationReceipt?.kind === 'save') {
               const { requestId } = invitationRequestSchema.parse(body)
               await invitationReceipt.save(db, subject, requestId, response)
@@ -1228,38 +1369,53 @@ export function createHandler(
           (studentSync && studentSync.accountId !== subject)
         )
           throw new HttpError(403)
-        // ponytail: one ledger lock serializes writes; use ordered student locks if throughput requires it.
-        if (batch || sync || studentSync)
-          await db.query("SELECT pg_advisory_xact_lock(hashtextextended('attendance-ledger', 0))")
-        if (studentSync) {
-          const operation = studentSync.operation
-          if (operation.kind === 'profile-v1' && operation.editTime) {
-            if (Date.parse(operation.editTime) > Date.now() + 5 * 60 * 1000)
-              throw new HttpError(409)
+        if (batch || sync || studentSync) {
+          const op = studentSync?.operation
+          const writes = op
+            ? [op.kind === 'note' ? op.event : { id: op.id, payload: op }]
+            : (batch?.events ?? sync?.records.map(({ event }) => event) ?? [])
+          const targets = writes.flatMap(({ payload }) =>
+            'targetId' in payload ? [payload.targetId] : [],
+          )
+          const ids = [...writes.map(({ id }) => id), ...targets]
+          const students = writes.flatMap(({ payload }) =>
+            'studentId' in payload ? [payload.studentId] : [],
+          )
+          const lock = async (keys: string[], namespace: string) => {
             await db.query(
-              "SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)",
-              [operation.editTime, operation.id],
+              `SELECT pg_advisory_xact_lock((key >> 32)::int, ((key << 32) >> 32)::int)
+               FROM (SELECT DISTINCT (hashtextextended(id::uuid::text,0) & 9223372036854775807) | $2::bigint AS key
+                     FROM unnest($1::text[]) AS ids(id) ORDER BY key) locks`,
+              [keys, namespace],
             )
           }
+          await lock(ids, '-9223372036854775808')
+          if (targets.length) {
+            const result = await db.query(
+              'SELECT student_id FROM events WHERE id=ANY($1::uuid[])',
+              [targets],
+            )
+            students.push(
+              ...z
+                .array(z.object({ student_id: z.uuid() }))
+                .parse(result.rows)
+                .map((row) => row.student_id),
+            )
+          }
+          await lock(students, '0')
+        }
+        if (studentSync) {
+          const operation = studentSync.operation
           const studentId =
             operation.kind === 'note' ? operation.event.payload.studentId : operation.studentId
           const id = operation.kind === 'note' ? operation.event.id : operation.id
           const { rows } = await db.query(
             operation.kind === 'profile-v1'
               ? `SELECT COALESCE(first_name, name) AS "firstName", COALESCE(last_name, '') AS "lastName",
-                 whatsapp, location, birth_year AS "birthYear",
-                 COALESCE((edit_time, edit_id) >= ($4::timestamptz, $5::uuid), false) AS stale
+                 whatsapp, location, birth_year AS "birthYear", ${selectStudentContactPhones()}
                FROM students WHERE id = $1 AND active AND ($2::boolean OR teacher_id = $3) FOR UPDATE`
               : 'SELECT whatsapp FROM students WHERE id = $1 AND active AND ($2::boolean OR teacher_id = $3) FOR UPDATE',
-            operation.kind === 'profile-v1'
-              ? [
-                  studentId,
-                  teacher.role === 'administrator',
-                  teacher.id,
-                  operation.editTime ?? null,
-                  operation.id,
-                ]
-              : [studentId, teacher.role === 'administrator', teacher.id],
+            [studentId, teacher.role === 'administrator', teacher.id],
           )
           const student = z.object({ whatsapp: z.string().nullable() }).optional().parse(rows[0])
           if (!student) {
@@ -1270,7 +1426,7 @@ export function createHandler(
           const currentProfile =
             operation.kind === 'profile-v1'
               ? editableProfileSchema.parse(
-                  Object.fromEntries(profileFields.map((field) => [field, rows[0][field]])),
+                  Object.fromEntries(profileFields.map((field) => [field, rows[0][field] ?? null])),
                 )
               : null
           const clientTime =
@@ -1299,13 +1455,14 @@ export function createHandler(
             })
           }
           let savedProfile = currentProfile
+          let savedWhatsapp = currentWhatsapp
           if (operation.kind === 'profile-v1' && currentProfile) {
-            const fields = operation.editTime
-              ? rows[0].stale
-                ? profileFields.filter((field) => operation.changes[field] !== undefined)
-                : []
-              : profileConflicts(currentProfile, operation)
-            const nextProfile = { ...currentProfile, ...operation.changes }
+            const fields = profileConflicts(currentProfile, operation)
+            const nextProfile = { ...currentProfile }
+            for (const field of profileFields) {
+              const value = operation.changes[field]
+              if (value !== undefined) Object.assign(nextProfile, { [field]: value })
+            }
             savedProfile = nextProfile
             const name = [nextProfile.firstName, nextProfile.lastName].filter(Boolean).join(' ')
             if (name.length > 200)
@@ -1329,36 +1486,39 @@ export function createHandler(
             const changed = profileFields.filter(
               (field) => currentProfile[field] !== nextProfile[field],
             )
-            if (changed.length || operation.editTime) {
+            if (changed.length) {
               const columns = {
                 firstName: 'first_name',
                 lastName: 'last_name',
                 whatsapp: 'whatsapp',
                 location: 'location',
                 birthYear: 'birth_year',
+                ...studentContactPhoneColumns,
               }
               const updates = changed.map((field, index) => `${columns[field]} = $${index + 2}`)
-              if (!updates.length) updates.push('id = id')
               const values = changed.map((field) => nextProfile[field])
               if (changed.includes('firstName') || changed.includes('lastName')) {
                 values.push(name)
                 updates.push(`name = $${values.length + 1}`)
               }
-              await db.query(`UPDATE students SET ${updates.join(', ')} WHERE id = $1`, [
-                studentId,
-                ...values,
-              ])
+              const result = await db.query(
+                `UPDATE students SET ${updates.join(', ')} WHERE id = $1 RETURNING whatsapp, ${selectStudentContactPhones()}`,
+                [studentId, ...values],
+              )
+              savedProfile = editableProfileSchema.parse({ ...nextProfile, ...result.rows[0] })
             }
           }
           if (operation.kind === 'contact' && currentWhatsapp !== operation.expectedWhatsapp) {
             await db.query('COMMIT')
             return reply({ id, kind: 'conflict', currentWhatsapp })
           }
-          if (operation.kind === 'contact')
-            await db.query('UPDATE students SET whatsapp = $2 WHERE id = $1', [
-              studentId,
-              operation.whatsapp,
-            ])
+          if (operation.kind === 'contact') {
+            const result = await db.query(
+              'UPDATE students SET whatsapp = $2 WHERE id = $1 RETURNING whatsapp',
+              [studentId, operation.whatsapp],
+            )
+            savedWhatsapp = z.string().nullable().parse(result.rows[0].whatsapp)
+          }
           await db.query(
             'INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)',
             [id, teacher.id, studentId, teacher.name, clientTime, JSON.stringify(payload), null],
@@ -1367,12 +1527,7 @@ export function createHandler(
           return reply({
             id,
             kind: 'saved',
-            currentWhatsapp:
-              operation.kind === 'contact'
-                ? operation.whatsapp
-                : savedProfile
-                  ? savedProfile.whatsapp
-                  : currentWhatsapp,
+            currentWhatsapp: savedProfile ? savedProfile.whatsapp : savedWhatsapp,
             ...(savedProfile ? { profile: savedProfile } : {}),
           })
         }
@@ -1419,29 +1574,7 @@ export function createHandler(
               })
               continue
             }
-            if (editTime) {
-              if (Date.parse(editTime) > Date.now() + 5 * 60 * 1000) {
-                outcomes.push({ id: event.id, kind: 'conflict', current: version })
-                continue
-              }
-              const newer = await db.query(
-                `SELECT 1 FROM events e
-                 LEFT JOIN events target ON e.payload->>'kind' = 'reversal' AND target.id::text = e.payload->>'targetId'
-                 WHERE e.student_id = $1
-                   AND e.enrollment_id IS NOT DISTINCT FROM $2
-                   AND COALESCE(target.payload, e.payload)->>'kind' = 'attendance'
-                   AND COALESCE(target.payload, e.payload)->>'date' = $3
-                   AND (COALESCE(e.edit_time, e.received_at), e.id) >= ($4::timestamptz, $5::uuid)
-                 LIMIT 1`,
-                [payload.studentId, payload.enrollmentId, payload.date, editTime, event.id],
-              )
-              if (newer.rowCount) {
-                outcomes.push({ id: event.id, kind: 'conflict', current: version })
-                continue
-              }
-            }
             if (
-              !editTime &&
               (expectedRevision === 'unknown'
                 ? version !== null
                 : (version?.eventId ?? null) !== expectedEventId) &&
@@ -1495,25 +1628,13 @@ export function createHandler(
                 ? current.events.find((e) => e.id === payload.targetId)?.payload
                 : payload
             if (!studentId || !('studentId' in studentId)) throw new HttpError(403)
-            if (event.editTime && studentId.kind === 'attendance' && !existingIds.has(event.id)) {
-              if (Date.parse(event.editTime) > Date.now() + 5 * 60 * 1000) throw new HttpError(409)
-              const newer = await db.query(
-                `SELECT 1 FROM events e
-                 LEFT JOIN events target ON e.payload->>'kind' = 'reversal' AND target.id::text = e.payload->>'targetId'
-                 WHERE e.student_id = $1 AND e.enrollment_id IS NOT DISTINCT FROM $2
-                   AND COALESCE(target.payload, e.payload)->>'kind' = 'attendance'
-                   AND COALESCE(target.payload, e.payload)->>'date' = $3
-                   AND (COALESCE(e.edit_time, e.received_at), e.id) >= ($4::timestamptz, $5::uuid)
-                 LIMIT 1`,
-                [
-                  studentId.studentId,
-                  studentId.enrollmentId ?? null,
-                  studentId.date,
-                  event.editTime,
-                  event.id,
-                ],
+            if (event.editTime && payload.kind === 'attendance' && !existingIds.has(event.id)) {
+              const previous = await db.query(
+                `SELECT 1 FROM events WHERE student_id=$1 AND enrollment_id=$2
+                   AND payload->>'kind'='attendance' AND payload->>'date'=$3 AND id<>$4 LIMIT 1`,
+                [payload.studentId, payload.enrollmentId, payload.date, event.id],
               )
-              if (newer.rowCount) throw new HttpError(409)
+              if (previous.rowCount) throw new HttpError(409)
             }
             const inserted = await db.query(
               'INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id, edit_time) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) ON CONFLICT (id) DO NOTHING RETURNING id',
@@ -1546,7 +1667,7 @@ export function createHandler(
           }
         }
         const response =
-          batch && !teacher.canRead
+          batch && (batch.returnMinimal || !teacher.canRead)
             ? { saved: batch.events.length }
             : batch
               ? await snapshot(db, teacher, true)
@@ -1567,7 +1688,7 @@ export function createHandler(
             ? 400
             : error instanceof Error &&
                 'code' in error &&
-                ['23505', 'W0001'].includes(String(error.code))
+                ['23505', 'W0001', '40001'].includes(String(error.code))
               ? 409
               : 500
       return reply(

@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { extname, join, relative } from 'node:path'
 import { Server } from 'socket.io'
+import { expect, type Page } from '@playwright/test'
 
 const userId = '10000000-0000-4000-8000-000000000001'
 const name = 'Synthetic Teacher'
@@ -15,6 +16,18 @@ const contentTypes: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
+}
+
+// waitForFunction treats a promise as truthy even when it resolves to false.
+// Poll the resolved state before reloading or switching the fixture's build.
+export async function waitForActivation(page: Page, timeout: number) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state),
+      { timeout },
+    )
+    .toBe('activated')
 }
 
 export async function startDeploymentFixture(directory: string, { signedIn = true } = {}) {
@@ -35,16 +48,21 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
     const versionedWorker = worker.replace(/(const cacheName = prefix \+ ".+?)"/, `$1-${version}"`)
     if (versionedWorker === worker) throw new Error('Expected an Ashbal worker cache version')
     return {
-      index: index.replace(
-        '</head>',
-        `<meta name="test-version" content="${version}"><script src="/${asset}" defer></script></head>`,
-      ),
+      index: index
+        .replace(/(name="ashbal-pwa-build" content="[^"]+)"/, `$1-${version}"`)
+        .replace(
+          '</head>',
+          `<meta name="test-version" content="${version}"><script src="/${asset}" defer></script></head>`,
+        ),
       worker: versionedWorker.replace('const urls = [', `const urls = ["${asset}",`),
       asset,
       script: `document.documentElement.dataset.deploymentAssetVersion = '${version}'`,
     }
   })
   let revision = revisions[0]
+  let releaseAsset: (() => void) | undefined
+  let assetGate: Promise<void> | undefined
+  let downloadFailures = 0
   let connections = 0
   const requests: { method: string; path: string }[] = []
   const now = new Date().toISOString()
@@ -74,7 +92,7 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
     canWrite: true,
     expiresAt: null,
   }
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost')
     if (pathname.startsWith('/api/')) {
       const path = pathname.slice('/api/'.length)
@@ -97,6 +115,14 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
       return
     }
     const file = pathname.slice(1) || 'index.html'
+    if (assetGate && file === revisions[1].asset) {
+      await assetGate
+      if (downloadFailures > 0) {
+        downloadFailures--
+        response.writeHead(503, { 'cache-control': 'no-store' }).end()
+        return
+      }
+    }
     const body =
       file === 'index.html'
         ? revision.index
@@ -153,11 +179,19 @@ export async function startDeploymentFixture(directory: string, { signedIn = tru
       return connections
     },
     reconnect,
-    deploy() {
+    holdDownload({ failures = 0 } = {}) {
+      downloadFailures = failures
+      assetGate = new Promise<void>((resolve) => {
+        releaseAsset = resolve
+      })
+      return () => releaseAsset?.()
+    },
+    deploy({ disconnect = true } = {}) {
       revision = revisions[1]
-      reconnect()
+      if (disconnect) reconnect()
     },
     async close() {
+      releaseAsset?.()
       server.closeAllConnections()
       await io.close()
     },

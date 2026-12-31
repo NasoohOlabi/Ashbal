@@ -38,3 +38,14 @@ test('formats and dials staff phone values conservatively', () => {
   expect(phoneNumber('')).toEqual({ display: '', href: null })
   expect(phoneNumber('invalid 123')).toEqual({ display: 'invalid 123', href: null })
 })
+
+test('groups compact North American and Turkish numbers without changing dial targets', () => {
+  expect(phoneNumber('+12025550100')).toEqual({
+    display: '+1 202 555 0100',
+    href: 'tel:+12025550100',
+  })
+  expect(phoneNumber('+905550101234')).toEqual({
+    display: '+90 555 010 1234',
+    href: 'tel:+905550101234',
+  })
+})

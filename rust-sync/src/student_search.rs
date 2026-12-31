@@ -20,7 +20,10 @@ struct Vote {
 
 pub(crate) async fn installed(tx: &Transaction<'_>) -> Result<bool, Error> {
     Ok(tx
-        .query_one("SELECT to_regclass('public.student_search_votes') IS NOT NULL", &[])
+        .query_one(
+            "SELECT to_regclass('public.student_search_votes') IS NOT NULL",
+            &[],
+        )
         .await?
         .get(0))
 }
@@ -77,9 +80,10 @@ pub(crate) async fn write(
     if batch.votes.len() > 50
         || batch.votes.iter().any(|vote| {
             vote.query_hash.len() != 64
-                || !vote.query_hash.bytes().all(|digit| {
-                    digit.is_ascii_digit() || (b'a'..=b'f').contains(&digit)
-                })
+                || !vote
+                    .query_hash
+                    .bytes()
+                    .all(|digit| digit.is_ascii_digit() || (b'a'..=b'f').contains(&digit))
                 || !valid_uuid(&vote.student_id)
                 || vote.observed_at <= 0
         })

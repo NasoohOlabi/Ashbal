@@ -16,6 +16,7 @@ pub(crate) struct Access {
     pub can_read: bool,
     pub can_write: bool,
     pub ready: bool,
+    pub teacher_workflow: bool,
     pub invitation: bool,
     pub user_id: String,
     pub name: String,
@@ -30,14 +31,14 @@ pub(crate) struct Operation {
 }
 
 pub(crate) struct EditVersion {
-    pub time: String,
+    pub base: Option<String>,
     pub id: String,
 }
 
 #[derive(PartialEq, Eq)]
 pub(crate) enum ResponseMapping {
     Direct,
-    Courses,
+    Courses(Option<String>),
     History(Value),
     SavedCount(usize),
     FindStudents(Value),
@@ -47,6 +48,7 @@ pub(crate) enum ResponseMapping {
     AttendanceView(Value),
     CourseWorkflow(Value),
     CourseExport(Value),
+    QrCardPdf { ar: bool },
     Invitation,
     Handoff,
 }
@@ -98,6 +100,15 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
         if access.role == Role::Administrator {
             result.push(("find_student_duplicates", crate::student_duplicates::PATH));
         }
+        if access.role == Role::Teacher && access.teacher_workflow {
+            result.push((
+                "get_teacher_memorization",
+                crate::memorization::TELEGRAM_STATUS,
+            ));
+            if access.write_scope && access.can_write {
+                result.push(("record_teacher_memorization", crate::memorization::RECORD));
+            }
+        }
     }
     if access.write_scope && access.can_write {
         result.extend([
@@ -105,6 +116,9 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
             ("append_events", "/api/events"),
         ]);
         if access.read_scope && access.can_read {
+            if access.teacher_workflow {
+                result.push(("record_awqaf_assessments", crate::memorization::AWQAF));
+            }
             result.extend([
                 ("sync_attendance", "/api/attendance/sync"),
                 ("sync_student", "/api/student/sync"),
@@ -122,6 +136,8 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
             ("get_admin_board", "/api/admin"),
             ("export_course_report", "/mcp/course-report"),
             ("list_student_flags", crate::student_flags::LIST),
+            ("list_qr_card_status", "/api/admin/qr-cards/status"),
+            ("lookup_student_by_qr", "/api/admin/qr-cards/lookup"),
         ]);
     }
     if admin_write(access) {
@@ -133,6 +149,7 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
                 "reset_account_password",
                 "/api/admin/accounts/reset-password",
             ),
+            ("merge_students", "/api/admin/students/merge"),
             ("save_student", "/api/admin/students"),
             ("create_student_in_course", "/api/admin/students/enroll"),
             ("save_course", "/api/admin/courses"),
@@ -144,6 +161,7 @@ fn tools(access: &Access) -> Vec<(&'static str, &'static str)> {
             ("set_handbook_received", "/api/admin/enrollments/handbook"),
             ("set_student_flag", crate::student_flags::SET),
             ("clear_student_flag", crate::student_flags::CLEAR),
+            ("export_qr_cards", "/api/admin/qr-cards/export"),
         ]);
     }
     result
@@ -255,9 +273,18 @@ fn normalize_fields(input: &Value, update: bool, year: i32) -> Result<Value, ()>
 
 fn edit_version(value: Option<&Value>) -> Result<Option<EditVersion>, ()> {
     let Some(value) = value else { return Ok(None) };
-    let edit = value.as_object().filter(|edit| edit.len() == 2).ok_or(())?;
-    let time = edit
-        .get("time")
+    let edit = value
+        .as_object()
+        .filter(|edit| {
+            edit.keys()
+                .all(|k| matches!(k.as_str(), "time" | "id" | "base"))
+        })
+        .ok_or(())?;
+    let base = edit
+        .get("base")
+        .map(|b| b.as_str().map(str::to_owned).ok_or(()))
+        .transpose()?;
+    edit.get("time")
         .and_then(Value::as_str)
         .filter(|time| crate::ledger::iso_datetime(time))
         .ok_or(())?;
@@ -267,7 +294,7 @@ fn edit_version(value: Option<&Value>) -> Result<Option<EditVersion>, ()> {
         .filter(|id| valid_uuid(id))
         .ok_or(())?;
     Ok(Some(EditVersion {
-        time: time.to_owned(),
+        base,
         id: id.to_owned(),
     }))
 }
@@ -285,8 +312,60 @@ pub(crate) fn operation(
     if !arguments.is_object() {
         return Err(());
     }
+    if matches!(
+        path,
+        crate::memorization::TELEGRAM_STATUS
+            | crate::memorization::RECORD
+            | crate::memorization::AWQAF
+    ) {
+        return Ok(Operation {
+            path,
+            method: if path == crate::memorization::TELEGRAM_STATUS {
+                "GET"
+            } else {
+                "POST"
+            },
+            body: Some(arguments.clone()),
+            edit: None,
+            response: ResponseMapping::Direct,
+        });
+    }
     if let Some(operation) = student_flag_operation(name, arguments)? {
         return Ok(operation);
+    }
+    if path.starts_with("/api/admin/qr-cards/") {
+        let mut body = arguments.clone();
+        let response = match name {
+            "export_qr_cards" => {
+                if !body["studentIds"]
+                    .as_array()
+                    .is_some_and(|ids| (1..=200).contains(&ids.len()))
+                {
+                    return Err(());
+                }
+                let language = body.as_object_mut().ok_or(())?.remove("language");
+                let ar = match language.as_ref().map(Value::as_str) {
+                    None | Some(Some("ar")) => true,
+                    Some(Some("en")) => false,
+                    _ => return Err(()),
+                };
+                ResponseMapping::QrCardPdf { ar }
+            }
+            "list_qr_card_status" => {
+                if !arguments["courseId"].as_str().is_some_and(valid_uuid) {
+                    return Err(());
+                }
+                ResponseMapping::Direct
+            }
+            _ => ResponseMapping::Direct,
+        };
+        return Ok(Operation {
+            path,
+            method: "POST",
+            body: Some(body),
+            edit: None,
+            response,
+        });
     }
     if path.starts_with("/mcp/handoff/") {
         if name == "open_password_reset"
@@ -307,11 +386,14 @@ pub(crate) fn operation(
         });
     }
     if path.starts_with("/api/admin/") || path == "/api/me/invitation-profile" {
-        let input = arguments
+        let mut input = arguments
             .get("input")
             .filter(|value| value.is_object())
             .cloned()
             .ok_or(())?;
+        if name == "save_course" {
+            input.as_object_mut().ok_or(())?.remove("pointsEnabled");
+        }
         return Ok(Operation {
             path,
             method: "POST",
@@ -379,7 +461,28 @@ pub(crate) fn operation(
             body: None,
             edit: None,
             response: match name {
-                "list_courses" => ResponseMapping::Courses,
+                "list_courses" => {
+                    if arguments
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .any(|key| key != "attendanceDate")
+                    {
+                        return Err(());
+                    }
+                    ResponseMapping::Courses(
+                        arguments
+                            .get("attendanceDate")
+                            .map(|value| {
+                                value
+                                    .as_str()
+                                    .filter(|date| crate::ledger::date(date))
+                                    .map(str::to_owned)
+                                    .ok_or(())
+                            })
+                            .transpose()?,
+                    )
+                }
                 "get_notebook_history" => ResponseMapping::History(history_filter(arguments)?),
                 "find_students" => {
                     ResponseMapping::FindStudents(crate::mcp_notebook::directory_filter(arguments)?)
@@ -585,19 +688,11 @@ pub(crate) fn map_success(
         }
         ResponseMapping::CourseWorkflow(filter) => crate::mcp_courses::workflow(&value, filter),
         ResponseMapping::CourseExport(_)
+        | ResponseMapping::QrCardPdf { .. }
         | ResponseMapping::Invitation
         | ResponseMapping::Handoff => Ok(value),
-        ResponseMapping::Courses => {
-            let courses = value
-                .get("courses")
-                .and_then(Value::as_array)
-                .ok_or("Invalid response")?;
-            let mut result = Vec::with_capacity(courses.len());
-            for course in courses {
-                let item = course.as_object().ok_or("Invalid response")?;
-                result.push(json!({"id": item.get("id").ok_or("Invalid response")?, "name": item.get("name").ok_or("Invalid response")?, "open": item.get("open").ok_or("Invalid response")?}));
-            }
-            Ok(json!(result))
+        ResponseMapping::Courses(date) => {
+            crate::mcp_notebook::list_courses(&value, date.as_deref())
         }
     }
 }
@@ -734,7 +829,7 @@ fn history(snapshot: &Value, filter: &Value) -> Result<Value, &'static str> {
 
 pub(crate) fn map_failure(mapping: &ResponseMapping, message: &str) -> String {
     match mapping {
-        ResponseMapping::Courses => "Unable to load courses",
+        ResponseMapping::Courses(_) => "Unable to load courses",
         ResponseMapping::FindStudents(_) => "Unable to load students",
         ResponseMapping::StudentDetails(_) => "Unable to load student",
         ResponseMapping::Invitation => "Invitation could not be confirmed. Check accounts before retrying; reset a password if necessary.",
@@ -755,10 +850,70 @@ mod tests {
             can_read: true,
             can_write: true,
             ready: true,
+            teacher_workflow: false,
             invitation: false,
             user_id: "user-1".into(),
             name: "Teacher".into(),
         }
+    }
+
+    #[test]
+    fn teacher_memorization_tools_require_worker_proof_role_and_scopes() {
+        let names = |access: &Access| {
+            discovery(access, 2026)
+                .into_iter()
+                .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+                .filter(|name| name.ends_with("_teacher_memorization"))
+                .collect::<Vec<_>>()
+        };
+        let mut teacher = access(Role::Teacher, true, true);
+        assert!(names(&teacher).is_empty());
+        teacher.teacher_workflow = true;
+        assert_eq!(
+            names(&teacher),
+            ["get_teacher_memorization", "record_teacher_memorization"]
+        );
+        teacher.write_scope = false;
+        assert_eq!(names(&teacher), ["get_teacher_memorization"]);
+        assert!(operation(&teacher, "record_teacher_memorization", &json!({}), 2026).is_err());
+        teacher.read_scope = false;
+        teacher.write_scope = true;
+        assert!(names(&teacher).is_empty());
+        for role in [Role::Administrator, Role::Student] {
+            let mut other = access(role, true, true);
+            other.teacher_workflow = true;
+            assert!(names(&other).is_empty());
+            assert!(operation(&other, "get_teacher_memorization", &json!({}), 2026).is_err());
+        }
+    }
+
+    #[test]
+    fn qr_cards_require_admin_scope_and_bounded_selection() {
+        let admin = access(Role::Administrator, true, true);
+        let read_only = access(Role::Administrator, true, false);
+        let teacher = access(Role::Teacher, true, true);
+        let id = "01000000-0000-4000-8000-000000000001";
+        let export = json!({"studentIds":[id], "language":"en"});
+        let request = operation(&admin, "export_qr_cards", &export, 2026).unwrap();
+        assert_eq!(request.body.unwrap(), json!({"studentIds":[id]}));
+        assert!(request.response == ResponseMapping::QrCardPdf { ar: false });
+        assert!(operation(&read_only, "export_qr_cards", &export, 2026).is_err());
+        assert!(operation(&admin, "export_qr_cards", &json!({"studentIds":[]}), 2026).is_err());
+        assert!(
+            operation(
+                &admin,
+                "export_qr_cards",
+                &json!({"studentIds":vec![id; 201]}),
+                2026
+            )
+            .is_err()
+        );
+        let course = json!({"courseId":id, "activeOnly":true, "missingCardOnly":true});
+        assert!(operation(&read_only, "list_qr_card_status", &course, 2026).is_ok());
+        assert!(operation(&teacher, "list_qr_card_status", &course, 2026).is_err());
+        let lookup = json!({"qrPayload":"ABQ1.AAAAAAAAAAAAAAAAAAAAAA"});
+        assert!(operation(&read_only, "lookup_student_by_qr", &lookup, 2026).is_ok());
+        assert!(operation(&teacher, "lookup_student_by_qr", &lookup, 2026).is_err());
     }
 
     #[test]
@@ -842,7 +997,7 @@ mod tests {
         assert_eq!(result["records"][0]["target"]["id"], "event-a");
         assert_eq!(result["records"][1]["undone"], true);
         assert_eq!(
-            map_failure(&ResponseMapping::Courses, "ignored"),
+            map_failure(&ResponseMapping::Courses(None), "ignored"),
             "Unable to load courses"
         );
         assert!(

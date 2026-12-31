@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { inflateSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
+import jsQR from 'jsqr'
 import { makeEvent, type LedgerEvent } from '../shared/ledger'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 
@@ -19,6 +20,10 @@ function printedQrSquares(content: string) {
   return [...content.matchAll(/\n1\. g\n(\S+) (\S+) (\S+) -(\S+) re\nf\n0\. g/g)].map((square) =>
     square.slice(1).map((points) => (Number(points) * 25.4) / 72),
   )
+}
+
+function syntheticQr(studentId: string) {
+  return `ABQ1.${Buffer.from(studentId.replaceAll('-', ''), 'hex').toString('base64url')}`
 }
 
 async function qrRoster(page: Page, count: number) {
@@ -42,6 +47,9 @@ async function qrRoster(page: Page, count: number) {
     }),
   )
   const requests: string[][] = []
+  await page.route('**/api/admin/qr-cards/status', (route) =>
+    route.fulfill({ json: { students: [] } }),
+  )
   await page.route('**/api/admin/qr-cards/export', (route) => {
     const { studentIds } = route.request().postDataJSON()
     requests.push(studentIds)
@@ -52,7 +60,7 @@ async function qrRoster(page: Page, count: number) {
           .map(({ studentId, name }) => ({
             studentId,
             name,
-            qr: `ABQ1.${Buffer.from(studentId.replaceAll('-', ''), 'hex').toString('base64url')}`,
+            qr: syntheticQr(studentId),
             revision: '1',
           })),
       },
@@ -60,6 +68,76 @@ async function qrRoster(page: Page, count: number) {
   })
   return { students, enrollments, teacher, requests }
 }
+
+test('retries and reopens the student profile QR card with the same code', async ({
+  page,
+}, testInfo) => {
+  const ar = testInfo.project.name === 'mobile'
+  if (ar) {
+    await page.setViewportSize({ width: 320, height: 800 })
+    await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
+  }
+  const { students, requests } = await qrRoster(page, 2)
+  const student = students[0]
+  let first = true
+  await page.route('**/api/admin/qr-cards/export', (route) => {
+    if (!first) return route.fallback()
+    first = false
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({ studentIds: [student.studentId] })
+    return route.fulfill({ status: 503, json: {} })
+  })
+
+  await page.goto(
+    `/?page=app&view=student&tab=roster&course=${courseId}&student=${student.studentId}`,
+  )
+  const label = ar ? 'بطاقة رمز الطالب' : 'Student QR card'
+  const open = page.getByRole('button', { name: label, exact: true })
+  const dialog = page.getByRole('dialog', { name: label, exact: true })
+  const code = dialog.getByRole('img', { name: label, exact: true })
+  await expect(open).toBeVisible()
+  expect(first).toBe(true)
+  await open.click()
+  const alert = dialog.getByRole('alert')
+  await expect(
+    alert.getByText(ar ? 'تعذر تحميل البطاقة.' : 'Could not load the card.', { exact: true }),
+  ).toBeVisible()
+  await expect(code).toHaveCount(0)
+  await alert.getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Retry' }).click()
+  await expect(dialog.getByText(student.name, { exact: true })).toBeVisible()
+  await expect(dialog.getByText(students[1].name, { exact: true })).toHaveCount(0)
+
+  const drawnCode = await code.screenshot({ scale: 'css' })
+  const { pixels, width, height } = await page.evaluate(
+    async (dataUrl) => {
+      const image = new Image()
+      image.src = dataUrl
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('QR decoding requires a canvas context')
+      context.drawImage(image, 0, 0)
+      return {
+        pixels: Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data),
+        width: canvas.width,
+        height: canvas.height,
+      }
+    },
+    `data:image/png;base64,${drawnCode.toString('base64')}`,
+  )
+  expect(jsQR(new Uint8ClampedArray(pixels), width, height)?.data).toBe(
+    syntheticQr(student.studentId),
+  )
+  const modules = await code.innerHTML()
+
+  await dialog.getByRole('button', { name: ar ? 'إغلاق' : 'Close', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await open.click()
+  await expect(code).toHaveJSProperty('innerHTML', modules)
+  expect(requests).toEqual([[student.studentId], [student.studentId]])
+})
 
 test('downloads all 514 attendance cards in one 29-page PDF', async ({ page }) => {
   test.setTimeout(120_000)
@@ -99,7 +177,7 @@ test('downloads all 514 attendance cards in one 29-page PDF', async ({ page }) =
       },
     }),
   )
-  await page.goto(qrSettings)
+  await page.goto(qrSettings + '&qrScope=all')
   await expect(page.getByText('514 students', { exact: true })).toBeVisible()
   await expect(page.getByText(/^29 pages/)).toBeVisible()
   const button = page.getByRole('button', { name: 'Download PDF', exact: true })
@@ -140,7 +218,205 @@ test('downloads all 514 attendance cards in one 29-page PDF', async ({ page }) =
   expect(new Set(requests.flat())).toEqual(new Set(students.map((student) => student.studentId)))
 })
 
+test('exports only explicitly selected attendance cards', async ({ page }, testInfo) => {
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 800 })
+  const { students, requests } = await qrRoster(page, 4)
+  const statusStudents = students.map(({ studentId, name }, index) => ({
+    studentId,
+    displayName: index === 0 ? `${name} (Synthetic qualifier)` : name,
+    active: index !== 3,
+    presentDays: index === 3 ? 0 : 1,
+    cardPrinted: index === 1,
+    hasQrToken: index === 1,
+    inactiveTwinHasCard: index === 0,
+  }))
+  let first = true
+  await page.route('**/api/admin/qr-cards/status', (route) => {
+    if (first) {
+      first = false
+      return route.fulfill({ status: 500, json: {} })
+    }
+    const filter = route.request().postDataJSON()
+    expect(route.request().method()).toBe('POST')
+    expect(filter.language).toBe('en')
+    return route.fulfill({
+      json: {
+        students: statusStudents.filter(
+          (student, index) =>
+            (!filter.courseId || (filter.courseId === courseId && index !== 2)) &&
+            (!filter.activeOnly || student.active) &&
+            (!filter.missingCardOnly || !student.cardPrinted),
+        ),
+      },
+    })
+  })
+  await page.goto(qrSettings)
+  const scope = page.getByRole('combobox', { name: 'Students', exact: true })
+  await expect(scope).toHaveValue('selection')
+  const download = page.getByRole('button', { name: 'Download PDF', exact: true })
+  await expect(page.getByRole('alert')).toHaveText('Could not load student card status.')
+  await expect(download).toBeDisabled()
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  const student = (index: number) =>
+    page.getByRole('checkbox', { name: statusStudents[index].displayName, exact: true })
+  await expect(student(2)).toBeVisible()
+  await expect(student(3)).toHaveCount(0)
+  await expect(student(0)).not.toBeChecked()
+  await expect(student(0)).toHaveAccessibleDescription(/inactive record with the same name/)
+  await expect(student(1)).toHaveCount(0)
+  await student(0).check()
+  await expect(download).toBeEnabled()
+  await expect(page.getByText('Selected students 1', { exact: true })).toBeVisible()
+
+  const course = page.getByRole('combobox', { name: 'Course', exact: true })
+  await course.selectOption(courseId)
+  await expect(student(2)).toHaveCount(0)
+  await expect(download).toBeDisabled()
+  const missing = page.getByRole('button', { name: /^Unprinted/ })
+  const active = page.getByRole('checkbox', { name: 'Active students only' })
+  await expect(missing).toHaveAttribute('aria-pressed', 'true')
+  await expect(student(0)).toBeVisible()
+  await expect(student(1)).toHaveCount(0)
+  await active.uncheck()
+  await page.getByRole('checkbox', { name: 'Attended at least once' }).uncheck()
+  await expect(student(3)).toBeDisabled()
+  const selectAll = page.getByRole('button', { name: 'Select all filtered' })
+  await selectAll.click()
+  await expect(student(0)).toBeChecked()
+  await expect(student(3)).not.toBeChecked()
+  await page.getByRole('button', { name: 'Clear selection' }).click()
+  await expect(download).toBeDisabled()
+
+  await page.reload()
+  await expect(scope).toHaveValue('selection')
+  await expect(course).toHaveValue(courseId)
+  await expect(missing).toHaveAttribute('aria-pressed', 'true')
+  await expect(active).not.toBeChecked()
+  await page.getByRole('button', { name: /^All \d/ }).click()
+  await expect(student(1)).toHaveAccessibleDescription('Printed')
+  await selectAll.click()
+  await expect(student(0)).toBeChecked()
+  await student(1).uncheck()
+  await expect(student(3)).not.toBeChecked()
+  await expect(page.getByText(/Printed cards exist for inactive records/)).toBeVisible()
+  await expect(page.getByText('Selected students 1', { exact: true })).toBeVisible()
+  expect(requests).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()?.width ?? 0,
+  )
+  await testInfo.attach('Explicit QR card selection', {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: 'image/png',
+  })
+  const [file] = await Promise.all([page.waitForEvent('download'), download.click()])
+  const pdf = await readFile(await file.path(), 'latin1')
+  expect(printedQrSquares(firstPdfPage(pdf))).toHaveLength(1)
+  expect(requests).toEqual([[students[0].studentId]])
+})
+
 for (const language of ['en', 'ar']) {
+  test(`prints a limited batch with replacement copies and confirms only that PDF in ${language}`, async ({
+    page,
+  }, testInfo) => {
+    const ar = language === 'ar'
+    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 800 })
+    await page.addInitScript(
+      (locale) => localStorage.setItem('halaqa-language-preference', locale),
+      language,
+    )
+    const { students, requests } = await qrRoster(page, 5)
+    const roster = students.map(({ studentId, name }, i) => ({
+      studentId,
+      displayName: name,
+      active: true,
+      presentDays: i === 4 ? 0 : 3,
+      cardPrinted: i === 1,
+      inactiveTwinHasCard: false,
+    }))
+    await page.route('**/api/admin/qr-cards/status', (route) =>
+      route.fulfill({ json: { students: roster } }),
+    )
+    let attempts = 0
+    await page.route('**/api/admin/qr-cards/printed', (route) => {
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().postDataJSON()).toEqual({
+        cards: roster.slice(0, 3).map(({ studentId }) => ({ studentId, revision: '1' })),
+      })
+      if (++attempts === 1) return route.fulfill({ status: 503, json: {} })
+      for (const row of roster.slice(0, 3)) row.cardPrinted = true
+      return route.fulfill({ json: { changed: 2 } })
+    })
+    await page.goto(qrSettings)
+    const button = (name: string | RegExp) => page.getByRole('button', { name })
+    const row = (index: number) =>
+      page.getByRole('checkbox', { name: roster[index].displayName, exact: true })
+    await expect(button(ar ? /^غير مطبوعة 3/ : /^Unprinted 3/)).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await page.getByLabel(ar ? 'عدد الطلاب للإضافة' : 'Students to add').fill(ar ? '٢' : '2')
+    await button(ar ? /^إضافة 2/ : /^Add 2/).click()
+    await expect(row(3)).not.toBeChecked()
+    await button(ar ? /^مطبوعة/ : /^Printed/).click()
+    await page.getByRole('searchbox').fill('Synthetic')
+    await row(1).check()
+    await button(ar ? /زيادة النسخ/ : /More copies/).click()
+    await button(ar ? /عرض المحددين/ : /Review selected/).click()
+    await expect(row(0)).toBeChecked()
+    await expect(row(2)).toBeChecked()
+    await expect(page.getByText(ar ? 'البطاقات 4' : '4 cards', { exact: true })).toBeVisible()
+    await expect(
+      page.getByText(ar ? /أماكن فارغة في الورقة الأخيرة: 6/ : /6 empty spaces/),
+    ).toBeVisible()
+    await expect(page.locator('html')).toHaveJSProperty('scrollWidth', page.viewportSize()?.width)
+    await testInfo.attach('Batch review', {
+      body: await page.screenshot({ fullPage: true, scale: 'css' }),
+      contentType: 'image/png',
+    })
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      button(ar ? 'تنزيل PDF' : 'Download PDF').click(),
+    ])
+    expect(
+      printedQrSquares(firstPdfPage(await readFile(await download.path(), 'latin1'))),
+    ).toHaveLength(4)
+    expect(requests).toEqual([students.slice(0, 3).map((s) => s.studentId)])
+    expect(attempts).toBe(0)
+    const reminder = await page.evaluate(() =>
+      Object.entries(localStorage).filter(([key]) => key.startsWith('ashbal:qr-print:')),
+    )
+    expect(reminder).toHaveLength(1)
+    expect(reminder[0][1]).not.toMatch(/ABQ1|Synthetic|طالب/)
+    await page.reload()
+    await button(ar ? /^غير مطبوعة/ : /^Unprinted/).click()
+    await expect(row(0)).toHaveAccessibleDescription(
+      ar ? /بانتظار تأكيد الطباعة/ : /awaiting confirmation/,
+    )
+    await row(3).check()
+    const confirm = button(ar ? 'تأكيد الطباعة' : 'Mark as printed')
+    await confirm.click()
+    await expect(page.getByRole('alert')).toContainText(
+      ar ? 'تعذر تأكيد الطباعة' : 'Could not confirm printing',
+    )
+    await confirm.click()
+    await expect(confirm).toHaveCount(0)
+    await expect(row(3)).toBeChecked()
+    await expect(row(0)).toHaveCount(0)
+    await expect(button(ar ? /^مطبوعة 3/ : /^Printed 3/)).toBeVisible()
+    await page.reload()
+    await expect(row(3)).toBeVisible()
+    await expect(confirm).toHaveCount(0)
+    await row(3).check()
+    await Promise.all([
+      page.waitForEvent('download'),
+      button(ar ? 'تنزيل PDF' : 'Download PDF').click(),
+    ])
+    await button(ar ? 'تجاهل بدون تأكيد' : 'Dismiss without marking').click()
+    await expect(confirm).toHaveCount(0)
+    await expect(row(3)).toBeChecked()
+    expect(attempts).toBe(2)
+  })
+
   test(`filters active course students and exports print-shop settings in ${language}`, async ({
     page,
   }, testInfo) => {
@@ -228,11 +504,37 @@ for (const language of ['en', 'ar']) {
     await course.selectOption(courseId)
     await expect(count(2)).toBeVisible()
     await select(ar ? 'مقاس البطاقة' : 'Card size').selectOption('wallet')
+    const layout = select(ar ? 'تخطيط PDF' : 'PDF layout')
+    const printOptions = page.getByText(ar ? 'خيارات المطبعة' : 'Print shop options', {
+      exact: true,
+    })
+    const bleed = select(ar ? 'امتداد الخلفية للقص' : 'Bleed')
+    await expect(layout).toHaveAccessibleDescription(ar ? /تتلاصق البطاقات/ : /edge to edge/)
+    await printOptions.click()
+    await expect(bleed).toHaveValue('0')
+    const download = page.getByRole('button', {
+      name: ar ? 'تنزيل PDF' : 'Download PDF',
+      exact: true,
+    })
+    await courseStudents.selectOption('enrolled')
+    await expect(count(5)).toBeVisible()
+    const [sheet] = await Promise.all([page.waitForEvent('download'), download.click()])
+    const sheetPdf = await readFile(await sheet.path(), 'latin1')
+    expect(sheetPdf.match(/\/Type \/Page\b/g)).toHaveLength(1)
+    const squares = printedQrSquares(firstPdfPage(sheetPdf))
+    expect(squares).toHaveLength(5)
+    expect(squares[1][0] - squares[0][0]).toBeCloseTo(85.6)
+    expect(squares[0][1] - squares[2][1]).toBeCloseTo(53.98)
+    await bleed.selectOption('3')
+    await expect(layout).toHaveAccessibleDescription(
+      ar ? /يفصل امتداد الخلفية/ : /Bleed adds space/,
+    )
+    await courseStudents.selectOption('active')
+    await expect(count(2)).toBeVisible()
     await select(ar ? 'الخلفية' : 'Background').selectOption(ar ? 'dark' : 'custom')
     if (!ar) await page.getByLabel('Custom background color', { exact: true }).fill('#183951')
-    await select(ar ? 'تخطيط PDF' : 'PDF layout').selectOption('card')
-    await page.getByText(ar ? 'خيارات المطبعة' : 'Print shop options', { exact: true }).click()
-    await select(ar ? 'امتداد الخلفية للقص' : 'Bleed').selectOption('3')
+    await layout.selectOption('card')
+    await expect(bleed).toHaveValue('3')
     await expect(
       page.getByLabel(ar ? 'إظهار علامات وخطوط القص' : 'Show cut marks and lines', { exact: true }),
     ).not.toBeChecked()
@@ -243,10 +545,7 @@ for (const language of ['en', 'ar']) {
       body: await page.screenshot({ fullPage: true }),
       contentType: 'image/png',
     })
-    const [file] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('button', { name: ar ? 'تنزيل PDF' : 'Download PDF', exact: true }).click(),
-    ])
+    const [file] = await Promise.all([page.waitForEvent('download'), download.click()])
     const path = await file.path()
     const pdf = await readFile(path, 'latin1')
     await testInfo.attach('Synthetic wallet proof with bleed', {
@@ -261,7 +560,8 @@ for (const language of ['en', 'ar']) {
     const [[, , width, height]] = printedQrSquares(firstPage)
     expect(width).toBeCloseTo(42.8)
     expect(height).toBeCloseTo(42.8)
-    expect(requests).toHaveLength(1)
-    expect(new Set(requests[0])).toEqual(new Set([students[0].studentId, students[5].studentId]))
+    expect(requests).toHaveLength(2)
+    expect(new Set(requests[0])).toEqual(new Set(students.slice(0, 5).map((s) => s.studentId)))
+    expect(new Set(requests[1])).toEqual(new Set([students[0].studentId, students[5].studentId]))
   })
 }

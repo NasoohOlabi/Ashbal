@@ -1,3 +1,9 @@
+:root {
+  --workspace-line: var(--dark-border, var(--site-border));
+  --workspace-muted: var(--dark-muted, var(--site-muted));
+  --workspace-accent: var(--dark-accent, var(--site-primary));
+  --workspace-soft: var(--dark-raised, var(--site-subtle));
+}
 :root[data-theme='dark'] {
   color-scheme: dark;
   --dark-page: #211f1a;
@@ -9,11 +15,18 @@
   --dark-control-border: #918d79;
   --dark-text: #f5f2e8;
   --dark-muted: #c3bfaf;
-  --dark-primary: #625d30;
+  --dark-primary: var(--site-primary);
   --dark-accent: #e0c879;
   --dark-present: #9ed3ae;
   --dark-absent: #ef7777;
   --dark-excused: #efc17e;
+  --table-border: var(--dark-border);
+  --table-header-bg: var(--dark-raised);
+  --table-header-text: var(--dark-muted);
+  --table-row-hover: color-mix(in srgb, var(--dark-active) 55%, transparent);
+  --table-pill-bg: var(--dark-raised);
+  --table-pill-text: var(--dark-text);
+  --table-muted: var(--dark-muted);
 }
 :root[data-theme='dark'] body,
 :root[data-theme='dark'] .workspace,
@@ -30,12 +43,12 @@
   background: var(--dark-navigation);
   color: var(--dark-text);
 }
-:root[data-theme='dark'] .workspace-rail nav button,
+:root[data-theme='dark'] .workspace-rail nav :is(button, a),
 :root[data-theme='dark'] .workspace-brand,
 :root[data-theme='dark'] .workspace-topline {
   color: var(--dark-muted);
 }
-:root[data-theme='dark'] .workspace-rail nav button:is(:hover, .active) {
+:root[data-theme='dark'] .workspace-rail nav :is(button, a):is(:hover, .active) {
   background: var(--dark-active);
   color: var(--dark-text);
   box-shadow: none;
@@ -54,12 +67,10 @@
   border-color: var(--dark-border);
 }
 :root[data-theme='dark'] .grade-dialog,
-:root[data-theme='dark'] .profile-panel,
 :root[data-theme='dark'] .table-control-popup,
 :root[data-theme='dark'] .sort-help-popover,
 :root[data-theme='dark'] .dashboard-actions,
-:root[data-theme='dark'] .grade-table-scroll thead th,
-:root[data-theme='dark'] input:not([type='checkbox']),
+:root[data-theme='dark'] input:not([type='checkbox'], [type='range']),
 :root[data-theme='dark'] select,
 :root[data-theme='dark'] textarea,
 :root[data-theme='dark'] .secondary,
@@ -79,14 +90,13 @@
   background: var(--dark-primary);
 }
 :root[data-theme='dark'] .primary:hover {
-  background: #484728;
+  background: var(--site-hover);
 }
 :root[data-theme='dark'] input[type='checkbox'] {
   accent-color: var(--dark-primary);
 }
 :root[data-theme='dark'] label,
 :root[data-theme='dark'] ::placeholder,
-:root[data-theme='dark'] .mobile-record-table td::before,
 :root[data-theme='dark'] .student-detail-fields dt,
 :root[data-theme='dark'] .muted,
 :root[data-theme='dark'] .workspace-metrics span,
@@ -117,18 +127,11 @@
   background: var(--dark-card);
   color: var(--dark-text);
 }
-:root[data-theme='dark'] .dashboard-mark-present {
-  border-block-start-color: var(--dark-present);
-}
 :root[data-theme='dark'] .dashboard-mark-absent {
   border-block-start-color: var(--dark-absent);
 }
-:root[data-theme='dark'] .dashboard-mark-excused {
-  border-block-start-color: var(--dark-excused);
-}
 :root[data-theme='dark'] .home-tool-actions button,
 :root[data-theme='dark'] .icon-button,
-:root[data-theme='dark'] .profile-panel button,
 :root[data-theme='dark'] .table-control-popup button,
 :root[data-theme='dark'] .sort-toolbar button,
 :root[data-theme='dark'] .sort-add,
@@ -137,8 +140,6 @@
 }
 :root[data-theme='dark'] .icon-button:hover:not(:disabled),
 :root[data-theme='dark'] .secondary:hover,
-:root[data-theme='dark'] .profile-panel button:hover,
-:root[data-theme='dark'] .profile-panel button:focus-visible,
 :root[data-theme='dark'] .table-control-popup button:hover,
 :root[data-theme='dark'] .sort-add:hover,
 :root[data-theme='dark'] .sort-toolbar button:hover {
@@ -154,12 +155,8 @@
 :root[data-theme='dark'] .role-header,
 :root[data-theme='dark'] .role-account,
 :root[data-theme='dark'] .role-row,
-:root[data-theme='dark'] .role-table th,
-:root[data-theme='dark'] .role-table td,
-:root[data-theme='dark'] .mobile-record-table tbody tr,
 :root[data-theme='dark'] .table-popup-header,
-:root[data-theme='dark'] .sort-pill,
-:root[data-theme='dark'] .profile-panel .preference-group {
+:root[data-theme='dark'] .sort-pill {
   border-color: var(--dark-border);
 }
 :root[data-theme='dark'] .dashboard-mark {
@@ -182,15 +179,13 @@
 }
 :root[data-theme='dark'] .bg-amber-50,
 :root[data-theme='dark'] .bg-amber-100,
-:root[data-theme='dark'] .update-notice,
 :root[data-theme='dark'] .bg-red-50,
 :root[data-theme='dark'] .bg-emerald-50 {
   background: var(--dark-card);
   border-inline-start: 2px solid currentColor;
 }
 :root[data-theme='dark'] .text-amber-800,
-:root[data-theme='dark'] .text-amber-900,
-:root[data-theme='dark'] .update-notice {
+:root[data-theme='dark'] .text-amber-900 {
   color: var(--dark-excused);
 }
 :root[data-theme='dark'] .border-amber-300 {
@@ -234,20 +229,13 @@
   padding: 0.4rem 1.6rem 0.4rem 0.5rem;
   padding-inline-start: 2rem;
 }
-.profile-panel .theme-select {
-  display: block;
-  padding: 4px 8px;
-}
-.profile-panel .theme-select select {
-  width: 100%;
-}
 .home-footer .theme-select select {
-  background: #393d28;
+  background: var(--site-nav);
   border-color: #d3c9a0;
   color: white;
 }
 
-:root[data-theme='dark'] input:not([type='checkbox']),
+:root[data-theme='dark'] input:not([type='checkbox'], [type='range']),
 :root[data-theme='dark'] select,
 :root[data-theme='dark'] textarea,
 :root[data-theme='dark'] .home-tool-actions button {
@@ -270,4 +258,18 @@
 :root[data-theme='dark'] .grade-fail,
 :root[data-theme='dark'] .role-table input.grade-fail {
   color: #ffc1c5;
+}
+
+/* The inbox, workspace chat and standalone settings share the workspace palette. */
+:where(.messages-main, .site-assistant-dialog, .assistant-settings) {
+  --assistant-surface: var(--dark-page, var(--site-page));
+  --assistant-raised: var(--dark-card, #fff);
+  --assistant-soft: var(--workspace-soft);
+  --assistant-border: var(--workspace-line);
+  --assistant-input-border: var(--dark-control-border, #918d79);
+  --assistant-question: var(--dark-active, #e8ebd9);
+  --assistant-text: var(--dark-text, var(--site-ink));
+  --assistant-muted: var(--workspace-muted);
+  --assistant-accent: var(--workspace-accent);
+  --assistant-error: var(--dark-absent, #a3373f);
 }

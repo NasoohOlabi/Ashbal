@@ -38,7 +38,7 @@ services:
           psql "$${DATABASE_URL}" -X -q -1 -v ON_ERROR_STOP=1 -f -
 
   web:
-    image: rust:1.93-bookworm
+    image: rust:1.95-bookworm
     working_dir: /app
     depends_on:
       migrate:
@@ -53,6 +53,9 @@ services:
       CARGO_BUILD_JOBS: '4'
     volumes:
       - ./rust-common:/app/rust-common:ro
+      - ./sites:/app/sites:ro
+      - ./shared:/app/shared:ro
+      - ./rust-agent:/app/rust-agent:ro
       - ./rust-sync:/app/rust-sync:ro
       - ./public:/app/public:ro
       - cargo-registry:/usr/local/cargo/registry
@@ -76,6 +79,8 @@ services:
       - '127.0.0.1:5173:5173'
     volumes:
       - ./src:/app/src:ro
+      - ./sites:/app/sites:ro
+      - ./scripts/site.ts:/app/scripts/site.ts:ro
       - ./shared:/app/shared:ro
       - ./public:/app/public:ro
       - ./patches:/app/patches:ro

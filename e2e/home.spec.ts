@@ -1,4 +1,4 @@
-import { offlineCheckpoint } from './offlineCheckpoint'
+import { offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { clickAccountAction } from './profileActions'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
@@ -13,7 +13,7 @@ test.describe('Default appearance', () => {
 
   test(
     'opens in light Arabic and remembers explicit Dark and English choices',
-    { tag: '@offline' },
+    { tag: ['@offline', '@landscape'] },
     async ({ page }) => {
       await page.route('**/api/auth/**', (route) => route.fulfill({ json: null }))
       await page.route('**/api/device-accounts', (route) =>
@@ -42,13 +42,28 @@ test.describe('Default appearance', () => {
       const theme = page.getByRole('combobox', { name: 'Color theme' })
       await theme.selectOption('dark')
       await page.emulateMedia({ colorScheme: 'light' })
+      // Interactive precedes the deferred app module. Capture the shell that
+      // paints while that module is still being restored from the device.
+      await page.addInitScript(() => {
+        document.addEventListener('readystatechange', () => {
+          if (document.readyState !== 'interactive') return
+          const root = document.documentElement
+          root.dataset.initialAppearance = [root.lang, root.dir, root.dataset.theme].join('/')
+        })
+      })
       await page.reload()
+      await expect(html).toHaveAttribute('data-initial-appearance', 'en/ltr/dark')
       await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
       await expect(html).toHaveAttribute('lang', 'en')
       await expect(html).toHaveAttribute('dir', 'ltr')
       await expect(html).toHaveAttribute('data-theme', 'dark')
       await expect(theme).toHaveValue('dark')
-      await offlineCheckpoint(page, 'public')
+      if (await offlineCheckpoint(page, 'public')) {
+        await page.reload()
+        await expect(html).toHaveAttribute('data-initial-appearance', 'en/ltr/dark')
+        await expect(html).toHaveAttribute('data-theme', 'dark')
+        await reconnect(page)
+      }
       await page.goto('/')
       await expect(html).toHaveAttribute('data-theme', 'dark')
       await expect(home).not.toHaveCSS('background-color', lightBackground)
@@ -56,7 +71,7 @@ test.describe('Default appearance', () => {
   )
 })
 
-async function mobileLayout(page: Page) {
+async function mobileLayout(page: Page, screen?: 'sign-in') {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   )
@@ -81,13 +96,27 @@ async function mobileLayout(page: Page) {
       ),
     )
     .toEqual([])
-  expect(
-    await page
-      .locator('input:visible:not([type=checkbox]), select:visible, textarea:visible')
-      .evaluateAll((elements) =>
-        elements.every((element) => parseFloat(getComputedStyle(element).fontSize) >= 16),
-      ),
-  ).toBe(true)
+  const fields = page.locator(
+    'input:visible:not([type=checkbox]), select:visible, textarea:visible',
+  )
+  // A guest session recheck can replace the form between locating and measuring its fields.
+  await expect
+    .poll(() =>
+      fields.evaluateAll((elements, signIn) => {
+        if (signIn) {
+          for (const id of ['sign-in-phone', 'current-password']) {
+            if (!elements.some((element) => element.id === id)) return [{ missing: id }]
+          }
+        }
+        return elements.flatMap((element) => {
+          const fontSize = getComputedStyle(element).fontSize
+          return parseFloat(fontSize) >= 16
+            ? []
+            : [{ field: element.id || element.getAttribute('aria-label'), fontSize }]
+        })
+      }, screen === 'sign-in'),
+    )
+    .toEqual([])
 }
 
 const dawnJourney = {
@@ -270,7 +299,7 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
   await expect(chartCard).toHaveCount(0)
   await expect(page.locator('main')).not.toContainText(/notebook/i)
   await expect(page.getByText('v0.1.0 · In development')).toHaveCount(0)
-  await mobileLayout(page)
+  await mobileLayout(page, 'sign-in')
   await page.goBack()
   await expect(page.locator('.ashbal-home')).toBeVisible()
   await expect(page).not.toHaveURL(/page=app/)
@@ -291,7 +320,7 @@ test('public Ashbal homepage is bilingual, phone friendly and separate from the 
   await expect(page.getByRole('heading', { name: 'تسجيل الدخول', exact: true })).toBeVisible()
   await expect(page.locator('main')).not.toContainText('دفتر')
   await expect(page.getByText('v0.1.0 · قيد التطوير')).toHaveCount(0)
-  await mobileLayout(page)
+  await mobileLayout(page, 'sign-in')
   await page.screenshot({
     path: `.artifacts/ashbal-final/app-phone-${testInfo.project.name}.png`,
     fullPage: true,
@@ -363,7 +392,7 @@ test('phone sign-in fits both languages and themes', async ({ page }, testInfo) 
         if (!primary || !field) throw new Error('Missing sign-in controls')
         expect(primary.width).toBeCloseTo(field.width, 0)
         expect(primary.height).toBeGreaterThanOrEqual(44)
-        await mobileLayout(page)
+        await mobileLayout(page, 'sign-in')
         await page.screenshot({
           path: `.artifacts/verification/sign-in-${language}-${colorScheme}-${width}-${testInfo.project.name}.png`,
         })
@@ -417,23 +446,60 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
   const secondStation = card.locator('[data-journey-station="1"]')
   const lastStation = card.locator('[data-journey-station="2"]')
   await expect(lastStation).toHaveAttribute('data-open', 'false')
-  await firstStation.locator('rect').scrollIntoViewIfNeeded()
+  const chartHeight = () =>
+    card.locator('.dawn-journey-chart').evaluate((svg) => svg.getBoundingClientRect().height)
+  const initialHeight = await chartHeight()
+  if (testInfo.project.name === 'mobile') {
+    await firstStation
+      .locator('rect')
+      .evaluate((platform) => platform.scrollIntoView({ block: 'end', behavior: 'instant' }))
+    await expect(dots.and(card.locator('[data-status="first"][data-stop="0"]'))).toHaveCount(7)
+    await expect(secondStation).toHaveAttribute('data-open', 'false')
+    await secondStation
+      .locator('rect')
+      .evaluate((platform) => platform.scrollIntoView({ block: 'end', behavior: 'instant' }))
+  } else {
+    await firstStation.locator('rect').scrollIntoViewIfNeeded()
+  }
   await expect(secondStation).toHaveAttribute('data-open', 'true')
   await expect(dots.and(card.locator('[data-stop="1"]'))).toHaveCount(0)
-  if (testInfo.project.name === 'mobile')
-    await secondStation.locator('rect').scrollIntoViewIfNeeded()
+  if (testInfo.project.name === 'mobile') {
+    const arriving = dots.and(card.locator('[data-stop="1"]'))
+    await expect
+      .poll(() =>
+        arriving
+          .first()
+          .evaluate((dot) =>
+            dot
+              .getAnimations()
+              .some(
+                (animation) =>
+                  animation instanceof CSSTransition &&
+                  animation.transitionProperty === 'transform',
+              ),
+          ),
+      )
+      .toBe(true)
+    await expect(arriving).toHaveCount(7)
+    await expect(lastStation).toHaveAttribute('data-open', 'false')
+    await lastStation.locator('rect').scrollIntoViewIfNeeded()
+  }
   await expect(lastStation).toHaveAttribute('data-open', 'true', { timeout: 15_000 })
-  if (testInfo.project.name === 'mobile') await lastStation.locator('rect').scrollIntoViewIfNeeded()
   await expect(dots.and(card.locator('[data-status="streak"]'))).toHaveCount(3)
   await expect(dots.and(card.locator('[data-status="held"][data-stop="0"]'))).toHaveCount(2)
   await expect(dots.and(card.locator('[data-status="held"][data-stop="1"]'))).toHaveCount(2)
   await expect(dots.and(card.locator('[data-status="returned"][data-stop="2"]'))).toHaveCount(1)
   const replay = card.getByRole('button', { name: 'Replay attendance journey' })
   await expect(replay).toBeVisible()
+  expect(await chartHeight()).toBe(initialHeight)
   const totals = card.locator('.dawn-journey-count')
+  const gains = card.locator('.dawn-journey-gain')
   const losses = card.locator('.dawn-journey-loss')
   await expect(totals).toHaveText(['7 present', '7 present', '7 present'])
+  await expect(gains).toHaveText(['+3 joined', '+2 joined'])
   await expect(losses).toHaveText(['Lost 2', 'Lost 2'])
+  await expect(card.locator('.dawn-journey-legend li')).toHaveCount(5)
+  await expect(card.locator('.dawn-journey-stats')).toContainText('11')
   const [first, second, gap, secondDate] = await Promise.all([
     totals.nth(0).boundingBox(),
     totals.nth(1).boundingBox(),
@@ -451,10 +517,41 @@ test('homepage attendance journey reveals each stop before advancing anonymous d
   await card.screenshot({
     path: `.artifacts/verification/home-journey-final-${testInfo.project.name}.png`,
   })
+  await firstStation.locator('.dawn-journey-station-trigger').click()
+  await expect(firstStation).toHaveAttribute('data-current', 'true')
+  await expect(dots.and(card.locator('[data-stop="0"]'))).toHaveCount(7)
+  await lastStation.locator('.dawn-journey-station-trigger').click()
+  await expect(lastStation).toHaveAttribute('data-current', 'true')
   await replay.click()
   await expect(lastStation).toHaveAttribute('data-open', 'false')
+  expect(await chartHeight()).toBe(initialHeight)
   await card.getByRole('button', { name: 'Stop attendance journey' }).click()
   await expect(lastStation).toHaveAttribute('data-open', 'false')
+})
+
+test('phone attendance journey catches up when a scroll skips earlier dates', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'The phone timeline scrolls between dates.')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
+    route.fulfill({ json: dawnJourney }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'العربية', exact: true }).click()
+  const card = page.locator(journeySelector)
+  const first = card.locator('[data-journey-station="0"] rect')
+  const last = card.locator('[data-journey-station="2"] rect')
+  await last.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await expect(first).not.toBeInViewport()
+  await expect(last).toBeInViewport()
+  await expect(card.locator('[data-journey-station="2"]')).toHaveAttribute('data-open', 'true')
+  await expect(card.locator('[data-journey-dot][data-stop="1"]')).toHaveCount(0)
+  await expect(card.locator('[data-journey-dot][data-stop="2"]')).toHaveCount(7)
+  await expect(card.getByRole('button', { name: 'إعادة تشغيل مسار الحضور' })).toBeVisible()
+  await first.scrollIntoViewIfNeeded()
+  await expect(card.locator('[data-journey-dot][data-status="held"][data-stop="0"]')).toHaveCount(2)
+  await card.screenshot({ path: testInfo.outputPath('dawn-scroll-arabic.png') })
 })
 
 test('reduced motion steps the attendance journey without automatic playback', async ({ page }) => {
@@ -467,6 +564,7 @@ test('reduced motion steps the attendance journey without automatic playback', a
   const next = card.getByRole('button', { name: 'Next attendance date' })
   const totals = card.locator('[data-journey-station][data-open="true"] .dawn-journey-count')
   const losses = card.locator('.dawn-journey-loss')
+  await card.locator('[data-journey-station="0"] rect').scrollIntoViewIfNeeded()
   await expect(totals).toHaveText(['7 present'])
   await expect(losses).toHaveCount(0)
   await next.click()
@@ -475,6 +573,82 @@ test('reduced motion steps the attendance journey without automatic playback', a
   await next.click()
   await expect(totals).toHaveText(['7 present', '7 present', '8 present'])
   await expect(losses).toHaveText(['Lost 2', 'Lost 2'])
+})
+
+test('attendance journey ranks each date by days attended so far', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
+    route.fulfill({
+      json: {
+        dates: [...dawnJourney.dates, '2026-11-09', '2026-11-10'],
+        patterns: { '11111': 4, '10101': 5, '00011': 2, '00001': 2, '10000': 1 },
+      },
+    }),
+  )
+  await page.goto('/')
+  const card = page.locator(journeySelector)
+  const present = card.locator('[data-journey-dot][data-stop="4"]')
+  const languageSwitch = page.getByRole('group', { name: 'Language / اللغة' })
+  for (const language of ['English', 'العربية']) {
+    const ar = language === 'العربية'
+    if (ar) await languageSwitch.getByRole('button', { name: language, exact: true }).click()
+    for (const viewport of [
+      { width: 1440, height: 1040 },
+      { width: 320, height: 720 },
+      { width: 800, height: 360 },
+    ]) {
+      await page.setViewportSize(viewport)
+      await expect(card.locator('svg[data-journey-orientation]')).toHaveAttribute(
+        'data-journey-orientation',
+        viewport.width === 320 ? 'vertical' : 'horizontal',
+      )
+      const stations = card.locator('[data-journey-station]')
+      await stations.first().getByRole('button').click()
+      await expect(stations.first()).toHaveAttribute('data-current', 'true')
+      const cardHeight = () => card.evaluate((element) => element.getBoundingClientRect().height)
+      const initialHeight = await cardHeight()
+      for (let day = 1; day < 5; day++) {
+        await card
+          .getByRole('button', { name: ar ? 'تاريخ الحضور التالي' : 'Next attendance date' })
+          .click()
+        await expect(stations.nth(day)).toHaveAttribute('data-current', 'true')
+        expect(await cardHeight()).toBe(initialHeight)
+      }
+      await expect(stations.nth(0).locator('.dawn-journey-platform')).toHaveCount(1)
+      await expect(stations.nth(1).locator('.dawn-journey-platform')).toHaveCount(0)
+      await expect(stations.nth(1).locator('.dawn-journey-count')).toHaveText(
+        ar ? '٤ حاضرًا' : '4 present',
+      )
+      await expect(stations.nth(2).locator('.dawn-journey-platform')).toHaveCount(0)
+      await expect(stations.nth(3).locator('.dawn-journey-platform')).toHaveCount(0)
+      await expect(stations.nth(4).locator('.dawn-journey-platform')).toHaveCount(1)
+      if (viewport.width === 320) {
+        const [first, second, third] = await stations
+          .locator('.dawn-journey-date')
+          .evaluateAll((dates) => dates.map((date) => date.getBoundingClientRect().y))
+        expect(third - second).toBeLessThan((second - first) / 2)
+      }
+      const positions = await present.evaluateAll((dots) =>
+        dots.map((dot) => {
+          if (!(dot instanceof SVGGraphicsElement)) throw new Error('Expected an SVG dot')
+          const { e: x, f: y } = dot.transform.baseVal.getItem(0).matrix
+          return { x, y, status: dot.getAttribute('data-status') }
+        }),
+      )
+      const ordered = positions.sort((a, b) => a.y - b.y || (ar ? b.x - a.x : a.x - b.x))
+      expect(ordered.map(({ status }) => status)).toEqual([
+        ...Array.from({ length: 4 }, () => 'streak'),
+        ...Array.from({ length: 5 }, () => 'returned'),
+        'repeat',
+        'repeat',
+        'first',
+        'first',
+      ])
+      await card.screenshot({
+        path: testInfo.outputPath(`journey-rank-${ar ? 'ar' : 'en'}-${viewport.width}.png`),
+      })
+    }
+  }
 })
 
 test('signed-in homepage uses the same anonymous attendance journey', async ({ page, context }) => {
@@ -506,6 +680,7 @@ test('signed-in homepage uses the same anonymous attendance journey', async ({ p
   await expect(journey.locator('[data-journey-dot]')).toHaveCount(3)
   await expect(journey.locator('[data-journey-dot][role="button"]')).toHaveCount(0)
   await expect(journey.getByRole('button', { name: 'Download attendance video' })).toHaveCount(0)
+  await expect(journey.getByRole('button', { name: 'Missed report', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Go to app' })).toBeVisible()
   expect(oldEndpoints).toEqual([])
 })
@@ -600,6 +775,133 @@ test('administrator can open one Dawn student and session changes clear private 
   await expect(page.getByText(name, { exact: true })).toHaveCount(0)
   await expect(interactive).toHaveCount(0)
   await expect(chart.locator('[data-journey-dot]')).toHaveCount(2)
+})
+
+test('administrator can download the Dawn missed report by date', async ({ page }, testInfo) => {
+  const arabic = testInfo.project.name === 'mobile'
+  if (arabic) await page.setViewportSize({ width: 320, height: 568 })
+  await page.addInitScript(
+    (language) => localStorage.setItem('halaqa-language-preference', language),
+    arabic ? 'ar' : 'en',
+  )
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { teacher } = await mockSyntheticNotebook(page)
+  const dates = ['2026-11-04', '2026-11-05', ...dawnJourney.dates]
+  const [first, , gap, unavailable, latest] = dates
+  const lingering = {
+    name: arabic ? 'طالب غائب تجريبي' : 'Synthetic student still away',
+    group: arabic ? 'الحلقة التجريبية الأولى' : 'Synthetic first group',
+  }
+  const returning = {
+    name: arabic ? 'طالب عائد تجريبي' : 'Synthetic returning student',
+    group: null,
+  }
+  const missedRequests: string[] = []
+  await page.route('**/api/public/dawn-attendance-journey', (route) =>
+    route.fulfill({ json: { dates, patterns: { '10000': 1, '11001': 1, '11111': 1 } } }),
+  )
+  await page.route('**/api/admin/dawn-attendance-journey**', async (route) => {
+    const request = route.request()
+    expect(request.method()).toBe('GET')
+    expect(await request.headerValue('x-user-id')).toBe(teacher.id)
+    const date = new URL(request.url()).searchParams.get('missedDate')
+    if (date === null) {
+      return route.fulfill({
+        json: {
+          dates,
+          students: [
+            { id: 'c0000000-0000-4000-8000-000000000001', pattern: '10000' },
+            { id: 'c0000000-0000-4000-8000-000000000002', pattern: '11001' },
+            { id: 'c0000000-0000-4000-8000-000000000003', pattern: '11111' },
+          ],
+        },
+      })
+    }
+    missedRequests.push(date)
+    const reportByDate = {
+      [latest]: [lingering],
+      [gap]: [lingering, returning],
+      [first]: [],
+    }
+    return route.fulfill({ json: { students: reportByDate[date] ?? null } })
+  })
+
+  await page.goto('/')
+  const title = arabic ? 'تقرير الغياب' : 'Missed report'
+  const trigger = page.locator(journeySelector).getByRole('button', { name: title, exact: true })
+  await expect(trigger).toBeVisible()
+  expect(missedRequests).toEqual([])
+  await trigger.click()
+  const report = page.getByRole('dialog', { name: title })
+  const date = report.getByRole('combobox', { name: arabic ? 'تاريخ الحضور' : 'Attendance date' })
+  await expect(date).toHaveValue(latest)
+  expect(
+    await date
+      .locator('option')
+      .evaluateAll((options) =>
+        options
+          .flatMap((option) => (option instanceof HTMLOptionElement ? [option.value] : []))
+          .sort(),
+      ),
+  ).toEqual(dates)
+  await expect(report.getByText(lingering.name, { exact: true })).toBeVisible()
+  await expect(report.getByText(lingering.group, { exact: true })).toBeVisible()
+  await expect(report.getByText(returning.name, { exact: true })).toHaveCount(0)
+
+  await date.selectOption(gap)
+  await expect(report.getByText(returning.name, { exact: true })).toBeVisible()
+  if (arabic) await mobileLayout(page)
+  await testInfo.attach('dawn-missed-report', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  const save = report.getByRole('button', {
+    name: arabic ? 'تنزيل تقرير الغياب' : 'Download missed report',
+    exact: true,
+  })
+  const [download] = await Promise.all([page.waitForEvent('download'), save.click()])
+  expect(download.suggestedFilename()).toBe(`missed-report-${gap}.png`)
+  const path = await download.path()
+  const png = await readFile(path)
+  expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+  expect(png.readUInt32BE(16)).toBeGreaterThanOrEqual(800)
+  expect(png.readUInt32BE(20)).toBeGreaterThan(200)
+  await testInfo.attach('synthetic-missed-report', { path, contentType: 'image/png' })
+
+  await date.selectOption(unavailable)
+  await expect(report.getByRole('status')).toContainText(
+    arabic
+      ? 'لم يعد هذا التاريخ ضمن مسار الحضور.'
+      : 'This date is no longer in the attendance journey.',
+  )
+  await expect(save).toBeDisabled()
+  await date.selectOption(first)
+  await expect(
+    report.getByText(arabic ? 'لم نفتقد أي طالب في هذا التاريخ.' : 'No students missed this date.'),
+  ).toBeVisible()
+  await expect(save).toBeDisabled()
+  await expect(report.getByText(lingering.name, { exact: true })).toHaveCount(0)
+  await expect(report.getByText(returning.name, { exact: true })).toHaveCount(0)
+  await date.selectOption(latest)
+  await expect(report.getByText(lingering.name, { exact: true })).toBeVisible()
+  expect(missedRequests).toEqual([latest, gap, unavailable, first, latest])
+
+  await mockSyntheticNotebook(page, {
+    role: 'teacher',
+    userId: '10000000-0000-4000-8000-000000000002',
+  })
+  const accountLoaded = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/me',
+  )
+  await page.evaluate(() => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'halaqa-session-change' }))
+  })
+  await accountLoaded
+  await expect(trigger).toHaveCount(0)
+  await expect(report).toHaveCount(0)
+  await expect(page.getByText(lingering.name, { exact: true })).toHaveCount(0)
+  await expect(page.locator(`${journeySelector} [data-journey-dot]`)).toHaveCount(3)
+  expect(missedRequests).toEqual([latest, gap, unavailable, first, latest])
 })
 
 test('administrator can export more dates than the homepage shows', async ({ page }, testInfo) => {
@@ -713,86 +1015,34 @@ for (const { language, width, home, app, studentAccess } of [
 }
 
 test(
-  'plays the three public dawn animations on demand and keeps their stills on failure',
+  'shows exactly three public Dawn honor roll cards when milestone data is unavailable',
   { tag: '@offline' },
   async ({ page }) => {
-    const motionRequests: string[] = []
-    page.on('request', (request) => {
-      if (request.url().endsWith('-motion.webp')) motionRequests.push(request.url())
+    await page.route('**/api/public/dawn-milestones?periods=1', (route) => {
+      return route.fulfill({ json: { all: { dates: [], students: [] }, periods: [] } })
     })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/')
-    const section = page.getByRole('region', { name: 'Between dawn gatherings' })
-    const titles = [
-      'We continue from here',
-      'The tower of steady practice',
-      'There’s a place for you',
-    ]
-    const artwork = ['kite', 'tower', 'tea']
+    const section = page.getByRole('region', { name: 'Dawn milestone posters' })
+    const titles = ['The tower of steady practice', 'The lantern arch', 'The open gate']
     await expect(section.getByRole('heading', { level: 3 })).toHaveText(titles)
-    await expect(section.locator('input, form')).toHaveCount(0)
-
-    for (const [index, title] of titles.entries()) {
-      const card = section
-        .getByRole('article')
-        .filter({ has: page.getByRole('heading', { name: title }) })
-      const image = card.getByRole('img')
-      await image.scrollIntoViewIfNeeded()
-      await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}\\.webp$`))
-      await expect
-        .poll(() =>
-          image.evaluate((element) =>
-            element instanceof HTMLImageElement ? element.naturalWidth : 0,
-          ),
-        )
-        .toBe(680)
-    }
-    expect(motionRequests).toEqual([])
-
-    for (const [index, title] of titles.entries()) {
-      const card = section
-        .getByRole('article')
-        .filter({ has: page.getByRole('heading', { name: title }) })
-      const image = card.getByRole('img')
-      const play = card.getByRole('button', { name: `Play animation for «${title}»` })
-      const [response] = await Promise.all([
-        page.waitForResponse((response) =>
-          response.url().endsWith(`/${artwork[index]}-motion.webp`),
-        ),
-        play.press('Enter'),
-      ])
-      expect(response.ok()).toBe(true)
-      expect(response.headers()['content-type']).toContain('image/webp')
-      await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}-motion\\.webp$`))
-      const stop = card.getByRole('button', { name: `Stop animation for «${title}»` })
-      await expect(stop).toBeFocused()
-      await stop.press('Enter')
-      await expect(image).toHaveAttribute('src', new RegExp(`/${artwork[index]}\\.webp$`))
-    }
-    expect(motionRequests.map((url) => new URL(url).pathname.split('/').pop())).toEqual(
-      artwork.map((key) => `${key}-motion.webp`),
-    )
-
-    await page.route('**/brand/ashbal/dawn-callouts/kite-motion.webp', (route) => route.abort())
+    const cards = section.getByRole('article')
+    await expect(cards).toHaveCount(3)
+    await expect(section.getByRole('listitem')).toHaveCount(0)
     await offlineCheckpoint(page, 'public')
-    const kitePlay = section.getByRole('button', {
-      name: 'Play animation for «We continue from here»',
-    })
-    await kitePlay.click()
-    await expect(kitePlay).toBeVisible()
-    await expect(section.getByRole('img').first()).toHaveAttribute('src', /\/kite\.webp$/)
+
+    await expect(section.locator('svg [data-dawn-lamp]')).toHaveCount(30)
+    await expect(section.getByRole('button', { name: 'Pause lantern animation' })).toBeHidden()
 
     await page.setViewportSize({ width: 320, height: 740 })
     await page.getByRole('button', { name: 'العربية', exact: true }).click()
-    const arabic = page.getByRole('region', { name: 'بين لقاءات الفجر' })
+    const arabic = page.getByRole('region', { name: 'لوحات إنجاز رجال الفجر' })
     await expect(arabic.getByRole('heading', { level: 3 })).toHaveText([
-      'من هنا نكمل',
       'برج المواظبة',
-      'مكانك بيننا',
+      'قوس الفوانيس',
+      'البوابة المفتوحة',
     ])
-    await expect(
-      arabic.getByRole('button', { name: 'تشغيل الحركة في «من هنا نكمل»' }),
-    ).toBeVisible()
+    await expect(arabic.getByText('مستويات الحضور والالتزام')).toBeVisible()
     await mobileLayout(page)
   },
 )

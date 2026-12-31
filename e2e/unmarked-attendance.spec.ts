@@ -76,9 +76,9 @@ test(
 
     // The final row used to clamp the document scroll when the list shrank in one frame.
     const last = attendance(23)
-    const absent = last.getByRole('button', { name: ar ? 'غائب' : 'absent' })
-    await absent.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
-    const bottom = await absent.evaluate(async (button) => {
+    const lastPresent = last.getByRole('button', { name: ar ? 'حاضر' : 'present' })
+    await lastPresent.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const bottom = await lastPresent.evaluate(async (button) => {
       if (!(button instanceof HTMLButtonElement)) throw new Error('Missing attendance button')
       const started = performance.now()
       const scroll = window.scrollY
@@ -96,7 +96,7 @@ test(
       true,
     )
 
-    const another = attendance(11).getByRole('button', { name: ar ? 'غائب' : 'absent' })
+    const another = attendance(11).getByRole('button', { name: ar ? 'حاضر' : 'present' })
     await another.click()
     await expect(another).toHaveAttribute('aria-pressed', 'true')
     const cleared = page.waitForResponse((response) => {

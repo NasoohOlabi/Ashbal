@@ -16,6 +16,11 @@ const arabic = {
   Summary: 'الملخص',
   'History & corrections': 'السجل والتصحيحات',
   'Find a student': 'ابحث عن طالب',
+  'Not enrolled': 'غير المسجلين',
+  'Enroll and mark Present': 'تسجيل الطالب وإثبات حضوره',
+  'Enrolling and marking Present…': 'جارٍ تسجيل الطالب وإثبات حضوره…',
+  'Could not enroll and mark Present. Try again.': 'تعذّر تسجيل الطالب وإثبات حضوره. حاول مرة أخرى.',
+  'Student enrolled and marked Present.': 'تم تسجيل الطالب وإثبات حضوره.',
   'Name / اسم الطالب': 'اسم الطالب',
   Group: 'المجموعة',
   'All groups': 'كل المجموعات',
@@ -95,6 +100,7 @@ const arabic = {
   'Five accounts are signed in. Sign out of one to add another.':
     'تم تسجيل الدخول إلى خمسة حسابات. سجّل الخروج من أحدها لإضافة حساب آخر.',
   'Sign in to another account': 'تسجيل الدخول إلى حساب آخر',
+  'Connect to the internet to sign in.': 'اتصل بالإنترنت لتسجيل الدخول.',
   'The authentication service is unavailable. Please try again.':
     'خدمة المصادقة غير متاحة. حاول مجدداً.',
   'Could not load your teacher account. Please try again.': 'تعذر تحميل حساب المعلم. حاول مجدداً.',
@@ -107,6 +113,7 @@ const arabic = {
   'Your session changed. Please sign in again.': 'تغيرت جلستك. سجّل الدخول مجدداً.',
   'This record is outside the active student roster.': 'هذا السجل خارج قائمة الطلاب النشطين.',
   'The request failed.': 'فشل الطلب.',
+  'Could not refresh the global default.': 'تعذّر تحديث الدورة الافتراضية للجميع.',
   'Offline access expired. Connect and sign in again.':
     'انتهت صلاحية الوصول دون اتصال. اتصل بالإنترنت وسجّل الدخول مجدداً.',
   'Your account has read-only access.': 'حسابك للقراءة فقط.',

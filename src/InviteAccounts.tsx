@@ -1,14 +1,14 @@
 import { WorkspaceBackButton } from './WorkspaceBackButton'
-import { Copy } from 'lucide-react'
+import { Copy, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { z } from 'zod'
-import { NeonRequestError, request } from './neon'
+import { getNotebookView, NeonRequestError, request } from './neon'
 import {
   invitationMessage,
   invitationRequestSchema,
   invitationResponseSchema,
 } from '../shared/invitations'
-import type { StudentNameIssue } from '../shared/neon'
+import type { Course, StudentNameIssue } from '../shared/neon'
 import { normalizeNameKey } from '../shared/studentNameKey'
 import {
   hasActiveDuplicate,
@@ -21,7 +21,7 @@ import { pointDigits } from './pointPages'
 
 const personSchema = invitationRequestSchema.shape.people.element
 type Person = z.infer<typeof personSchema>
-type Invitation = z.infer<typeof invitationResponseSchema>['invitations'][number]
+export type Invitation = z.infer<typeof invitationResponseSchema>['invitations'][number]
 type InviteState =
   | { kind: 'editing' }
   | { kind: 'sending' }
@@ -141,10 +141,10 @@ export function InviteAccounts({
         <h3 className="text-lg font-semibold">{ar ? 'تم إنشاء الحساب' : 'Account created'}</h3>
         <p className="muted">
           {ar
-            ? 'أرسل الرسالة إلى صاحب الحساب بشكل خاص. ستختفي كلمة المرور عند مغادرة هذه الصفحة.'
-            : 'Send this message privately to the account holder. The password disappears when you leave this page.'}
+            ? 'أرسل الرابط إلى صاحب الحساب بشكل خاص. يمكن استخدامه مرة واحدة.'
+            : 'Send the link privately to the account holder. It can be used once.'}
         </p>
-        <CopyableInvitation invitation={state.invitation} ar={ar}>
+        <CopyableInvitation invitation={state.invitation} ar={ar} userId={userId}>
           <WorkspaceBackButton label={backLabel} onClick={done} />
         </CopyableInvitation>
       </div>
@@ -157,6 +157,7 @@ export function InviteAccounts({
           <label>
             {ar ? 'الاسم الأول' : 'First name'}
             <input
+              placeholder={ar ? 'أدخل الاسم الأول' : 'Enter first name'}
               ref={firstNameField}
               dir="auto"
               maxLength={49}
@@ -170,6 +171,7 @@ export function InviteAccounts({
           <label>
             {ar ? 'اسم العائلة' : 'Last name'}
             <input
+              placeholder={ar ? 'أدخل اسم العائلة' : 'Enter last name'}
               dir="auto"
               maxLength={49}
               value={lastName}
@@ -183,6 +185,7 @@ export function InviteAccounts({
             <label>
               {ar ? 'اسم الأب' : 'Father’s name'}
               <input
+                placeholder={ar ? 'أدخل اسم الأب' : 'Enter father’s name'}
                 ref={fatherField}
                 required={needsFather}
                 dir="auto"
@@ -199,6 +202,7 @@ export function InviteAccounts({
             <label>
               {ar ? 'سنة الميلاد' : 'Birth year'}
               <input
+                placeholder="2012"
                 ref={birthYearField}
                 required
                 inputMode="numeric"
@@ -231,6 +235,7 @@ export function InviteAccounts({
           <label>
             {ar ? 'رقم الهاتف' : 'Phone number'}
             <input
+              placeholder="09xx xxx xxx"
               type="tel"
               dir="ltr"
               value={phone}
@@ -290,8 +295,8 @@ export function InviteAccounts({
         <>
           <p role="alert">
             {ar
-              ? 'تعذر تأكيد النتيجة. ربما أُنشئ الحساب. عد إلى الحسابات وتحقق منه قبل المحاولة مجدداً، وأعد تعيين كلمة المرور عند الحاجة.'
-              : 'The result could not be confirmed. The account may have been created. Return to Accounts and check before trying again. Reset the password if needed.'}
+              ? 'تعذّر تأكيد النتيجة. أعد المحاولة بأمان لاستعادة رابط الدعوة.'
+              : 'The result could not be confirmed. Retry safely to recover the invitation link.'}
           </p>
           <button type="button" className="secondary" onClick={() => void submit(state.person)}>
             {ar ? 'إعادة المحاولة بأمان' : 'Retry safely'}
@@ -311,22 +316,45 @@ export function InviteAccounts({
 export function CopyableInvitation({
   invitation,
   ar,
+  userId,
   children,
 }: {
-  invitation: Invitation
+  invitation: Invitation | { firstName: string; lastName: string; role: 'guardian'; code: string }
   ar: boolean
+  userId?: string
   children?: ReactNode
 }) {
+  const courseCatalogUser = invitation.role === 'teacher' ? userId : undefined
+  const retryLabel = ar ? 'إعادة تحميل الدورات' : 'Reload courses'
+  const [courseCatalog, setCourseCatalog] = useState<Course[] | 'error'>()
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [courseId, setCourseId] = useState('')
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'manual'>('idle')
   const messageField = useRef<HTMLTextAreaElement>(null)
-  const text = invitationMessage(invitation, ar, window.location.origin)
+  const courses = Array.isArray(courseCatalog) ? courseCatalog : []
+  const selectedCourse = courses.find((course) => course.id === courseId)
+  const text = invitationMessage(invitation.code, ar, window.location.origin, selectedCourse?.id)
+
+  useEffect(() => {
+    if (!courseCatalogUser) return
+    const controller = new AbortController()
+    void getNotebookView(courseCatalogUser, { kind: 'catalog' }, controller.signal)
+      .then(({ courses }) => {
+        if (!controller.signal.aborted) setCourseCatalog(courses.filter((course) => course.open))
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCourseCatalog('error')
+      })
+    return () => controller.abort()
+  }, [courseCatalogUser, loadAttempt])
+
   async function copyMessage() {
     try {
       await navigator.clipboard.writeText(text)
-      setCopyStatus('copied')
+      if (messageField.current?.value === text) setCopyStatus('copied')
     } catch {
       const field = messageField.current
-      if (!field) return
+      if (!field || field.value !== text) return
       field.focus({ preventScroll: true })
       field.select()
       setCopyStatus('manual')
@@ -334,11 +362,51 @@ export function CopyableInvitation({
   }
   return (
     <div className="invite-result">
+      {courseCatalogUser && (
+        <div className="space-y-2">
+          <label className="max-w-xs">
+            {ar ? 'الدورة الافتراضية' : 'Default course'}
+            <select
+              disabled={!Array.isArray(courseCatalog)}
+              value={selectedCourse?.id ?? ''}
+              onChange={(event) => {
+                setCourseId(event.target.value)
+                setCopyStatus('idle')
+              }}
+            >
+              <option value="">{ar ? 'بلا تحديد دورة' : 'No course selected'}</option>
+              {courses.map((course) => (
+                <option key={course.id} value={course.id} dir="auto">
+                  {course.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {courseCatalog === undefined && (
+            <p role="status">{ar ? 'جارٍ تحميل الدورات…' : 'Loading courses…'}</p>
+          )}
+          {courseCatalog === 'error' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="alert">{ar ? 'تعذّر تحميل الدورات.' : 'Could not load courses.'}</p>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={retryLabel}
+                title={retryLabel}
+                onClick={() => {
+                  setCourseCatalog(undefined)
+                  setLoadAttempt((attempt) => attempt + 1)
+                }}
+              >
+                <RefreshCw size={20} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       <label>
         <span>
-          <bdi>
-            {invitation.firstName} {invitation.lastName}
-          </bdi>
+          <bdi>{[invitation.firstName, invitation.lastName].filter(Boolean).join(' ')}</bdi>
         </span>
         <textarea
           className="invite-message"

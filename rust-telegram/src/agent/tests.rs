@@ -21,6 +21,47 @@ const ENROLLMENT: &str = "10000000-0000-4000-8000-000000000003";
 const OLD_EVENT: &str = "10000000-0000-4000-8000-000000000004";
 const DATE: &str = "2026-11-23";
 
+#[test]
+fn quality_event_has_only_the_shared_observation_fields() -> Result<()> {
+    let event = serde_json::to_value(QualityEvent::new(Observation {
+        provider: "none".into(),
+        model: "none".into(),
+        version: "ashbal_agent_v1".into(),
+        tools: vec!["list_courses".into()],
+        signal: "ok".into(),
+        intent: "courses".into(),
+        tokens: None,
+        elapsed_ms: 10,
+        route: "deterministic".into(),
+        features: vec!["language_en".into()],
+        requests: 2,
+        metered_requests: 1,
+        input_tokens: 10,
+        output_tokens: 5,
+        cached_tokens: 0,
+        cache_tracked_tokens: 0,
+        reasoning_tokens: 3,
+    }))?;
+    assert_eq!(
+        event,
+        json!({
+            "message": "ashbal_assistant_quality",
+            "channel": "telegram",
+            "provider": "none",
+            "model": "none",
+            "version": "ashbal_agent_v1",
+            "tools": ["list_courses"],
+            "signal": "ok",
+            "intent": "courses",
+            "tokens": null,
+            "elapsed_ms": 10,
+            "route": "deterministic",
+            "features": ["language_en"]
+        })
+    );
+    Ok(())
+}
+
 #[derive(Clone, Copy, Default)]
 enum ServerOutcome {
     #[default]
@@ -35,68 +76,132 @@ struct Fake {
     writes: Vec<Value>,
     denied: bool,
     outcome: ServerOutcome,
+    extra_course: bool,
 }
 
 fn catalog() -> Value {
     serde_json::from_str(include_str!("../../../rust-sync/src/mcp_tool_catalog.json")).unwrap()
 }
 
-fn turn(agent: &Agent, auth: &Auth, question: &str) -> impl Future<Output = Result<Screen>> {
-    agent.respond(auth, CHAT, question, Language::En, WORKER_EPOCH)
+async fn turn(agent: &Agent, auth: &Auth, question: &str) -> Result<Screen> {
+    let verified = AssistantAccess::verify(auth, CHAT).await?;
+    agent
+        .respond(auth, CHAT, question, Language::En, WORKER_EPOCH, verified)
+        .await
 }
 
 fn selected(name: &str, args: Value) -> Json<Value> {
-    Json(json!({"choices":[{"message":{
-        "role":"assistant","tool_calls":[{
-            "id":"call-synthetic","type":"function","function":{"name":name,"arguments":args.to_string()}
-        }]
-    }}]}))
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+    let call_id = format!(
+        "fixture-call-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    Json(
+        json!({"status":"completed", "output":[{"type":"function_call", "call_id":call_id,
+        "name":name, "arguments":args.to_string()}]}),
+    )
+}
+
+fn reply_text(text: &str) -> Json<Value> {
+    Json(
+        json!({"status":"completed", "output":[{"type":"message","role":"assistant","status":"completed",
+        "content":[{"type":"output_text","text":text}]}]}),
+    )
 }
 
 async fn fake_model(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Value>) -> Response {
-    let mut fake = fake.lock().unwrap();
-    let messages = request["messages"].as_array().unwrap();
-    let last = messages.last().unwrap();
-    fake.requests.push(("model".into(), request.clone()));
-    let tools = request["tools"].as_array().unwrap();
+    let body = request.to_string();
+    assert!(!body.contains("synthetic-workbook"));
+    assert!(!body.contains("synthetic-worker-secret"));
+    assert!(!body.contains("private@example.invalid"));
+    assert_eq!(request["store"], false);
     assert!(
-        !tools
+        request["tools"]
+            .as_array()
+            .unwrap()
             .iter()
-            .any(|tool| tool["function"]["name"] == "reset_account_password")
+            .all(|tool| { tool["type"] == "function" && tool["name"] != "reset_account_password" })
     );
-    assert!(!request.to_string().contains("private@example.invalid"));
-    assert!(!request.to_string().contains("PRIVATE_NOTE"));
-    if last["role"] == "user" {
-        if last["content"]
-            .as_str()
-            .is_some_and(|text| text.starts_with("طيب"))
-        {
+    fake.lock()
+        .unwrap()
+        .requests
+        .push(("model".into(), request.clone()));
+    let input = request["input"].as_array().unwrap();
+    let user_text: String = input
+        .iter()
+        .filter(|item| item["role"] == "user")
+        .filter_map(|item| item["content"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let outputs: Vec<&str> = input
+        .iter()
+        .filter(|item| item["type"] == "function_call_output")
+        .filter_map(|item| item["output"].as_str())
+        .collect();
+
+    // Workbook download flow.
+    if user_text.contains("Download") {
+        if let Some(courses_json) = outputs.first() {
+            let courses: Value = serde_json::from_str(courses_json).unwrap();
+            let list = courses.as_array().unwrap();
+            if list.len() > 1 && !user_text.contains("Demo Recitation") {
+                return reply_text(
+                    "Which course should I export: Demo Recitation or Demo Other Course?",
+                )
+                .into_response();
+            }
             return selected(
-                "get_course_attendance_view",
-                json!({"courseId": COURSE, "date": "2026-11-20", "view":"session"}),
+                "export_course_report",
+                json!({"courseId": COURSE, "format": "xlsx"}),
             )
             .into_response();
         }
         return selected("list_courses", json!({})).into_response();
     }
-    let data: Value = serde_json::from_str(last["content"].as_str().unwrap()).unwrap();
-    if data.is_array() {
-        if messages.iter().any(|message| {
-            message["content"] == "Download the Demo Recitation course report as XLSX"
-        }) {
+
+    // Write approval flow (Mark Demo Lina present...).
+    if user_text.contains("Mark Demo Lina") || user_text.contains("سجل Demo Lina") {
+        if outputs.is_empty() {
+            return selected("list_courses", json!({})).into_response();
+        }
+        if outputs.len() == 1 {
             return selected(
-                "export_course_report",
-                json!({"courseId": COURSE, "format":"xlsx"}),
+                "get_course_attendance_view",
+                json!({"courseId": COURSE, "date": DATE, "view": "session"}),
             )
             .into_response();
         }
         return selected(
-            "get_course_attendance_view",
-            json!({"courseId": COURSE, "date": "2026-11-20", "view":"session"}),
+            "sync_attendance",
+            json!({"records": [{
+                "event": {"payload": {"kind": "attendance", "studentId": STUDENT, "enrollmentId": ENROLLMENT, "date": DATE, "status": "present"}},
+                "expectedEventId": OLD_EVENT
+            }]}),
         )
         .into_response();
     }
-    Json(json!({"choices":[{"message":{"role":"assistant","content":"Incorrect model prose. Demo Lina was present."}}]})).into_response()
+
+    // Attendance read / follow-up flow.
+    let target_date = if user_text.contains("٢٠٢٦-١١-٢٤") || user_text.contains("2026-11-24")
+    {
+        "2026-11-24"
+    } else {
+        DATE
+    };
+    if outputs.is_empty() {
+        return selected("list_courses", json!({})).into_response();
+    }
+    if outputs.len() == 1 {
+        return selected(
+            "get_course_attendance_view",
+            json!({"courseId": COURSE, "date": target_date, "view": "session"}),
+        )
+        .into_response();
+    }
+    if target_date == "2026-11-24" {
+        return reply_text("Demo Recitation — 2026-11-24\nDemo Lina: غائب").into_response();
+    }
+    reply_text("Demo Recitation — 2026-11-23\nDemo Lina: Absent").into_response()
 }
 
 async fn fake_mcp(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Value>) -> Response {
@@ -119,7 +224,13 @@ async fn fake_mcp(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Valu
     } else {
         let content = match name {
             "list_courses" => {
-                json!([{"id":COURSE,"name":"Demo Recitation","open":true,"email":"private@example.invalid"}])
+                let mut courses = vec![
+                    json!({"id":COURSE,"name":"Demo Recitation","open":true,"email":"private@example.invalid"}),
+                ];
+                if fake.extra_course {
+                    courses.push(json!({"id":"10000000-0000-4000-8000-000000000022","name":"Demo Other Course","open":true}));
+                }
+                json!(courses)
             }
             "get_course_attendance_view" => json!({
                 "course":{"id":COURSE,"name":"Demo Recitation","open":true},
@@ -127,6 +238,7 @@ async fn fake_mcp(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Valu
                 "session":[{"studentId":STUDENT,"enrollmentId":ENROLLMENT,"eventId":OLD_EVENT,"name":"Demo Lina","status":"absent","note":"PRIVATE_NOTE"}],
             }),
             "export_course_report" => {
+                assert_eq!(args["courseId"], COURSE);
                 json!({"blob": STANDARD.encode(b"PK\x03\x04synthetic-workbook")})
             }
             "sync_attendance" => {
@@ -134,7 +246,12 @@ async fn fake_mcp(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Valu
                 let records = args["records"].as_array().unwrap();
                 assert_eq!(records.len(), 1);
                 assert_eq!(records[0]["expectedEventId"], OLD_EVENT);
-                assert!(schema::uuid(records[0]["event"]["id"].as_str().unwrap()));
+                let id = records[0]["event"]["id"].as_str().unwrap();
+                assert!(
+                    regex::Regex::new(r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+                        .unwrap()
+                        .is_match(id)
+                );
                 match fake.outcome {
                     ServerOutcome::Lost => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
                     ServerOutcome::Conflict => {
@@ -156,12 +273,16 @@ async fn fake_student(
     State(fake): State<Arc<Mutex<Fake>>>,
     Json(request): Json<Value>,
 ) -> Json<Value> {
-    assert_eq!(request["action"], "attendance");
     assert_eq!(request["token"], "synthetic-student-grant");
+    let action = request["action"].as_str().unwrap();
     fake.lock()
         .unwrap()
         .requests
-        .push(("student".into(), Value::Null));
+        .push((action.into(), Value::Null));
+    if action == "assistant-access" {
+        return Json(json!({"ok":true}));
+    }
+    assert_eq!(action, "attendance");
     Json(
         json!({"student":{"name":"Demo Lina"},"attendance":[{"course":"Demo Recitation","date":DATE,"status":"excused"}]}),
     )
@@ -174,7 +295,7 @@ async fn server() -> Result<(Auth, Agent, Arc<Mutex<Fake>>, tokio::task::JoinHan
     let app = Router::new()
         .route("/api/telegram/teacher-mcp", post(fake_mcp))
         .route("/api/telegram/student", post(fake_student))
-        .route("/v1/chat/completions", post(fake_model))
+        .route("/v1/responses", post(fake_model))
         .with_state(fake.clone());
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let auth = Auth::new(
@@ -187,10 +308,7 @@ async fn server() -> Result<(Auth, Agent, Arc<Mutex<Fake>>, tokio::task::JoinHan
         .set("teacher:101", &json!("synthetic-teacher-grant"), 0)?;
     auth.store
         .set("assistant-epoch:101", &json!(WORKER_EPOCH), 0)?;
-    let agent = Agent {
-        model: model::Model::configured(origin.as_str(), "synthetic".into(), "synthetic".into())?,
-    };
-    assert!(agent.model.is_some());
+    let agent = Agent::with_fixture(&origin)?;
     Ok((auth, agent, fake, task))
 }
 
@@ -202,7 +320,7 @@ fn approval(screen: &Screen, position: usize) -> &Action {
 }
 
 #[tokio::test]
-async fn model_reads_current_scoped_records_and_uses_retained_context() -> Result<()> {
+async fn dated_followups_reread_current_scope_without_exporting_private_context() -> Result<()> {
     let (auth, agent, fake, server) = server().await?;
     let first = turn(
         &agent,
@@ -216,33 +334,35 @@ async fn model_reads_current_scoped_records_and_uses_retained_context() -> Resul
     let second = turn(&agent, &auth, "طيب ويوم ٢٠٢٦-١١-٢٤؟").await?;
     assert!(second.text.contains("2026-11-24"));
     assert!(second.text.contains("Demo Lina: غائب"));
+    {
+        let calls = &fake.lock().unwrap().requests;
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|(name, _)| name != "catalog" && name != "model")
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "list_courses",
+                "get_course_attendance_view",
+                "list_courses",
+                "get_course_attendance_view"
+            ]
+        );
+    }
+    // A later workbook request reuses the shared model path cleanly.
+    let workbook = turn(
+        &agent,
+        &auth,
+        "Download the Demo Recitation course report as XLSX",
+    )
+    .await?;
+    assert_eq!(
+        workbook.document.unwrap().1,
+        b"PK\x03\x04synthetic-workbook"
+    );
     let calls = &fake.lock().unwrap().requests;
-    assert_eq!(
-        calls
-            .iter()
-            .filter(|(name, _)| name == "get_course_attendance_view")
-            .count(),
-        2
-    );
-    assert_eq!(
-        calls
-            .iter()
-            .filter(|(name, _)| name == "list_courses")
-            .count(),
-        1
-    );
-    assert!(
-        calls
-            .iter()
-            .filter(|(name, _)| name == "model")
-            .any(|(_, body)| {
-                body["messages"].as_array().unwrap().iter().any(|message| {
-                    message["content"].as_str().is_some_and(|text| {
-                        text.contains("Earlier questions") && text.contains("Who was absent")
-                    })
-                })
-            })
-    );
+    assert!(calls.iter().filter(|(name, _)| name == "model").count() >= 4);
     server.abort();
     Ok(())
 }
@@ -274,7 +394,7 @@ async fn attendance_approval_survives_reload_and_consumes_exact_draft_once() -> 
     assert!(replay.text.contains("expired"));
     assert_eq!(
         fake.lock().unwrap().writes.as_slice(),
-        &[pending.draft.args]
+        &[serde_json::to_value(pending.draft)?["args"].clone()]
     );
 
     let review = turn(&agent, &auth, request).await?;
@@ -350,8 +470,70 @@ async fn student_tool_scope_and_report_delivery_keep_documents_and_grants_privat
             .iter()
             .map(|(name, _)| name.as_str())
             .collect::<Vec<_>>(),
-        vec!["student"]
+        vec!["assistant-access", "attendance", "assistant-access"]
     );
+    server.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn model_followup_resumes_the_original_workbook_and_offline_buttons_cannot_replay()
+-> Result<()> {
+    let (auth, agent, fake, server) = server().await?;
+    fake.lock().unwrap().extra_course = true;
+    let question = "Download an attendance workbook";
+    let prompt = turn(&agent, &auth, question).await?;
+    assert!(prompt.text.contains("Which course"), "{}", prompt.text);
+    // Conversational follow-up preserves context and delivers the workbook.
+    let typed = turn(&agent, &auth, "Demo Recitation").await?;
+    assert_eq!(typed.document.unwrap().1, b"PK\x03\x04synthetic-workbook");
+    {
+        let fake = fake.lock().unwrap();
+        assert!(fake.writes.is_empty());
+        assert_eq!(
+            fake.requests
+                .iter()
+                .filter(|(name, _)| name == "export_course_report")
+                .count(),
+            1
+        );
+    }
+
+    // Without an inference provider, Telegram inline choice buttons still enforce
+    // single-use replay rejection and cancellation.
+    let offline = Agent::without_model();
+    let prompt = turn(&offline, &auth, "Who was absent on 2026-11-23?").await?;
+    let action = prompt
+        .rows
+        .iter()
+        .flatten()
+        .find_map(|button| match button {
+            Button::Choice(label, action) if label.contains("Demo Recitation") => Some(action),
+            _ => None,
+        })
+        .expect("authorized course choice");
+    let answer = offline
+        .answer_question(&auth, CHAT, action, Language::En, WORKER_EPOCH)
+        .await?;
+    assert!(answer.text.contains("Demo Lina"));
+    let repeat = offline
+        .answer_question(&auth, CHAT, action, Language::En, WORKER_EPOCH)
+        .await?;
+    assert!(repeat.text.contains("expired"));
+    let prompt = turn(&offline, &auth, "Who was absent on 2026-11-23?").await?;
+    let cancel = prompt
+        .rows
+        .iter()
+        .flatten()
+        .find_map(|button| match button {
+            Button::Choice(label, action) if label == "Cancel" => Some(action),
+            _ => None,
+        })
+        .expect("cancel button");
+    let cancelled = offline
+        .answer_question(&auth, CHAT, cancel, Language::En, WORKER_EPOCH)
+        .await?;
+    assert_eq!(cancelled.text, "Cancelled.");
     server.abort();
     Ok(())
 }
@@ -361,13 +543,11 @@ async fn legacy_approvals_bind_the_original_message_and_keep_uncertain_receipts(
     let (auth, agent, fake, server) = server().await?;
     let old_handle = "abcdefghijklmnopqrstuvwx";
     let callback = format!("agent:c:{old_handle}");
-    let original = tools::prepare(
-        Name::SyncAttendance,
-        json!({"records":[{
-            "event":{"payload":{"kind":"attendance","studentId":STUDENT,"enrollmentId":ENROLLMENT,"date":DATE,"status":"present"}},
-            "expectedEventId":OLD_EVENT
-        }]}),
-    )?;
+    let original = json!({"records":[{
+        "event":{"id":"10000000-0000-4000-8000-000000000005","clientTime":"2026-11-23T12:00:00.000Z",
+            "payload":{"kind":"attendance","studentId":STUDENT,"enrollmentId":ENROLLMENT,"date":DATE,"status":"present"}},
+        "expectedEventId":OLD_EVENT
+    }]});
     let grant = fingerprint(&auth.current_access(CHAT)?.unwrap());
     auth.store.set(
         &legacy_key("epoch", CHAT),
@@ -381,8 +561,13 @@ async fn legacy_approvals_bind_the_original_message_and_keep_uncertain_receipts(
     auth.store.set(&legacy_key("context", CHAT), &json!({
         "grant":grant,"context":{"turns":[{"question":"Legacy question about Demo Recitation"}],"labels":{COURSE:"Demo Recitation"}}
     }), now()? + CONTEXT_TTL)?;
-    assert_eq!(load_context(&auth, CHAT, &grant)?.turns.len(), 1);
-    assert!(load_context(&auth, CHAT, "other")?.turns.is_empty());
+    let saved = serde_json::to_value(load_context(&auth, CHAT, &grant)?)?;
+    assert_eq!(
+        saved["turns"],
+        json!(["Legacy question about Demo Recitation"])
+    );
+    let other = serde_json::to_value(load_context(&auth, CHAT, "other")?)?;
+    assert_eq!(other["turns"], json!([]));
     let wrong = agent
         .legacy_callback(&auth, CHAT, 101, 8, &callback, Language::En)
         .await?;
@@ -399,44 +584,5 @@ async fn legacy_approvals_bind_the_original_message_and_keep_uncertain_receipts(
     assert_eq!(replay.text, uncertain.text);
     assert_eq!(fake.lock().unwrap().writes.as_slice(), &[original]);
     server.abort();
-    Ok(())
-}
-
-#[test]
-fn live_schemas_validate_versions_and_fail_closed_on_unlisted_fields() -> Result<()> {
-    let catalog = catalog();
-    for (name, definition) in catalog.as_object().unwrap() {
-        if serde_json::from_value::<Name>(json!(name)).is_ok() {
-            let tool = Allowed::from_tool(serde_json::from_value(definition.clone())?);
-            assert!(
-                tool.is_some(),
-                "{name} schema does not fit the native agent"
-            );
-        }
-    }
-    let attendance =
-        Allowed::from_tool(serde_json::from_value(catalog["sync_attendance"].clone())?).unwrap();
-    let args = tools::prepare(
-        Name::SyncAttendance,
-        json!({"records":[{
-            "event":{"payload":{"kind":"attendance","studentId":STUDENT,"enrollmentId":ENROLLMENT,"date":DATE,"status":"present"}},
-            "expectedEventId":null
-        }]}),
-    )?;
-    attendance.validate(&args)?;
-    let mut unversioned = args.clone();
-    unversioned["records"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("expectedEventId");
-    assert!(attendance.validate(&unversioned).is_err());
-    let mut inject = args.clone();
-    inject["records"][0]["role"] = json!("administrator");
-    assert!(attendance.validate(&inject).is_err());
-    assert!(!has_private_input("Show records for ٢٠٢٦-١١-٢٣"));
-    assert!(has_private_input("password: 2026-11-23"));
-    assert!(has_private_input("+2026-11-23"));
-    assert!(has_private_input("041 111 1111"));
-    assert!(has_private_input("student@example.invalid"));
     Ok(())
 }

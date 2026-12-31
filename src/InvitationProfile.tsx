@@ -1,3 +1,4 @@
+import { parseCredentialProfile, parsePasswordSetup } from '@nasooholabi/sanad-core/credentials'
 import { useState } from 'react'
 import { useLanguage } from './useLanguage'
 import type { Profile } from './ProfileMenu'
@@ -34,7 +35,7 @@ export function InvitationSetupForm({
         setBusy(true)
         setFailed(false)
         try {
-          await complete(newPassword)
+          await complete(parsePasswordSetup({ newPassword }).newPassword)
           form.reset()
         } catch {
           setFailed(true)
@@ -61,6 +62,7 @@ export function InvitationSetupForm({
       <label htmlFor="invitation-new-password">
         {ar ? 'كلمة المرور الجديدة' : 'New password'}
         <input
+          placeholder={ar ? '٨ أحرف على الأقل' : 'At least 8 characters'}
           id="invitation-new-password"
           name="new-password"
           required
@@ -100,6 +102,7 @@ export function InvitationProfileForm({
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
+  const hasPassword = invitation.hasPassword !== false
   const [phone, setPhone] = useState(invitation.phone ?? invitation.verifiedPhone ?? '')
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -108,7 +111,9 @@ export function InvitationProfileForm({
   const [busy, setBusy] = useState(false)
   return (
     <form
-      className="space-y-3"
+      className="panel"
+      aria-labelledby="invitation-profile-title"
+      method="post"
       onSubmit={async (event) => {
         event.preventDefault()
         if (busy) return
@@ -121,11 +126,16 @@ export function InvitationProfileForm({
         setError('')
         setSaved(false)
         try {
-          await update({
-            phone,
-            currentPassword,
-            ...(newPassword ? { newPassword } : {}),
-          })
+          await update(
+            parseCredentialProfile(
+              {
+                phone,
+                ...(hasPassword ? { currentPassword } : {}),
+                ...(newPassword ? { newPassword } : {}),
+              },
+              { passwordless: !hasPassword },
+            ),
+          )
           setCurrentPassword('')
           setNewPassword('')
           setSaved(true)
@@ -133,17 +143,20 @@ export function InvitationProfileForm({
           setError(
             ar
               ? 'تعذر حفظ البيانات.'
-              : 'Could not save your details. Check your password and details and try again.',
+              : hasPassword
+                ? 'Could not save your details. Check your password and details and try again.'
+                : 'Could not save your details. Please try again.',
           )
         } finally {
           setBusy(false)
         }
       }}
     >
-      <h2>{ar ? 'البيانات الشخصية' : 'Personal details'}</h2>
+      <h2 id="invitation-profile-title">{ar ? 'البيانات الشخصية' : 'Personal details'}</h2>
       <label>
         {ar ? 'رقم الهاتف' : 'Phone'}
         <input
+          placeholder="09xx xxx xxx"
           required
           minLength={3}
           maxLength={40}
@@ -154,20 +167,30 @@ export function InvitationProfileForm({
           onChange={(event) => setPhone(event.target.value)}
         />
       </label>
+      {hasPassword && (
+        <label>
+          {ar ? 'كلمة المرور الحالية' : 'Current password'}
+          <input
+            placeholder={ar ? 'أدخل كلمة المرور الحالية' : 'Enter current password'}
+            required
+            type="password"
+            autoComplete="current-password"
+            dir="ltr"
+            value={currentPassword}
+            onChange={(event) => setCurrentPassword(event.target.value)}
+          />
+        </label>
+      )}
       <label>
-        {ar ? 'كلمة المرور الحالية' : 'Current password'}
+        {hasPassword
+          ? ar
+            ? 'كلمة المرور الجديدة'
+            : 'New password'
+          : ar
+            ? 'إنشاء كلمة مرور'
+            : 'Create password'}
         <input
-          required
-          type="password"
-          autoComplete="current-password"
-          dir="ltr"
-          value={currentPassword}
-          onChange={(event) => setCurrentPassword(event.target.value)}
-        />
-      </label>
-      <label>
-        {ar ? 'كلمة المرور الجديدة' : 'New password'}
-        <input
+          placeholder={ar ? '٨ أحرف على الأقل' : 'At least 8 characters'}
           minLength={8}
           maxLength={128}
           type="password"
@@ -177,11 +200,13 @@ export function InvitationProfileForm({
           onChange={(event) => setNewPassword(event.target.value)}
         />
       </label>
-      <p>
-        {ar
-          ? 'اترك كلمة المرور الجديدة فارغة للاحتفاظ بكلمة المرور الحالية.'
-          : 'Leave the new password blank to keep your current password.'}
-      </p>
+      {hasPassword && (
+        <p>
+          {ar
+            ? 'اترك كلمة المرور الجديدة فارغة للاحتفاظ بكلمة المرور الحالية.'
+            : 'Leave the new password blank to keep your current password.'}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {saved && <p role="status">{ar ? 'تم حفظ البيانات.' : 'Details saved.'}</p>}
       <button className="primary" disabled={busy}>

@@ -1,10 +1,11 @@
 import { openCourseSettings } from './courseSettings'
+import { expandMembership, verifyCourseGroups } from './courseGroupJourney'
 import { clickRecordAction, recordActions } from './recordActions'
 import { clickAccountAction } from './profileActions'
 import { expectMobileBack } from './headerLayout'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
-import type { input } from 'zod'
+import { z, type input } from 'zod'
 import {
   applyGradeChanges,
   gradeChangesConflict,
@@ -12,6 +13,8 @@ import {
   gradeRecoverySchema,
 } from '../shared/gradeSync'
 import type { LedgerEvent } from '../shared/ledger'
+import { offlineAttendanceSyncSchema } from '../shared/offlineAttendance'
+import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { acceptSyntheticSync } from './syntheticSync'
 import {
   enrollmentSchema,
@@ -22,6 +25,12 @@ import {
 } from '../shared/neon'
 
 test.use({ trace: 'off' })
+for (const language of ['en', 'ar'] as const)
+  test(
+    `course groups on student pages in ${language}`,
+    { tag: '@offline' },
+    async ({ page }, info) => verifyCourseGroups(page, info, language),
+  )
 const teacherId = '10000000-0000-4000-8000-000000000001'
 const otherAdminId = '10000000-0000-4000-8000-000000000003'
 const studentId = '20000000-0000-4000-8000-000000000001'
@@ -30,6 +39,13 @@ const courseA = '30000000-0000-4000-8000-000000000001'
 const courseB = '30000000-0000-4000-8000-000000000002'
 const enrollA = '40000000-0000-4000-8000-000000000001'
 const enrollB = '40000000-0000-4000-8000-000000000002'
+const groupA = '50000000-0000-4000-8000-000000000001'
+const groupB = '50000000-0000-4000-8000-000000000002'
+const groupChange = z.strictObject({
+  courseId: z.uuid(),
+  studentIds: z.array(z.uuid()).min(1),
+  groupId: z.uuid().nullable(),
+})
 
 async function selectCourse(page: Page, name: string) {
   await page.locator('.workspace-course-switcher summary').click()
@@ -59,20 +75,39 @@ async function expectCompactGroup(list: Locator) {
     }
   })
   expect(geometry.widths[geometry.levelIndex]).toBeLessThanOrEqual(120)
-  expect(geometry.widths[0]).toBeGreaterThan(geometry.widths[geometry.levelIndex] * 1.5)
+  if (geometry.levelIndex === 1)
+    expect(geometry.widths[0]).toBeGreaterThan(geometry.widths[geometry.levelIndex] * 1.5)
   expect(geometry.levelAlignment).toBeLessThanOrEqual(2)
+}
+
+async function expectCourseBadgeLayout(row: Locator) {
+  await row.page().setViewportSize({ width: 1440, height: 840 })
+  const badges = row.locator('.roster-courses-desktop .roster-course-badge')
+  await expect(badges).toHaveCount(4)
+  const geometry = await badges.evaluateAll((elements) =>
+    elements.map((badge) => {
+      const text = document.createRange()
+      text.selectNodeContents(badge)
+      return { top: badge.getBoundingClientRect().top, lines: text.getClientRects().length }
+    }),
+  )
+  expect(geometry.map(({ lines }) => lines)).toEqual([1, 1, 1, 1])
+  expect(new Set(geometry.map(({ top }) => top)).size).toBeLessThanOrEqual(2)
+  expect(await row.page().evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  )
 }
 
 async function makeCurrent(page: Page, name: string) {
   await page.getByLabel('Change course').click()
   await page.locator('.workspace-course-menu').getByRole('button', { name, exact: true }).click()
   await page.getByLabel('Change course').click()
-  const makeDefault = page.getByRole('button', { name: 'Make default' })
+  const makeDefault = page.getByRole('button', { name: `Make default: ${name}`, exact: true })
   if (await makeDefault.isVisible()) await makeDefault.click()
   else await page.getByLabel('Change course').click()
 }
 
-async function setupCourses(page: Page) {
+async function setupCourses(page: Page, initialRevision?: string) {
   const teacher = {
     role: 'administrator',
     id: teacherId,
@@ -109,6 +144,7 @@ async function setupCourses(page: Page) {
   const enrollments: Enrollment[] = [
     {
       id: enrollA,
+      revision: initialRevision,
       teacherId: null as string | null,
       teacherName: null as string | null,
       courseId: courseA,
@@ -150,7 +186,7 @@ async function setupCourses(page: Page) {
         role: 'administrator',
         active: true,
         expiresAt: null,
-        teacherId,
+        teacherId: otherAdminId,
         studentId: null,
       },
       {
@@ -159,6 +195,17 @@ async function setupCourses(page: Page) {
         name: 'Administrator',
         profileName: 'Updated Admin',
         role: 'administrator',
+        active: true,
+        expiresAt: null,
+        teacherId: '10000000-0000-4000-8000-000000000006',
+        studentId: null,
+      },
+      {
+        authUserId: '10000000-0000-4000-8000-000000000005',
+        verifiedPhone: '+12025550175',
+        name: 'Admin',
+        profileName: 'Admin',
+        role: 'teacher',
         active: true,
         expiresAt: null,
         teacherId,
@@ -176,9 +223,10 @@ async function setupCourses(page: Page) {
   const events: LedgerEvent[] = []
   const attemptedCourseIds: string[] = []
   const assignments: EnrollmentAssignment[] = []
+  const groupChanges: z.infer<typeof groupChange>[] = []
   let assignmentGate: Promise<void> | undefined
   let holdNotebook: (() => Promise<void>) | undefined
-  let failAssignment = false
+  let failAssignment: Promise<void> | undefined
   let dropCourseResponse = true
   let identity: string | null = teacherId
   let administratorId = teacherId
@@ -215,6 +263,10 @@ async function setupCourses(page: Page) {
     if (path.startsWith('/api/auth/')) return route.fallback()
     if (path === '/api/me')
       return route.fulfill({ json: { account: { ...teacher, id: administratorId } } })
+    if (path === '/api/attendance/qr/sessions' && route.request().method() === 'GET')
+      return route.fulfill({ json: { stations: [] } })
+    if (path === '/api/attendance/qr/competition')
+      return route.fulfill({ json: { today: '2026-12-01', yesterday: '2026-11-30', stations: [] } })
     if (path === '/api/admin/courses/settings') {
       const body = route.request().postDataJSON()
       const index = courses.findIndex((item) => item.id === body.id)
@@ -240,7 +292,40 @@ async function setupCourses(page: Page) {
       return route.fulfill({ json: { saved: true } })
     }
     if (path === '/api/admin') return route.fulfill({ json: board })
-    if (path === '/api/groups') return route.fulfill({ json: { groups: [] } })
+    if (path === '/api/groups') {
+      const scope = new URL(route.request().url()).searchParams.get('courseId')
+      const groups = [groupA, groupB].map((id, index) => ({
+        id,
+        name: index ? 'Orchard' : 'Meadow',
+        courseId: index ? courseB : courseA,
+        courseName: index ? 'Course B' : 'Course A',
+        teacherId: null,
+        teacherName: null,
+        studentIds: enrollments.filter((e) => e.active && e.groupId === id).map((e) => e.studentId),
+      }))
+      return route.fulfill({
+        json: { groups: groups.filter((g) => !scope || g.courseId === scope) },
+      })
+    }
+    if (path === '/api/groups/enrollments') {
+      const body = groupChange.parse(route.request().postDataJSON())
+      groupChanges.push(body)
+      const gate = assignmentGate
+      assignmentGate = undefined
+      if (gate) await gate
+      if (failAssignment) {
+        assignmentGate = failAssignment
+        failAssignment = undefined
+        return route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+      }
+      const members = enrollments.filter(
+        (e) => e.active && e.courseId === body.courseId && body.studentIds.includes(e.studentId),
+      )
+      expect(members).toHaveLength(body.studentIds.length)
+      if (body.groupId) expect(body.groupId).toBe(body.courseId === courseA ? groupA : groupB)
+      for (const member of members) member.groupId = body.groupId
+      return route.fulfill({ json: { ok: true } })
+    }
     if (path === '/api/admin/enrollments/assignment') {
       const body = enrollmentAssignmentSchema.parse(route.request().postDataJSON())
       expect(body).not.toHaveProperty('level')
@@ -249,7 +334,8 @@ async function setupCourses(page: Page) {
       assignmentGate = undefined
       if (gate) await gate
       if (failAssignment) {
-        failAssignment = false
+        assignmentGate = failAssignment
+        failAssignment = undefined
         return route.fulfill({ status: 503, json: { error: 'Unavailable' } })
       }
       const ids = body.kind === 'group' ? body.ids : [body.id]
@@ -268,8 +354,12 @@ async function setupCourses(page: Page) {
             board.teachers.find((teacher) => teacher.teacherId === body.teacherId)?.name ?? null
         }
         if (body.kind === 'edit' && body.active !== undefined) entry.active = body.active
+        if (entry.revision) {
+          expect(route.request().headers()['x-edit-base']).toBe(entry.revision)
+          entry.revision = String(Number(entry.revision) + 1)
+        }
       }
-      return route.fulfill({ json: { saved: true } })
+      return route.fulfill({ json: { saved: true, revision: entries[0].revision } })
     }
     if (path === '/api/admin/enrollments/membership') {
       const body = route.request().postDataJSON()
@@ -371,7 +461,13 @@ async function setupCourses(page: Page) {
         theory: null,
         handbookReceived: false,
       })
-      return route.fulfill({ json: board })
+      return route.fulfill({ json: { workspaceSaved: true, studentId: student.studentId } })
+    }
+    if (path === '/api/events/correct') {
+      const changes = route.request().postDataJSON().events as LedgerEvent[]
+      expect(changes.every((event) => event.payload.kind === 'reversal')).toBe(true)
+      events.push(...changes)
+      return route.fulfill({ json: { workspaceSaved: true, saved: changes.length } })
     }
     if (path === '/api/events') events.push(...route.request().postDataJSON().events)
     if (path === '/api/attendance/sync' || path === '/api/student/sync')
@@ -397,6 +493,17 @@ async function setupCourses(page: Page) {
   const savedToast = page.getByRole('status').filter({ hasText: /^(Saved|تم الحفظ)$/ })
   return {
     board,
+    addTeacher: (teacher: (typeof board.teachers)[number]) => {
+      board.teachers.push(teacher)
+      board.accounts.push({
+        ...board.accounts[2],
+        authUserId: teacher.teacherId,
+        name: teacher.name,
+        profileName: teacher.name,
+        teacherId: teacher.teacherId,
+        active: teacher.active,
+      })
+    },
     students,
     courses,
     enrollments,
@@ -404,8 +511,11 @@ async function setupCourses(page: Page) {
     attemptedCourseIds,
     savedToast,
     assignments,
+    groupChanges,
     failNextAssignment: () => {
-      failAssignment = true
+      const retry = Promise.withResolvers<void>()
+      failAssignment = retry.promise
+      return retry.resolve
     },
     signInAs: (userId: string, adminId: string) => {
       identity = userId
@@ -462,6 +572,7 @@ for (const language of ['en', 'ar']) {
     await expect(lantern).toHaveCSS('animation-name', 'none')
     const main = page.getByRole('main')
     await expect(main).toHaveCSS('background-image', /linear-gradient/)
+    const dawnSky = await main.evaluate((element) => getComputedStyle(element).backgroundImage)
     const header = main.locator(':scope > .course-dawn-header')
     const heading = header.getByRole('heading', { name: new RegExp(courseName) })
     const exportLabel = ar ? 'تصدير Excel' : 'Export Excel'
@@ -512,6 +623,41 @@ for (const language of ['en', 'ar']) {
     await expect(page.getByRole('heading', { name: /Course B/ })).toBeVisible()
     await expect(lantern).toHaveCount(0)
     await expect(main).toHaveCSS('background-image', 'none')
+
+    await page.goto(`/?page=app&view=notebook&tab=attendance&course=${courseA}`)
+    const attendance = page.getByRole('navigation', {
+      name: ar ? 'صفحات الحضور' : 'Attendance pages',
+    })
+    const session = attendance.getByRole('button', { name: ar ? 'الجلسة' : 'Session' })
+    await expect(session).toHaveAttribute('aria-current', 'page')
+    await expect(session).toHaveCSS('color', 'rgb(255, 247, 231)')
+    await expect(main).toHaveCSS('background-image', dawnSky)
+    await info.attach(`dawn-attendance-${language}`, {
+      body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+      contentType: 'image/png',
+    })
+
+    const qr = attendance.getByRole('link', { name: 'QR', exact: true })
+    for (const section of [
+      attendance.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }),
+      qr,
+      session,
+    ]) {
+      await section.click()
+      await expect(section).toHaveAttribute('aria-current', 'page')
+      await expect(main).toHaveCSS('background-image', dawnSky)
+      if (section === qr) {
+        await expect(main.getByRole('region', { name: ar ? 'المحطات' : 'Stations' })).toBeVisible()
+        await info.attach(`dawn-qr-${language}`, {
+          body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+          contentType: 'image/png',
+        })
+      }
+    }
+
+    await page.goto(`/?page=app&view=notebook&tab=attendance&course=${courseB}`)
+    await expect(page.getByRole('heading', { name: 'Course B', exact: true })).toBeVisible()
+    await expect(main).toHaveCSS('background-image', 'none')
   })
 }
 
@@ -531,7 +677,7 @@ test('course sections and Settings keep their place in the workspace', async ({
   await expect(students).toHaveAttribute('aria-current', 'page')
   const frame = await main.boundingBox()
   await search.fill('Synthetic')
-  const studentLink = page.getByRole('link', { name: 'Synthetic', exact: true })
+  const studentLink = page.getByRole('link', { name: /^Synthetic( Student)?$/ })
   await expect(studentLink).toHaveCSS('text-decoration-line', 'underline')
   await studentLink.click()
   await expect(nav.getByRole('button', { name: 'Settings' })).toHaveAttribute(
@@ -573,14 +719,11 @@ test('course sections and Settings keep their place in the workspace', async ({
   await page.reload()
   await expect(history).toHaveAttribute('aria-current', 'page')
   await page.goBack()
-  await expect(points).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: 'Create course' })).toBeVisible()
   await nav.getByRole('button', { name: 'Settings' }).click()
-  const settings = page.getByRole('navigation', { name: 'Settings sections' })
-  await settings.getByRole('link', { name: 'History & corrections' }).click()
-  await expect(settings.getByRole('link', { name: 'History & corrections' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  )
+  await expect(page).toHaveURL(/settingsSection=hub/)
+  await main.getByRole('link', { name: 'History & corrections', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Back to settings' })).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Settings' })).toHaveAttribute(
     'aria-current',
     'page',
@@ -700,27 +843,27 @@ test('student profiles explain missing enrollment and open general information',
   expect(events).toHaveLength(1)
 })
 
-test('course assignment sends a second edit while readback is slow', async ({ page }) => {
-  const { assignments, holdNextNotebook, savedToast } = await setupCourses(page)
+test('course group accepts a second edit during slow readback', async ({ page }) => {
+  const { groupChanges, holdNextNotebook, savedToast } = await setupCourses(page, '41')
   await page.goto(`/?page=app&view=courses&courseView=students&course=${courseA}`)
-  const teacher = page.getByLabel('Teacher: Synthetic Student')
-  await expect(teacher).toHaveValue('')
+  await expandMembership(page, 'Synthetic Student')
+  const group = page.getByLabel('Course group: Synthetic Student')
+  await expect(group).toHaveValue('')
 
   const readback = holdNextNotebook()
   try {
-    await teacher.selectOption(teacherId)
+    await group.selectOption(groupA)
     await readback.captured
-    const response = page.waitForResponse('**/api/admin/enrollments/assignment', { timeout: 3_000 })
-    await teacher.selectOption('')
-    expect((await response).ok()).toBe(true)
-    expect(assignments.map((assignment) => assignment.teacherId)).toEqual([teacherId, null])
+    await expect(group).toHaveValue(groupA)
+    await group.selectOption('')
+    await expect.poll(() => groupChanges.map((change) => change.groupId)).toEqual([groupA, null])
   } finally {
     readback.release()
   }
 
   await expect(savedToast).toBeVisible()
   await page.reload()
-  await expect(teacher).toHaveValue('')
+  await expect(group).toHaveValue('')
 })
 
 test('mobile course subpages put All courses in the app bar', async ({ page }, testInfo) => {
@@ -771,6 +914,26 @@ test('course name opts out of autofill in both languages', async ({ page }) => {
   }
 })
 
+function trackCourseWrites(page: Page) {
+  const writes: { body: unknown; id: string; time: string }[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname !== '/api/admin/courses') return
+    const headers = request.headers()
+    writes.push({
+      body: request.postDataJSON(),
+      id: headers['x-edit-id'],
+      time: headers['x-edit-time'],
+    })
+  })
+  return async () => {
+    await expect.poll(() => writes.length).toBe(2)
+    expect(writes[0].id).toBeTruthy()
+    expect(writes[0].time).toBeTruthy()
+    expect(writes[1]).toEqual(writes[0])
+    return writes[0].body
+  }
+}
+
 test('course creation keeps retry and navigation identities separate', async ({ page }) => {
   const { courses, attemptedCourseIds, savedToast } = await setupCourses(page)
   await page.goto('/?page=app&view=courses')
@@ -781,10 +944,11 @@ test('course creation keeps retry and navigation identities separate', async ({ 
     page.getByLabel('Course name').locator('xpath=ancestor::section[1]').getByRole('heading'),
   ).toHaveCount(1)
   await page.getByLabel('Course name').fill('Created course')
+  const retried = trackCourseWrites(page)
   await page.getByRole('button', { name: 'Save course' }).click()
-  await expect(page.getByRole('alert')).toBeVisible()
-  await expect(savedToast).toBeHidden()
-  await page.getByRole('button', { name: 'Save course' }).click()
+  await expect(page.getByRole('row').filter({ hasText: 'Created course' })).toBeVisible()
+  await expect(page.getByRole('alert')).toBeHidden()
+  expect(await retried()).toMatchObject({ name: 'Created course' })
   await expect.poll(() => courses.length).toBe(3)
   await expect.poll(() => attemptedCourseIds.length).toBe(2)
   expect(attemptedCourseIds[0]).toBe(attemptedCourseIds[1])
@@ -808,6 +972,9 @@ test('course creation keeps retry and navigation identities separate', async ({ 
   const directCourseId = attemptedCourseIds.at(-1)
   await expect(page.getByRole('row').filter({ hasText: 'Direct link course' })).toBeVisible()
   await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Courses', exact: true }).click()
+  await page.getByRole('button', { name: 'Create course' }).click()
   await expect(page.getByLabel('Course name')).toHaveValue('')
   await page.getByLabel('Course name').fill('Back navigation course')
   await page.getByRole('button', { name: 'Save course' }).click()
@@ -857,7 +1024,13 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await page.reload()
   await expect(level).toHaveText('Assigned group')
   await mkdir('.artifacts/verification', { recursive: true })
-  if (testInfo.project.name === 'chromium') await page.setViewportSize({ width: 1715, height: 993 })
+  if (testInfo.project.name === 'chromium') {
+    await page.setViewportSize({ width: 1040, height: 900 })
+    expect(await list.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
+      true,
+    )
+    await page.setViewportSize({ width: 1715, height: 993 })
+  }
   await expectCompactGroup(list)
   if (testInfo.project.name === 'mobile') {
     for (const width of [320, 390, 430, 844]) {
@@ -942,7 +1115,13 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     'الحالة',
     'الإجراءات',
   ])
-  if (testInfo.project.name === 'mobile') {
+  if (testInfo.project.name === 'chromium') {
+    await page.setViewportSize({ width: 1040, height: 900 })
+    expect(
+      await arabicList.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+    ).toBe(true)
+    await page.setViewportSize({ width: 1715, height: 993 })
+  } else {
     for (const width of [320, 390, 430]) {
       await page.setViewportSize({ width, height: 844 })
       await expect(arabicList).toHaveAttribute('tabindex', '0')
@@ -1148,25 +1327,25 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await expect(page.getByRole('button', { name: 'All courses' })).toBeVisible()
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('Nw Student')
   const newRow = page.getByRole('row').filter({ hasText: 'New' })
-  await expect(newRow.locator('td').nth(2)).toHaveText('Second group')
+  await expect(newRow.locator('td').nth(2).locator('.table-pill')).toHaveText('Second group')
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('Synthetic')
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('New')
-  await expect(newRow.locator('td').nth(2)).toHaveText('Second group')
-  await newRow.getByLabel('Teacher: New Student').selectOption(teacherId)
+  await expect(newRow.locator('td').nth(2).locator('.table-pill')).toHaveText('Second group')
+  await expect(newRow.getByLabel('Teacher: New Student')).toHaveCount(0)
   const membershipHeading = page.getByRole('heading', { name: /Manage students/ })
   const headingTop = () =>
     membershipHeading.evaluate((heading) => heading.getBoundingClientRect().top + window.scrollY)
   const beforeSave = await headingTop()
   await newRow.getByRole('switch').click()
   await expect.poll(() => enrollments.length).toBe(3)
-  expect(enrollments[2].teacherId).toBe(teacherId)
+  expect(enrollments[2].teacherId).toBeUndefined()
   await expect(savedToast).toHaveText('Saved')
   await expect(savedToast).toHaveCSS('position', 'fixed')
   expect(await headingTop()).toBeCloseTo(beforeSave)
   await page.clock.fastForward(4_000)
   await expect(savedToast).toBeHidden()
   await page.reload()
-  await expect(newRow.locator('td').nth(2)).toHaveText('Second group')
+  await expect(newRow.locator('td').nth(2).locator('.table-pill')).toHaveText('Second group')
   await newRow.getByRole('switch').click()
   await expect.poll(() => enrollments[2].active).toBe(false)
   await clickAccountAction(page, 'العربية')
@@ -1209,7 +1388,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
       const table = page.getByRole('region', {
         name: '\u0637\u0644\u0627\u0628 \u0627\u0644\u062f\u0648\u0631\u0629',
       })
-      await expect(table.locator('thead')).toBeHidden()
+      await expect(table.locator('thead')).toBeVisible()
       await expect(page.getByRole('button', { name: 'العودة للدورات' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'خيارات الفرز' })).toBeVisible()
       expect(await table.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
@@ -1236,10 +1415,10 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await page.getByLabel('Last name').fill('Student')
   await expect(page.getByLabel('Level', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Course level')).toHaveCount(0)
-  await page.getByLabel('WhatsApp number').fill('+963 123')
+  await page.getByLabel('Phone number: Unspecified').fill('+963 123')
   await page.getByLabel('Location').fill('Area')
   await page.getByLabel('Birth year').fill('2000')
-  await page.getByLabel('Teacher').selectOption(teacherId)
+  await expect(page.getByLabel('Teacher', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Save student' }).click()
   await expect(page.getByRole('heading', { name: /Manage students/ })).toBeVisible()
   await expect.poll(() => enrollments.length).toBe(4)
@@ -1255,7 +1434,8 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     await page.setViewportSize({ width: 320, height: 844 })
     const tabs = page.getByRole('navigation', { name: 'Course sections' })
     const links = tabs.getByRole('link')
-    await expect(links).toHaveCount(5)
+    await expect(links).toHaveCount(6)
+    await expect(tabs.getByRole('link', { name: 'Course homework' })).toBeVisible()
     await expect(tabs.getByRole('link', { name: 'Course memorization' })).toBeVisible()
     const boxes = await links.evaluateAll((items) =>
       items.map((item) => {
@@ -1270,17 +1450,16 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
       fullPage: true,
     })
   }
+  await expandMembership(page, 'Synthetic Student')
   const handbook = page.getByRole('checkbox', { name: 'Folder received: Synthetic Student' })
   const handbookTarget = handbook.locator('..')
   await expect(handbook).toHaveCSS('width', '20px')
   await expect(handbook).toHaveCSS('height', '20px')
   await expect(handbook).toHaveCSS('cursor', 'pointer')
-  await expect(handbookTarget).toHaveCSS('width', '44px')
+  expect((await handbookTarget.boundingBox())?.width).toBeGreaterThanOrEqual(44)
   await expect(handbookTarget).toHaveCSS('height', '44px')
   await expect(handbookTarget).toHaveCSS('cursor', 'pointer')
-  await expect(
-    page.getByRole('checkbox', { name: 'Folder received: Quick Student' }),
-  ).toBeDisabled()
+  await expect(page.getByLabel('Folder received: Quick Student')).toBeDisabled()
   await expect(handbook).not.toBeChecked()
   await handbookTarget.click({ position: { x: 4, y: 4 } })
   await expect(handbook).toBeChecked()
@@ -1289,6 +1468,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await juz.click()
   await expect(juz).toBeChecked()
   await page.reload()
+  await expandMembership(page, 'Synthetic Student')
   await expect(juz).toBeChecked()
   await expect(handbook).toBeChecked()
   await handbook.scrollIntoViewIfNeeded()
@@ -1297,17 +1477,23 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     fullPage: true,
   })
   const syntheticRow = page.getByRole('row').filter({ hasText: 'Synthetic' })
-  await expect(syntheticRow.locator('td').nth(2)).toHaveText('Assigned group')
-  await page.getByLabel('Teacher: Synthetic Student').selectOption(teacherId)
-  await expect.poll(() => enrollments[0].teacherId).toBe(teacherId)
+  await expect(syntheticRow.locator('td').nth(2).locator('.table-pill')).toHaveText(
+    'Assigned group',
+  )
+  await page.getByLabel('Course group: Synthetic Student').selectOption(groupA)
+  await expect.poll(() => enrollments[0].groupId).toBe(groupA)
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course B' }), 'Manage students')
   await expect(page.getByLabel('Folder received: Synthetic Student')).not.toBeChecked()
-  await expect(syntheticRow.locator('td').nth(2)).toHaveText('Assigned group')
+  await expect(syntheticRow.locator('td').nth(2).locator('.table-pill')).toHaveText(
+    'Assigned group',
+  )
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course A' }), 'Manage students')
-  await expect(syntheticRow.locator('td').nth(2)).toHaveText('Assigned group')
-  await expect(page.getByLabel('Teacher: Synthetic Student')).toHaveValue(teacherId)
+  await expect(syntheticRow.locator('td').nth(2).locator('.table-pill')).toHaveText(
+    'Assigned group',
+  )
+  await expect(page.getByLabel('Course group: Synthetic Student')).toHaveValue(groupA)
 })
 
 test('course management updates an existing enrollment for an inactive roster student', async ({
@@ -1328,16 +1514,19 @@ test('course management updates an existing enrollment for an inactive roster st
     name: `${ar ? 'استلم الملف' : 'Folder received'}: Synthetic Student`,
   })
   await expect(membership).toBeChecked()
+  await expandMembership(page, 'Synthetic Student')
   await expect(handbook).toBeChecked()
 
   await membership.click()
   await expect(savedToast).toBeVisible()
+  await expect(savedToast.locator('span')).toHaveCSS('background-color', 'rgb(98, 93, 48)')
   await page.reload()
   await expect(membership).not.toBeChecked()
   await membership.click()
   await expect(savedToast).toBeVisible()
   await page.reload()
   await expect(membership).toBeChecked()
+  await expandMembership(page, 'Synthetic Student')
   await expect(handbook).toBeChecked()
   expect(assignments).toEqual([
     { kind: 'edit', courseId: courseA, id: enrollA, active: false },
@@ -1352,9 +1541,11 @@ test('course management updates an existing enrollment for an inactive roster st
 test('course group move modal cancels and retries one enrollment assignment', async ({
   page,
 }, testInfo) => {
-  const { assignments, board, enrollments, failNextAssignment, students } = await setupCourses(page)
+  const { addTeacher, assignments, board, enrollments, failNextAssignment, students } =
+    await setupCourses(page)
   const destinationId = '10000000-0000-4000-8000-000000000004'
-  board.teachers.push({ teacherId: destinationId, name: 'Destination Teacher', active: false })
+  addTeacher({ teacherId: destinationId, name: 'Destination Teacher', active: false })
+  board.teachers.push({ teacherId: otherAdminId, name: 'Destination Teacher', active: false })
   students[0].active = false
   board.students[0].active = false
   Object.assign(enrollments[0], {
@@ -1411,7 +1602,9 @@ test('course group move modal cancels and retries one enrollment assignment', as
   const moveName = ar ? 'نقل Synthetic Student إلى مجموعة' : 'Move Synthetic Student to group'
   const move = source.getByRole('button', { name: moveName })
   const dialog = page.getByRole('dialog', { name: moveName })
-  const chooseTeacher = dialog.getByRole('button', { name: 'Destination Teacher' })
+  const teacherLabel = ar ? 'Destination Teacher (معلم)' : 'Destination Teacher (Teacher)'
+  const adminLabel = ar ? 'Destination Teacher (مسؤول)' : 'Destination Teacher (Administrator)'
+  const chooseTeacher = dialog.getByRole('button', { name: teacherLabel, exact: true })
   await expect(move).toBeHidden()
   await source.locator('summary').click()
   await expect(move).toBeVisible()
@@ -1436,6 +1629,8 @@ test('course group move modal cancels and retries one enrollment assignment', as
 
   await move.press('Enter')
   await expect(dialog).toBeVisible()
+  await expect(chooseTeacher).toHaveCount(1)
+  await expect(dialog.getByRole('button', { name: adminLabel, exact: true })).toBeVisible()
   await expect(chooseTeacher).toBeVisible()
   await expect(
     dialog.getByRole('button', { name: ar ? 'غير معيّن' : 'Unassigned', exact: true }),
@@ -1451,16 +1646,20 @@ test('course group move modal cancels and retries one enrollment assignment', as
   await expect(move).toBeFocused()
   expect(assignments).toEqual([])
 
-  failNextAssignment()
+  const deliverRetry = failNextAssignment()
   await move.click()
   if (ar) await page.screenshot({ path: '.artifacts/verification/course-group-move-ar-320.png' })
   await chooseTeacher.click()
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole('alert').first()).toBeVisible()
-  await expect(move).toBeVisible()
-  expect(enrollments[0]).toEqual(original)
-  await expect(destination).toHaveCount(0)
-  await page.getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Retry', exact: true }).click()
+  try {
+    await expect(destination.locator('summary')).toBeVisible()
+    await expect(move).toHaveCount(0)
+    await expect.poll(() => assignments.length).toBe(2)
+    expect(enrollments[0]).toEqual(original)
+  } finally {
+    deliverRetry()
+  }
+  await expect.poll(() => enrollments[0].teacherId).toBe(destinationId)
   await destination.locator('summary').click()
   await expect(destination.getByRole('button', { name: moveName })).toBeVisible()
   await expect(move).toHaveCount(0)
@@ -1478,12 +1677,17 @@ test('course group move modal cancels and retries one enrollment assignment', as
   await page.reload()
   await destination.locator('summary').click()
   await expect(destination.getByRole('button', { name: moveName })).toBeVisible()
+  await expect(destination.locator('summary')).toContainText(teacherLabel)
+  await destination.getByRole('button', { name: moveName }).click()
+  await dialog.getByRole('button', { name: adminLabel, exact: true }).click()
+  await expect.poll(() => enrollments[0].teacherId).toBe(otherAdminId)
+  await expect(group(adminLabel).locator('summary')).toBeVisible()
 })
 
 test('course groups accept a student drag onto a collapsed group', async ({ page }, testInfo) => {
-  const { assignments, board, enrollments, failNextAssignment } = await setupCourses(page)
+  const { addTeacher, assignments, enrollments, failNextAssignment } = await setupCourses(page)
   const destinationId = '10000000-0000-4000-8000-000000000004'
-  board.teachers.push({ teacherId: destinationId, name: 'Destination Teacher', active: true })
+  addTeacher({ teacherId: destinationId, name: 'Destination Teacher', active: true })
   Object.assign(enrollments[0], { teacherId, teacherName: 'Admin', level: '4', theory: 91 })
   enrollments.push({
     ...enrollments[0],
@@ -1556,14 +1760,18 @@ test('course groups accept a student drag onto a collapsed group', async ({ page
   await drag('cancel')
   await drag('outside')
   expect(assignments).toEqual([])
-  failNextAssignment()
+  const deliverRetry = failNextAssignment()
   await drag('drop')
   await touch?.detach()
-  await expect(page.getByRole('alert').first()).toBeVisible()
-  await expect(grip).toBeVisible()
-  expect(enrollments[0]).toEqual(original)
-
-  await page.getByRole('button', { name: mobile ? 'إعادة المحاولة' : 'Retry', exact: true }).click()
+  try {
+    await expect(destination).toContainText('(2)')
+    await expect(grip).toBeHidden()
+    await expect.poll(() => assignments.length).toBe(2)
+    expect(enrollments[0]).toEqual(original)
+  } finally {
+    deliverRetry()
+  }
+  await expect.poll(() => enrollments[0].teacherId).toBe(destinationId)
   await expect(destination).toContainText('(2)')
   await expect(source).toHaveCount(0)
   await expect(grip).toBeHidden()
@@ -1584,14 +1792,14 @@ test('course drag scrolls to a populated teacher below the phone viewport', asyn
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', 'Uses Chromium touch input on a phone')
-  const { assignments, board, enrollments } = await setupCourses(page)
+  const { addTeacher, assignments, board, enrollments } = await setupCourses(page)
   Object.assign(enrollments[0], { teacherId, teacherName: 'Admin' })
   const destinationId = '10000000-0000-4000-8000-000000000022'
   for (let index = 10; index <= 22; index++) {
     const groupTeacherId = `10000000-0000-4000-8000-0000000000${index}`
     const groupStudentId = `20000000-0000-4000-8000-0000000000${index}`
     const teacherName = `Teacher ${index}`
-    board.teachers.push({ teacherId: groupTeacherId, name: teacherName, active: true })
+    addTeacher({ teacherId: groupTeacherId, name: teacherName, active: true })
     board.students.push({
       ...board.students[0],
       studentId: groupStudentId,
@@ -1625,9 +1833,20 @@ test('course drag scrolls to a populated teacher below the phone viewport', asyn
     await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: py }] })
     await expect(overlay).toBeVisible()
   }
+  // Edge scrolling can continue after the header first becomes visible.
+  let previousY = offscreen.y
   await expect
-    .poll(async () => (await target.boundingBox())?.y, { timeout: 6000 })
-    .toBeLessThan(735)
+    .poll(
+      async () => {
+        const current = await target.boundingBox()
+        if (!current) return false
+        const settled = current.y === previousY && current.y < 735
+        previousY = current.y
+        return settled
+      },
+      { timeout: 6000, intervals: [100] },
+    )
+    .toBe(true)
   const box = await target.boundingBox()
   if (!box) throw new Error('Missing scrolled drop target')
   await touch.send('Input.dispatchTouchEvent', {
@@ -1637,16 +1856,17 @@ test('course drag scrolls to a populated teacher below the phone viewport', asyn
   await expect(target).toHaveAttribute('data-drop-target', 'true')
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await expect(target).toContainText('(2)')
-  expect(assignments).toEqual([
-    { kind: 'group', courseId: courseA, ids: [enrollA], teacherId: destinationId },
-  ])
+  await expect
+    .poll(() => assignments)
+    .toEqual([{ kind: 'group', courseId: courseA, ids: [enrollA], teacherId: destinationId }])
+  expect(enrollments[0].teacherId).toBe(destinationId)
   await touch.detach()
 })
 
 test('course roster modes focus the table and save a group across searches', async ({
   page,
 }, testInfo) => {
-  const { board, enrollments, assignments, failNextAssignment, holdNextAssignment, savedToast } =
+  const { board, enrollments, groupChanges, failNextAssignment, holdNextAssignment, savedToast } =
     await setupCourses(page)
   const secondId = '40000000-0000-4000-8000-000000000003'
   enrollments.push({
@@ -1658,20 +1878,20 @@ test('course roster modes focus the table and save a group across searches', asy
   Object.assign(enrollments[0], { practical: 0, theory: 92, notes: 'Private feedback' })
   await page.goto(`/?page=app&view=courses&courseView=students&course=${courseA}`)
   const view = page.getByRole('combobox', { name: 'Student view' })
-  const level = page.getByRole('row').filter({ hasText: 'Synthetic' }).locator('td').nth(2)
+  const level = page.getByRole('row').filter({ hasText: 'Synthetic' }).locator('.table-pill')
   const receipt = page.getByLabel('Folder received: Synthetic Student')
-  const teachers = page.getByRole('combobox', { name: 'Teacher for selected' })
+  const groups = page.getByRole('combobox', { name: 'Course group for selected students' })
   const apply = page.getByRole('button', { name: 'Apply to selected' })
   const search = page.getByRole('searchbox', { name: 'Find a student' })
 
   await expect(view).toHaveValue('all')
   await expect(level).toHaveText('Assigned group')
-  await expect(page.locator('th').filter({ hasText: /^Group name$/ })).toHaveCount(1)
+  await expect(page.locator('th').filter({ hasText: /^Roster group$/ })).toHaveCount(1)
   await expect(page.locator('th').filter({ hasText: /^Roster level$/ })).toHaveCount(0)
   await expect(page.getByLabel('Course level: Synthetic Student')).toHaveCount(0)
   await expect(page.getByRole('columnheader', { name: 'Actions' })).toHaveCount(0)
   await view.selectOption('books')
-  await expect(page.locator('th').filter({ hasText: /^Group name$/ })).toHaveCount(0)
+  await expect(page.locator('th').filter({ hasText: /^Roster group$/ })).toHaveCount(0)
   await receipt.click()
   await expect(savedToast).toHaveText('Saved')
   await page.reload()
@@ -1689,18 +1909,23 @@ test('course roster modes focus the table and save a group across searches', asy
   await page.getByRole('button', { name: 'Select visible' }).click()
   await expect(page.getByText('Selected: 2', { exact: true })).toBeVisible()
   await expect(apply).toBeDisabled()
-  await teachers.selectOption({ label: 'Admin' })
-  failNextAssignment()
+  await groups.selectOption({ label: 'Meadow' })
+  const deliverBulkRetry = failNextAssignment()
   await apply.click()
-  await expect(page.getByRole('alert')).toBeVisible()
-  expect(enrollments.map((entry) => entry.teacherId)).toEqual([null, null, null])
-  await apply.click()
+  try {
+    await expect(page.getByLabel('Course group: New Student')).toHaveValue(groupA)
+    await expect.poll(() => groupChanges.length).toBe(2)
+    expect(groupChanges[0]).toEqual(groupChanges[1])
+    expect(enrollments.map((entry) => entry.teacherId)).toEqual([null, null, null])
+  } finally {
+    deliverBulkRetry()
+  }
+  await expect.poll(() => enrollments[0].groupId).toBe(groupA)
   await expect(savedToast).toHaveText('Saved')
-  expect(assignments.at(-1)).toMatchObject({
-    kind: 'group',
+  expect(groupChanges.at(-1)).toMatchObject({
     courseId: courseA,
-    ids: expect.arrayContaining([enrollA, secondId]),
-    teacherId,
+    studentIds: expect.arrayContaining([studentId, secondStudentId]),
+    groupId: groupA,
   })
   expect(enrollments.map((entry) => entry.level)).toEqual(['', 'Advanced', 'Individual B'])
 
@@ -1709,7 +1934,7 @@ test('course roster modes focus the table and save a group across searches', asy
   await expect(view).toHaveValue('groups')
   await expect(level).toHaveText('Assigned group')
   expect(enrollments[0]).toMatchObject({
-    teacherId,
+    groupId: groupA,
     practical: 0,
     theory: 92,
     notes: 'Private feedback',
@@ -1718,26 +1943,33 @@ test('course roster modes focus the table and save a group across searches', asy
   })
   expect(enrollments[1]).toMatchObject({ level: 'Advanced', teacherId: null })
 
-  const teacher = page.getByLabel('Teacher: Synthetic Student')
-  failNextAssignment()
-  await teacher.selectOption('')
-  await expect(page.getByRole('alert')).toBeVisible()
-  expect(enrollments[0].teacherId).toBe(teacherId)
-  await page.getByRole('button', { name: 'Retry', exact: true }).click()
-  await expect.poll(() => enrollments[0].teacherId).toBeNull()
+  const group = page.getByLabel('Course group: Synthetic Student')
+  const deliverSingleRetry = failNextAssignment()
+  await group.selectOption('')
+  try {
+    await expect(group).toHaveValue('')
+    await expect.poll(() => groupChanges.length).toBe(4)
+    expect(groupChanges[2]).toEqual(groupChanges[3])
+    expect(enrollments[0].groupId).toBe(groupA)
+  } finally {
+    deliverSingleRetry()
+  }
+  await expect.poll(() => enrollments[0].groupId).toBeNull()
 
   const release = holdNextAssignment()
   try {
-    await teacher.selectOption(teacherId)
-    await expect.poll(() => assignments.at(-1)?.teacherId).toBe(teacherId)
-    await teacher.selectOption('')
+    await group.selectOption(groupA)
+    await expect.poll(() => groupChanges.at(-1)?.groupId).toBe(groupA)
+    await expect(group).toBeDisabled()
   } finally {
     release()
   }
-  await expect.poll(() => assignments.at(-1)?.teacherId).toBeNull()
+  await expect(group).toHaveValue(groupA)
+  await group.selectOption('')
+  await expect.poll(() => groupChanges.at(-1)?.groupId).toBeNull()
   await expect(savedToast).toHaveText('Saved')
   await page.reload()
-  await expect(teacher).toHaveValue('')
+  await expect(group).toHaveValue('')
   await expect(level).toHaveText('Assigned group')
 
   Object.assign(board.students[1], {
@@ -1790,27 +2022,47 @@ test('course roster modes focus the table and save a group across searches', asy
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
         )
-        expect(
-          await table
-            .locator('..')
-            .evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
-        ).toBe(true)
+        const { scrollWidth, clientWidth } = await table.locator('..').evaluate((element) => ({
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+        }))
+        expect(scrollWidth, `${language} ${width} ${mode}`).toBeLessThanOrEqual(clientWidth + 1)
         const firstRowFields = mode === 'books' ? 2 : 3
         for (const row of await table.locator('tbody tr').all()) {
+          if (width !== 1440 && mode === 'all') {
+            const expand = row.locator('.membership-expand')
+            const materials = row.getByRole('checkbox')
+            await expect(materials).toHaveCount(0)
+            await expect(row.getByRole('switch')).toBeVisible()
+            await expand.click()
+            await expect(materials).toHaveCount(2)
+            await expect(row.locator('.course-student-group')).toBeVisible()
+            expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+            await expand.click()
+            await expect(materials).toHaveCount(0)
+            continue
+          }
           const fields = await row.locator('td').evaluateAll((cells) =>
-            cells.map((cell) => ({
-              top: cell.getBoundingClientRect().top,
-              fits: cell.scrollWidth <= cell.clientWidth,
-            })),
+            cells.map((cell) => {
+              const rect = cell.getBoundingClientRect()
+              return {
+                top: rect.top,
+                center: rect.top + rect.height / 2,
+                fits: cell.scrollWidth <= cell.clientWidth,
+              }
+            }),
           )
           const tops = fields.map((field) => field.top)
           if (width === 1440) {
             expect(new Set(tops).size).toBe(1)
           } else {
-            expect(new Set(tops.slice(0, firstRowFields)).size).toBe(1)
-            expect(tops.slice(firstRowFields).every((top) => top > tops[0])).toBe(true)
-            expect(tops[firstRowFields]).toBeGreaterThan(tops[0])
-            if (mode !== 'groups') expect(tops.at(-1)).toBe(tops.at(-2))
+            const identityBottom = Math.max(...tops.slice(0, firstRowFields))
+            expect(tops.slice(firstRowFields).every((top) => top > identityBottom)).toBe(true)
+            if (mode === 'groups') {
+              expect(Math.abs(fields[4].center - fields[3].center)).toBeLessThanOrEqual(2)
+            } else {
+              expect(new Set(tops.slice(2)).size).toBe(1)
+            }
             expect(fields.every((field) => field.fits)).toBe(true)
           }
         }
@@ -1849,17 +2101,17 @@ test('attendance and withdrawal preserve course history through closing and reop
   await expect(page.locator('.workspace-rail nav').getByText(/History/)).toHaveCount(0)
   await clickAccountAction(page, 'Settings')
   const historySection = page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'History & corrections' })
+    .getByRole('main')
+    .getByRole('link', { name: 'History & corrections', exact: true })
   await historySection.click()
   await expect(historyHeading).toBeVisible()
-  await expect(historySection).toHaveAttribute('aria-current', 'page')
   await expect(page).toHaveURL(/view=history/)
   await expect(page).toHaveURL(new RegExp(`course=${courseA}`))
   await page.reload()
   await expect(historyHeading).toBeVisible()
-  await expect(historySection).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: 'Back to settings' })).toBeVisible()
   await page.goBack()
+  await expect(page).toHaveURL(/settingsSection=hub/)
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   await page.goForward()
   const legacyRecord = page.locator('li').filter({ hasText: 'Synthetic Student' })
@@ -1879,7 +2131,7 @@ test('attendance and withdrawal preserve course history through closing and reop
   ).toHaveText('Admin')
   await page
     .getByLabel('Attendance for Synthetic Student')
-    .getByRole('button', { name: 'absent', exact: true })
+    .getByRole('button', { name: 'present', exact: true })
     .click()
   await expect.poll(() => events.length).toBe(2)
   await makeCurrent(page, 'Course A')
@@ -1940,9 +2192,11 @@ test('attendance and withdrawal preserve course history through closing and reop
   await page.getByLabel('Reason').fill('Correct historical attendance')
   await page.getByRole('button', { name: 'Append correction' }).click()
   await expect(presentRecord).toContainText('Undone')
-  expect(events.at(-1)).toMatchObject({
-    payload: { kind: 'reversal', targetId: '50000000-0000-4000-8000-000000000001' },
-  })
+  await expect
+    .poll(() => events.at(-1))
+    .toMatchObject({
+      payload: { kind: 'reversal', targetId: '50000000-0000-4000-8000-000000000001' },
+    })
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await expect(page.getByLabel('Attendance for Synthetic Student')).toHaveCount(0)
   if (testInfo.project.name === 'mobile') {
@@ -2007,8 +2261,8 @@ test('administrator no-course Students includes the complete inactive register',
   const courses = [
     { id: courseA, name: 'Synthetic Course', open: true },
     { id: courseB, name: 'Closed Course', open: false },
-    { id: '30000000-0000-4000-8000-000000000003', name: 'Third Course', open: true },
-    { id: '30000000-0000-4000-8000-000000000004', name: 'Fourth Course', open: true },
+    { id: '30000000-0000-4000-8000-000000000003', name: 'دورة الشتاء', open: true },
+    { id: '30000000-0000-4000-8000-000000000004', name: 'دورة الصيف', open: true },
     { id: '30000000-0000-4000-8000-000000000005', name: 'Withdrawn Course', open: true },
   ]
   const enrollments: input<typeof enrollmentSchema>[] = [
@@ -2081,7 +2335,7 @@ test('administrator no-course Students includes the complete inactive register',
       payload: {
         kind: 'attendance',
         studentId: secondStudentId,
-        date: '2026-01-03',
+        date: '2026-01-01',
         status: 'excused',
       },
     },
@@ -2123,7 +2377,7 @@ test('administrator no-course Students includes the complete inactive register',
   )
   await page.goto('/?page=app&tab=roster')
   const rows = page.locator('.roster-table tbody tr'),
-    count = page.locator('.workspace-count strong')
+    count = page.locator('.roster-count strong')
   const status = page.getByRole('combobox', { name: 'Student status' })
   await expect(status).toHaveValue('active')
   await expect(rows).toHaveCount(1)
@@ -2146,6 +2400,7 @@ test('administrator no-course Students includes the complete inactive register',
   await page.locator('.workspace-course-switcher summary').click()
   const historical = rows.filter({ hasText: 'Historical Student' })
   const unassigned = rows.filter({ hasText: 'Unassigned Historical' })
+  const activeCourseNames = courses.slice(0, 4).map(({ name }) => name)
   await expect(unassigned.locator('td[data-label="Courses"]')).toHaveText('None')
   await expect(unassigned.locator('td[data-label="Attendance"]')).toHaveText('Not recorded')
   await expect(historical.locator('td[data-label="Attendance"]')).toContainText('50.0%')
@@ -2174,9 +2429,13 @@ test('administrator no-course Students includes the complete inactive register',
   const history = detail.locator('details')
   await expect(history).not.toHaveAttribute('open', '')
   await history.locator('summary').click()
-  await expect(
-    detail.getByRole('region', { name: 'Attendance history' }).locator('tbody tr'),
-  ).toHaveCount(2)
+  const calendar = detail.getByRole('region', { name: 'Attendance history' })
+  const recordedDays = calendar.getByRole('table').getByRole('button')
+  await expect(recordedDays).toHaveCount(1)
+  await expect(recordedDays).toHaveAccessibleName(/present/i)
+  await expect(recordedDays).toHaveAccessibleName(/excused/i)
+  await expect(calendar.getByText('Synthetic Course', { exact: true })).toBeVisible()
+  await expect(calendar.getByText('No course', { exact: true })).toBeVisible()
   await page.reload()
   await expect(
     detail.locator('.student-detail-totals').getByText('50.0%', { exact: true }),
@@ -2190,11 +2449,8 @@ test('administrator no-course Students includes the complete inactive register',
   ).toBeVisible()
   await expect(history).toHaveAttribute('open', '')
   await page.goBack()
-  await expect(
-    detail.locator('.student-detail-totals').getByText('50.0%', { exact: true }),
-  ).toBeVisible()
-  await page.goBack()
   await expect(historical).toBeVisible()
+  const registerUrl = page.url()
   await page.goto(`/?page=app&view=student&tab=roster&student=${secondStudentId}&course=${courseB}`)
   await expect(history.locator('summary')).toBeVisible()
   await expect(history).not.toHaveAttribute('open', '')
@@ -2203,25 +2459,31 @@ test('administrator no-course Students includes the complete inactive register',
   await expect(page.getByText('Student unavailable')).toBeVisible()
   await expect(page.locator('.student-details')).toHaveCount(0)
   await page.goBack()
+  await expect(page).toHaveURL(/tab=roster/)
+  await page.goto(registerUrl)
   await unassigned.getByRole('button', { name: 'Open student' }).click()
   await page.locator('.student-details details summary').click()
   await expect(page.locator('.student-details').getByText('No attendance records')).toBeVisible()
   await page.goBack()
 
   if (testInfo.project.name === 'chromium') {
-    await page.setViewportSize({ width: 1200, height: 800 })
-    for (const name of ['Synthetic Course', 'Closed Course', 'Third Course', 'Fourth Course'])
+    await expectCourseBadgeLayout(historical)
+    for (const name of activeCourseNames)
       await expect(
         historical.locator('.roster-courses-desktop').getByText(name, { exact: true }),
       ).toBeVisible()
     await expect(historical).not.toContainText('Withdrawn Course')
+    await testInfo.attach('roster-desktop-en', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    })
   }
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 })
     const disclosure = historical.locator('.roster-courses-mobile')
     if (!(await disclosure.evaluate((element) => element.hasAttribute('open'))))
       await disclosure.locator('summary').click()
-    for (const name of ['Synthetic Course', 'Closed Course', 'Third Course', 'Fourth Course'])
+    for (const name of activeCourseNames)
       await expect(disclosure.getByText(name, { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
@@ -2244,7 +2506,8 @@ test('administrator no-course Students includes the complete inactive register',
   await selectCourse(page, 'All students')
   await expect(rows).toHaveCount(3)
   await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
-  await expect(count).toHaveText('1')
+  await expect(page.locator('.workspace-count strong')).toHaveText('1')
+  await expect(count).toHaveCount(0)
   await page.getByRole('button', { name: 'Students', exact: true }).click()
   await selectCourse(page, 'All students')
   await expect(rows).toHaveCount(3)
@@ -2270,12 +2533,19 @@ test('administrator no-course Students includes the complete inactive register',
   }
   await page.goBack()
   await expect(page.getByRole('img', { name: 'غير نشط', exact: true })).toHaveCount(2)
+  if (testInfo.project.name === 'chromium') {
+    await expectCourseBadgeLayout(historical)
+    await testInfo.attach('roster-desktop-ar', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    })
+  }
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 })
     const disclosure = historical.locator('.roster-courses-mobile')
     if (!(await disclosure.evaluate((element) => element.hasAttribute('open'))))
       await disclosure.locator('summary').click()
-    for (const name of ['Synthetic Course', 'Closed Course', 'Third Course', 'Fourth Course'])
+    for (const name of activeCourseNames)
       await expect(disclosure.getByText(name, { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
@@ -2307,8 +2577,9 @@ test('administrator no-course Students includes the complete inactive register',
   await page.screenshot({
     path: `.artifacts/verification/history-settings-${testInfo.project.name}-ar.png`,
   })
-  await page.getByRole('link', { name: 'الحسابات', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'الحسابات', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'العودة إلى الإعدادات', exact: true }).click()
+  await page.getByRole('link', { name: 'الطلاب', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'الطلاب', exact: true })).toBeVisible()
   await page.goto(`/?page=app&tab=history&course=${courseB}`)
   await expect(page.getByRole('heading', { name: 'السجل والتصحيحات' })).toBeVisible()
   await expect(page).toHaveURL(/view=history/)
@@ -2316,7 +2587,7 @@ test('administrator no-course Students includes the complete inactive register',
 })
 
 test('membership switch shows pending changes and retries safely', async ({ page }, testInfo) => {
-  const { assignments, enrollments, holdNextAssignment, failNextAssignment, holdNextNotebook } =
+  const { assignments, enrollments, failNextAssignment, holdNextNotebook } =
     await setupCourses(page)
   const mobile = testInfo.project.name === 'mobile'
   if (mobile)
@@ -2359,7 +2630,7 @@ test('membership switch shows pending changes and retries safely', async ({ page
       release.resolve()
       await refresh.captured
       await expect(membership).toBeChecked()
-      await expect(membership).toBeDisabled()
+      await expect(membership).toBeEnabled()
     } finally {
       refresh.release()
     }
@@ -2374,23 +2645,18 @@ test('membership switch shows pending changes and retries safely', async ({ page
   await activate()
   await expect(membership).not.toBeChecked()
   await expect(membership).toBeEnabled()
-  failNextAssignment()
+  const releaseRetry = failNextAssignment()
   await activate()
-  await expect(
-    page.getByText(
-      mobile ? 'تعذر تأكيد حفظ تغييرات الطلاب.' : 'Could not confirm the student changes.',
-    ),
-  ).toBeVisible()
-  await expect(membership).not.toBeChecked()
-  const releaseRetry = holdNextAssignment()
   try {
-    await page.getByRole('button', { name: mobile ? 'إعادة المحاولة' : 'Retry' }).click()
     await expect(membership).toBeChecked()
-    await expect(membership).toBeDisabled()
+    await expect(membership).toBeEnabled()
+    await expect.poll(() => assignments.length).toBe(3)
+    expect(enrollments.find((entry) => entry.id === id)?.active).toBe(false)
   } finally {
     releaseRetry()
   }
-  await expect(membership).toBeEnabled()
+  await expect.poll(() => enrollments.find((entry) => entry.id === id)?.active).toBe(true)
+  await expect(membership).toBeChecked()
   expect(writes).toBe(1)
   expect(assignments.map((item) => item.kind === 'edit' && [item.id, item.active])).toEqual([
     [id, false],
@@ -2418,14 +2684,9 @@ test('automatic enrollment settings and provisional membership', async ({ page }
   const mode = page.getByLabel('Enrollment mode')
   await expect(mode).toHaveValue('manual')
   await mode.selectOption('automatic')
+  const retried = trackCourseWrites(page)
   await page.getByRole('button', { name: 'Save course' }).click()
-  // The fixture drops the first response to exercise safe retry.
-  await expect(page.getByText(/Save failed|Failed to fetch/i).first()).toBeVisible()
-  const courseWrite = page.waitForRequest(
-    (request) => new URL(request.url()).pathname === '/api/admin/courses',
-  )
-  await page.getByRole('button', { name: 'Save course' }).click()
-  expect((await courseWrite).postDataJSON()).toMatchObject({ requiresEnrollment: false })
+  expect(await retried()).toMatchObject({ requiresEnrollment: false })
   await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=students`)
   await expect(page.getByText('Available automatically; not yet enrolled')).toBeVisible()
   const membership = page.getByRole('switch', { name: 'Enrolled: New Student' })
@@ -2439,6 +2700,81 @@ test('automatic enrollment settings and provisional membership', async ({ page }
     active: false,
     studentId: secondStudentId,
   })
+})
+
+test('teacher attendance search ranks walk-ins after regulars and can mark them', async ({
+  page,
+}, testInfo) => {
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
+  const date = '2026-11-28'
+  const attendanceUrl = `/?page=app&tab=attendance&course=${courseId}&date=${date}`
+  const courses = [
+    { id: courseId, name: 'Automatic course', open: true, requiresEnrollment: false },
+  ]
+  const { enrollments, events } = await mockSyntheticNotebook(page, {
+    courses,
+    names: ['Nour Daher', 'Nour Abed', 'Nour', 'Nour Khalil'],
+    role: 'teacher',
+  })
+  events.shift()
+  const [first, second, walkIn, withdrawn] = enrollments
+  walkIn.provisional = true
+  withdrawn.active = false
+  await page.route('**/api/attendance/sync', (route) => {
+    const body = offlineAttendanceSyncSchema.parse(route.request().postDataJSON())
+    expect(body.records.map(({ event }) => event.payload)).toEqual([
+      {
+        kind: 'attendance',
+        studentId: walkIn.studentId,
+        enrollmentId: walkIn.id,
+        date,
+        status: 'present',
+      },
+    ])
+    walkIn.provisional = false
+    return route.fulfill({ json: acceptSyntheticSync('/api/attendance/sync', body, events) })
+  })
+  await page.goto(attendanceUrl)
+  const search = page.getByRole('searchbox', { name: 'Find a student' })
+  const names = page.getByRole('region', { name: 'Attendance list' }).locator('.student-name-link')
+  const regularNames = ['Nour Abed', 'Nour Daher']
+  await expect(names).toHaveText(regularNames)
+  await search.fill('Nour')
+  await expect(names).toHaveText([...regularNames, 'Nour'])
+  await expect(page.getByRole('region', { name: 'Not enrolled' })).toHaveCount(0)
+  if (testInfo.project.name === 'chromium') {
+    await page.getByRole('button', { name: 'Sort by Student' }).click()
+    await expect(names).toHaveText([...regularNames, 'Nour'])
+  }
+  await search.fill('')
+  await expect(names).toHaveText(regularNames)
+
+  first.provisional = true
+  second.provisional = true
+  await page.reload()
+  await expect(search).toBeVisible()
+  await expect(names).toHaveCount(0)
+  await search.fill('Nour')
+  await expect(names.first()).toHaveText('Nour')
+  const present = page.getByLabel('Attendance for Nour', { exact: true }).getByRole('button', {
+    name: 'present',
+    exact: true,
+  })
+  const saved = page.waitForResponse('**/api/attendance/sync')
+  await present.click()
+  await page.getByRole('button', { name: 'Record for this date', exact: true }).click()
+  expect((await saved).ok()).toBe(true)
+  await expect(present).toHaveAttribute('aria-pressed', 'true')
+  await search.fill('')
+  await expect(names).toHaveText(['Nour'])
+  await search.fill('Nour')
+  await page.getByRole('button', { name: 'Filter options' }).click()
+  await page.getByLabel('Add filter').selectOption({ label: 'Attendance' })
+  const status = page.getByLabel('Filter Attendance', { exact: true })
+  await status.selectOption({ label: 'absent' })
+  await expect(names).toHaveCount(0)
+  await status.selectOption({ label: 'Not marked' })
+  await expect(names).toHaveText(regularNames)
 })
 
 test('a provisional material receipt creates membership', async ({ page }, testInfo) => {
@@ -2465,6 +2801,7 @@ test('a provisional material receipt creates membership', async ({ page }, testI
   if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
   await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=students`)
   await expect(page.getByText('Available automatically; not yet enrolled')).toBeVisible()
+  await expandMembership(page, 'New Student')
   await page.getByRole('checkbox', { name: 'Folder received: New Student' }).click()
   await expect(page.getByText('Available automatically; not yet enrolled')).toHaveCount(0)
   await expect(page.getByRole('checkbox', { name: 'Folder received: New Student' })).toBeChecked()

@@ -46,6 +46,7 @@ pub(crate) struct Mcp<'a> {
     http: &'a Client,
     origin: &'a Url,
     access: &'a Access,
+    worker_secret: Option<&'a str>,
 }
 
 impl<'a> Mcp<'a> {
@@ -54,7 +55,13 @@ impl<'a> Mcp<'a> {
             http,
             origin,
             access,
+            worker_secret: None,
         }
+    }
+
+    pub(crate) fn teacher_workflow(mut self, secret: Option<&'a str>) -> Self {
+        self.worker_secret = secret;
+        self
     }
 
     async fn request(&self, method: &str, params: Value) -> Result<Value> {
@@ -65,7 +72,13 @@ impl<'a> Mcp<'a> {
                 .post(self.origin.join("/api/telegram/teacher-mcp")?)
                 .bearer_auth(secret)
                 .header("x-telegram-grant", token),
-            Access::OAuth(token) => self.http.post(self.origin.join("/mcp")?).bearer_auth(token),
+            Access::OAuth(token) => {
+                let request = self.http.post(self.origin.join("/mcp")?).bearer_auth(token);
+                match self.worker_secret {
+                    Some(secret) => request.header("x-telegram-worker-secret", secret),
+                    None => request,
+                }
+            }
         };
         let body: RpcResponse = response(
             request
@@ -152,17 +165,16 @@ impl<'a> Mcp<'a> {
                 && item["resource"]["mimeType"]
                     .as_str()
                     .is_some_and(|t| t.contains("spreadsheet"))
+                && let Some(blob) = item["resource"]["blob"].as_str()
             {
-                if let Some(blob) = item["resource"]["blob"].as_str() {
-                    return Ok(json!({ "blob": blob }));
-                }
+                return Ok(json!({ "blob": blob }));
             }
         }
         for item in &content {
-            if item["type"] == "text" {
-                if let Some(text) = item["text"].as_str() {
-                    return Ok(serde_json::from_str(text).unwrap_or_else(|_| json!(text)));
-                }
+            if item["type"] == "text"
+                && let Some(text) = item["text"].as_str()
+            {
+                return Ok(serde_json::from_str(text).unwrap_or_else(|_| json!(text)));
             }
         }
         Err("missing MCP tool content".into())

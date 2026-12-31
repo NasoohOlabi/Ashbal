@@ -1,6 +1,8 @@
 import { afterAll, expect, test } from 'vitest-runner'
+import { hashPassword } from 'better-auth/crypto'
 import { Pool } from 'pg'
 import { z } from 'zod'
+import { invitationIdentifier } from '../server/invitation-links'
 import { startIntegrationServer } from './integration-server'
 import { createIdentity } from './integration-identity'
 
@@ -23,6 +25,10 @@ afterAll(async () => {
     [requestId, adminId],
   )
   for (const row of rows.rows) {
+    await pool.query(
+      'DELETE FROM neon_auth.verification WHERE value = $1 AND starts_with(identifier, $2)',
+      [row.auth_user_id, 'wartaq:invitation-link:'],
+    )
     await pool.query('DELETE FROM neon_auth.session WHERE "userId" = $1', [row.auth_user_id])
     await pool.query('DELETE FROM neon_auth.account WHERE "userId" = $1', [row.auth_user_id])
     await pool.query('DELETE FROM neon_auth."user" WHERE id = $1', [row.auth_user_id])
@@ -38,7 +44,7 @@ afterAll(async () => {
   await pool.end()
 })
 integration(
-  'invited accounts enforce setup, role access and credential rotation',
+  'invitation links open the correct role exactly once and password setup stays optional',
   async () => {
     if (!databaseUrl) throw new Error('Disposable database required')
     pool = new Pool({ connectionString: databaseUrl })
@@ -121,7 +127,7 @@ integration(
             lastName: z.string(),
             role: z.string(),
             phone: z.string(),
-            temporaryPassword: z.string().min(8),
+            code: z.string().regex(/^[A-Za-z0-9]{32}$/),
           }),
         ),
       })
@@ -135,6 +141,109 @@ integration(
     expect(records.rows.find((row) => row.role === 'student').assignment).toBeNull()
     expect(records.rows.find((row) => row.role === 'teacher').access_mode).toBe('read_write')
     const person = invitations[0]
+    const login = (phone: string, password: string) =>
+      post('/api/auth/sign-in/phone', { phone, password })
+    const redeem = (code: string, headers?: Record<string, string>) =>
+      post('/api/auth/sign-in/invitation', { code }, headers)
+    expect((await login(phone, person.code)).status).toBe(401)
+    expect((await redeem(person.code, { origin: 'https://other.invalid' })).status).toBe(403)
+    const receipt = await pool.query(
+      `SELECT v.identifier, v.value, c.password FROM neon_auth.verification v
+       JOIN neon_auth.account c ON c."userId"::text = v.value WHERE v.identifier = $1`,
+      [invitationIdentifier(person.code)],
+    )
+    expect(receipt.rows[0]).toMatchObject({ password: null })
+    expect(JSON.stringify(receipt.rows[0])).not.toContain(person.code)
+    const attempts = await Promise.all([redeem(person.code), redeem(person.code)])
+    expect(attempts.map(({ status }) => status).sort()).toEqual([200, 401])
+    const opened = attempts.find(({ ok }) => ok)
+    if (!opened) throw new Error('Expected the link to sign in once')
+    expect(opened.headers.get('cache-control')).toBe('no-store')
+    const userId = z.object({ user: z.object({ id: z.uuid() }) }).parse(await opened.json()).user.id
+    expect(opened.headers.getSetCookie()).toEqual(
+      expect.arrayContaining([expect.stringMatching(/session_token=.*HttpOnly/i)]),
+    )
+    const magicHeaders = {
+      cookie: opened.headers.get('set-cookie')?.split(';')[0] ?? '',
+      'x-user-id': userId,
+    }
+    const me = () => fetch(`${origin}/api/me`, { headers: magicHeaders })
+    expect((await (await me()).json()).account.invitationProfile).toMatchObject({
+      verifiedPhone: phone,
+      requiresSetup: false,
+      hasPassword: false,
+    })
+    expect(
+      (await fetch(`${origin}/api/student/attendance`, { headers: magicHeaders })).status,
+    ).toBe(200)
+    expect((await fetch(`${origin}/api/notebook`, { headers: magicHeaders })).status).toBe(403)
+    expect((await fetch(`${origin}/api/me`)).status).toBe(401)
+    expect((await redeem(person.code)).status).toBe(401)
+    const createdPassword = 'optional-personal-password'
+    const profilePath = '/api/me/invitation-profile'
+    expect((await post(profilePath, { newPassword: createdPassword })).status).toBe(401)
+    const created = await Promise.all([
+      post(profilePath, { newPassword: createdPassword }, magicHeaders),
+      post(profilePath, { newPassword: createdPassword }, magicHeaders),
+    ])
+    expect(created.map(({ status }) => status).sort()).toEqual([200, 400])
+    expect((await (await me()).json()).account.invitationProfile.hasPassword).toBe(true)
+    expect((await login(phone, createdPassword)).status).toBe(200)
+
+    const reissue = async () => {
+      const response = await post(
+        '/api/admin/accounts/reissue-invitation',
+        { authUserId: userId },
+        adminHeaders,
+      )
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      return z
+        .object({ invitations: z.array(z.object({ code: z.string() })) })
+        .parse(await response.json()).invitations[0].code
+    }
+    expect(
+      (await post('/api/admin/accounts/reissue-invitation', { authUserId: userId }, magicHeaders))
+        .status,
+    ).toBe(403)
+    expect(
+      (await post('/api/admin/accounts/reissue-invitation', { authUserId: adminId }, adminHeaders))
+        .status,
+    ).toBe(403)
+    const replaced = await reissue()
+    expect((await login(phone, createdPassword)).status).toBe(401)
+    expect((await me()).status).toBe(401)
+    const expiring = await reissue()
+    expect((await redeem(replaced)).status).toBe(401)
+    await pool.query(
+      'UPDATE neon_auth.verification SET "expiresAt" = now() WHERE identifier = $1',
+      [invitationIdentifier(expiring)],
+    )
+    expect((await redeem(expiring)).status).toBe(401)
+    const disabled = await reissue()
+    expect(
+      (await post('/api/admin/accounts/disable', { authUserId: userId }, adminHeaders)).status,
+    ).toBe(200)
+    expect((await redeem(disabled)).status).toBe(401)
+    expect(
+      (
+        await pool.query('SELECT 1 FROM neon_auth.verification WHERE identifier = $1', [
+          invitationIdentifier(disabled),
+        ])
+      ).rowCount,
+    ).toBe(0)
+
+    // Model an invitation sent by an older release. Keep its temporary-password path working.
+    const legacyPassword = 'legacy-temporary-password'
+    await pool.query(
+      `UPDATE neon_auth.account c SET password = $2 FROM app_accounts a
+       WHERE c."userId"::text = a.auth_user_id AND a.invitation_request_id = $1`,
+      [requestId, await hashPassword(legacyPassword)],
+    )
+    await pool.query(
+      'UPDATE app_accounts SET active = true, invitation_requires_setup = true WHERE invitation_request_id = $1',
+      [requestId],
+    )
     const alias = await pool.query(
       'SELECT u.email FROM neon_auth."user" u JOIN app_accounts a ON a.auth_user_id = u.id::text WHERE a.invitation_request_id = $1 AND a.role = $2',
       [requestId, 'student'],
@@ -143,22 +252,22 @@ integration(
       (
         await post('/api/auth/sign-in/email', {
           email: alias.rows[0].email,
-          password: person.temporaryPassword,
+          password: legacyPassword,
         })
       ).status,
     ).toBe(404)
-    const login = (phone: string, password: string) =>
-      post('/api/auth/sign-in/phone', { phone, password })
-    const signed = await login('+1 (202) 555-0110', person.temporaryPassword)
+    const signed = await login('+1 (202) 555-0110', legacyPassword)
     expect(signed.status).toBe(200)
-    const userId = z.object({ user: z.object({ id: z.uuid() }) }).parse(await signed.json()).user.id
+    expect(z.object({ user: z.object({ id: z.uuid() }) }).parse(await signed.json()).user.id).toBe(
+      userId,
+    )
     const headers = {
       cookie: signed.headers.get('set-cookie')?.split(';')[0] ?? '',
       'x-user-id': userId,
     }
-    const me = await fetch(`${origin}/api/me`, { headers })
-    expect(me.status).toBe(200)
-    expect((await me.json()).account.invitationProfile).toMatchObject({
+    const legacyMe = await fetch(`${origin}/api/me`, { headers })
+    expect(legacyMe.status).toBe(200)
+    expect((await legacyMe.json()).account.invitationProfile).toMatchObject({
       verifiedPhone: phone,
       requiresSetup: true,
     })
@@ -183,7 +292,7 @@ integration(
       (
         await post(
           '/api/auth/change-password',
-          { currentPassword: person.temporaryPassword, newPassword: 'some-new-password' },
+          { currentPassword: legacyPassword, newPassword: 'some-new-password' },
           headers,
         )
       ).status,
@@ -202,7 +311,7 @@ integration(
     ).toBe(404)
     const resetInvitation = await reset()
     expect(resetInvitation.loginIdentifier).toBe(phone)
-    expect((await login(phone, person.temporaryPassword)).status).toBe(401)
+    expect((await login(phone, legacyPassword)).status).toBe(401)
     expect((await fetch(`${origin}/api/me`, { headers })).status).toBe(401)
     const signedAfterReset = await login(phone, resetInvitation.temporaryPassword)
     expect(signedAfterReset.status).toBe(200)
@@ -299,7 +408,6 @@ integration(
         )
       ).rows[0],
     ).auth_user_id
-    const legacyPassword = invitations[1].temporaryPassword
     const legacyLogin = () =>
       post('/api/auth/sign-in/username', { username, password: legacyPassword })
     expect((await legacyLogin()).status).toBe(404)

@@ -1,6 +1,35 @@
-import { offlineCheckpoint, reconnect } from './offlineCheckpoint'
+import { disconnect, offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { expect, test } from '@playwright/test'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
+import { clickAccountAction } from './profileActions'
+
+test(
+  'sorted roster follows language changes and keeps numeric name order',
+  { tag: ['@offline', '@landscape'] },
+  async ({ page }) => {
+    const names = ['Learner 10', 'طالب 10', 'learner 2', 'طالب 2']
+    const { students } = await mockSyntheticNotebook(page, { names })
+    const query = new URLSearchParams({
+      page: 'app',
+      tab: 'roster',
+      tables: JSON.stringify({ roster: { sorting: [{ id: 'first', desc: false }], filters: [] } }),
+    })
+    await page.goto(`/?${query}`)
+    await offlineCheckpoint(page)
+    const rows = page.locator('.roster-students-table tbody tr[data-student-id]')
+    for (const language of ['en', 'ar']) {
+      if (language === 'ar') await clickAccountAction(page, 'العربية')
+      const expected = [...students].sort((a, b) =>
+        a.name.localeCompare(b.name, language, { numeric: true, sensitivity: 'base' }),
+      )
+      await expect
+        .poll(() =>
+          rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-student-id'))),
+        )
+        .toEqual(expected.map((student) => student.studentId))
+    }
+  },
+)
 
 for (const language of ['en', 'ar']) {
   test(
@@ -40,10 +69,17 @@ for (const language of ['en', 'ar']) {
       const rows = page.locator('.roster-students-table tbody tr')
       const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
       const group = page.locator('.workspace-course-filters').getByRole('combobox')
+      const byGroup = page.getByRole('link', { name: ar ? 'حسب المجموعة' : 'By group' })
+      const count = page.locator('.roster-count')
       const refreshLabel = ar ? 'تحديث' : 'Refresh'
       const refresh = page.getByRole('button', { name: refreshLabel, exact: true })
       const offline = await offlineCheckpoint(page)
       await expect(rows.first()).toContainText(names[0])
+      await expect(count).toHaveText(ar ? '2 الطلاب' : '2 Students')
+      await expect(
+        page.getByRole('heading', { name: /Attendance & notes|الحضور والملاحظات/ }),
+      ).toHaveCount(0)
+      await expect(group).toHaveAccessibleName(ar ? 'المجموعة' : 'Group')
       await expect(search).toHaveAttribute(
         'placeholder',
         ar ? 'الاسم، المجموعة أو الهاتف' : 'Name, group or phone',
@@ -57,15 +93,29 @@ for (const language of ['en', 'ar']) {
         const searchBox = await search.boundingBox()
         const groupBox = await group.boundingBox()
         const refreshBox = await refresh.boundingBox()
-        if (!searchBox || !groupBox || !refreshBox) throw new Error('Roster controls are hidden')
+        const byGroupBox = await byGroup.boundingBox()
+        const countBox = await count.boundingBox()
+        if (!searchBox || !groupBox || !refreshBox || !byGroupBox || !countBox)
+          throw new Error('Roster controls or count are hidden')
         const bottom = searchBox.y + searchBox.height
         expect.soft(Math.abs(bottom - groupBox.y - groupBox.height)).toBeLessThan(2)
         expect.soft(Math.abs(bottom - refreshBox.y - refreshBox.height)).toBeLessThan(2)
         expect(refreshBox.width).toBeGreaterThanOrEqual(44)
         expect(refreshBox.height).toBeGreaterThanOrEqual(44)
+        expect(countBox.y).toBeGreaterThanOrEqual(byGroupBox.y)
+        expect(countBox.y + countBox.height).toBeLessThanOrEqual(byGroupBox.y + byGroupBox.height)
+        expect(
+          ar ? countBox.x + countBox.width : byGroupBox.x + byGroupBox.width,
+        ).toBeLessThanOrEqual(ar ? byGroupBox.x : countBox.x)
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           width,
         )
+        if (!offline && (width === 320 || width === 1280)) {
+          await testInfo.attach(`students-${language}-${width}`, {
+            body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+            contentType: 'image/png',
+          })
+        }
       }
       await expect(refresh).toHaveAttribute('title', refreshLabel)
       if (offline) {
@@ -85,6 +135,7 @@ for (const language of ['en', 'ar']) {
       await expect(rows.first()).toContainText(names[0])
       await search.fill('944124')
       await expect(rows).toHaveCount(0)
+      await expect(count).toHaveText(ar ? '2 الطلاب' : '2 Students')
       await search.fill('\u0627\u0644\u062d\u0644\u0642\u0629 \u0627\u0644\u0623\u0648\u0644\u0649')
       await expect(rows).toHaveCount(2)
       await search.fill('Retired roster value')
@@ -101,4 +152,77 @@ for (const language of ['en', 'ar']) {
       await expect(rows).toHaveCount(0)
     },
   )
+}
+
+for (const language of ['en', 'ar']) {
+  for (const tab of ['roster', 'attendance']) {
+    test(
+      `large ${tab} opens in batches and finds the last student offline in ${language}`,
+      { tag: ['@offline', '@landscape'] },
+      async ({ page }) => {
+        const ar = language === 'ar'
+        const names = Array.from(
+          { length: 480 },
+          (_, index) => (ar ? 'متعلم ' : 'Learner ') + String(index + 1).padStart(4, '0'),
+        )
+        // A digits-only roster query is a literal phone lookup.
+        names[479] = ar ? 'منصور الدباغ' : 'Zuleika Marten'
+        const selector = tab === 'roster' ? '.roster-students-table' : '.attendance-table'
+        await page.addInitScript(
+          ({ language, selector }) => {
+            localStorage.setItem('halaqa-language-preference', language)
+            const observer = new MutationObserver(() => {
+              const rows = document.querySelectorAll(selector + ' tbody tr')
+              if (!rows.length) return
+              performance.mark('first-students', { detail: rows.length })
+              observer.disconnect()
+            })
+            observer.observe(document, { subtree: true, childList: true })
+          },
+          { language, selector },
+        )
+        const { students } = await mockSyntheticNotebook(page, { names, role: 'teacher' })
+        const scope = tab === 'roster' ? 'all' : courseId
+        await page.goto('/?page=app&tab=' + tab + '&course=' + scope)
+        const table = page.locator(selector)
+        const rows = table.locator('tbody tr')
+        await expect(rows.first()).toBeVisible()
+        await disconnect(page)
+        await page.reload()
+        await expect(rows.first()).toBeVisible()
+        const initial = await page.evaluate(
+          () =>
+            performance
+              .getEntriesByName('first-students')
+              .map((entry) => (entry instanceof PerformanceMark ? Number(entry.detail) : 0))[0],
+        )
+        expect(initial).toBeGreaterThan(0)
+        expect(initial).toBeLessThan(names.length)
+        await expect(table).toHaveAttribute('aria-rowcount', '481')
+        const search = page.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' })
+        await search.fill(names[479])
+        const last = table.locator('tr[data-student-id="' + students[479].studentId + '"]')
+        await expect(last).toBeVisible()
+        await expect(rows).toHaveCount(1)
+        await expect(table).toHaveAttribute('aria-rowcount', '2')
+        await search.clear()
+        // The entire unfiltered list must become reachable without scrolling.
+        await expect(rows).toHaveCount(names.length)
+        await last.scrollIntoViewIfNeeded()
+        const open = last
+          .locator('button.student-name-link:visible, button.roster-mobile-open:visible')
+          .first()
+        await open.click()
+        await expect(page).toHaveURL(/[?&]view=student\b/)
+        await page.goBack()
+        await expect(open).toBeFocused()
+        await expect(open).toBeInViewport()
+        await expect
+          .poll(() =>
+            page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+          )
+          .toBe(true)
+      },
+    )
+  }
 }

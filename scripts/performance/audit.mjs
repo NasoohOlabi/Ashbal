@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { performance } from 'node:perf_hooks'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { chromium, expect } from '@playwright/test'
+import { chromium, devices, expect } from '@playwright/test'
 import { startMeter } from './meter.mjs'
 import { sampleResources } from './resources.mjs'
 
@@ -49,6 +49,8 @@ const date = new Intl.DateTimeFormat('en-CA', {
 }).format(new Date())
 const steps = []
 const errors = []
+const screenshots = []
+const landscapeViewport = { width: 800, height: 360 }
 const meter = await startMeter(proxyPort, appPort)
 let browser
 let stopResources
@@ -107,9 +109,45 @@ try {
     return response
   }
   const reload = () => page.reload({ waitUntil: 'domcontentloaded' })
+  async function captureLandscape(target, screen, control, { scroll = true } = {}) {
+    await check(control).toBeVisible()
+    if (scroll) await control.scrollIntoViewIfNeeded()
+    await check(control).toBeInViewport({ ratio: 1 })
+    const box = await control.boundingBox()
+    if (!box || box.width < 44 || box.height < 44)
+      throw new Error(`${screen}: primary control is smaller than 44 × 44 CSS pixels`)
+    const geometry = await target.evaluate(() => ({
+      width: innerWidth,
+      height: innerHeight,
+      pageWidth: document.documentElement.scrollWidth,
+      touch: navigator.maxTouchPoints > 0,
+    }))
+    if (
+      geometry.width !== landscapeViewport.width ||
+      geometry.height !== landscapeViewport.height ||
+      geometry.pageWidth > landscapeViewport.width + 1 ||
+      !geometry.touch
+    )
+      throw new Error(`${screen}: unexpected landscape geometry ${JSON.stringify(geometry)}`)
+    const file = `${label}-landscape-${screen}.png`
+    await target.screenshot({ path: output + file, animations: 'disabled', scale: 'css' })
+    screenshots.push(file)
+  }
+  async function switchToArabic(target) {
+    await target.locator('.profile-trigger').click()
+    const profilePanel = target.locator('.profile-panel')
+    await profilePanel.getByRole('button', { name: 'العربية', exact: true }).click()
+    await check(target.locator('html')).toHaveAttribute('dir', 'rtl')
+    if (await profilePanel.isVisible()) await target.keyboard.press('Escape')
+    await check(profilePanel).toBeHidden()
+  }
   const courses = () => page.goto('/?page=app&view=courses', { waitUntil: 'domcontentloaded' })
   const courseRow = () => page.getByRole('row').filter({ hasText: renamedCourse })
-  const studentRow = () => page.getByRole('row').filter({ hasText: name })
+  const studentRow = () =>
+    page
+      .getByRole('row')
+      .filter({ has: page.getByRole('button', { name: first, exact: true }) })
+      .filter({ has: page.getByRole('cell', { name: 'Learner', exact: true }) })
   const membership = () => page.getByRole('switch', { name: 'Enrolled: ' + name })
   const handbook = () => page.getByRole('checkbox', { name: 'Folder received: ' + name })
   const coursePage = (view) =>
@@ -119,10 +157,10 @@ try {
   const findStudent = async () => page.getByRole('searchbox', { name: 'Find a student' }).fill(name)
   const form = () => page.locator('form.role-editor')
   async function saveStudent() {
-    await write(
-      () => page.getByRole('button', { name: 'Save student' }).click(),
-      '/api/admin/students',
-    )
+    const submit = page.getByRole('button', { name: 'Save student', exact: true })
+    await write(() => submit.click(), '/api/admin/students')
+    // Wait for both the confirmed write and the local return to the roster.
+    await check(submit).toHaveCount(0)
   }
   async function editStudent() {
     await page.goto('/?page=app&tab=roster&rosterStudentStatus=all', {
@@ -139,6 +177,8 @@ try {
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await check(page.getByRole('button', { name: 'Create course' })).toBeVisible()
+
+  await step('android-landscape-teacher-attendance-and-student-visibility', auditLandscape)
 
   await step('01-create-course', async () => {
     await page.getByRole('button', { name: 'Create course' }).click()
@@ -174,9 +214,7 @@ try {
     await page.getByRole('button', { name: 'Add student', exact: true }).click()
     await form().getByLabel('First name').fill(first)
     await form().getByLabel('Last name').fill('Learner')
-    await form()
-      .getByRole('combobox', { name: /^Teacher/ })
-      .selectOption({ label: 'Fixture teacher 1' })
+    await check(form().getByRole('combobox', { name: /^Teacher/ })).toHaveCount(0)
     await saveStudent()
     await coursePage('students')
     await findStudent()
@@ -184,14 +222,14 @@ try {
   })
   await step('04-search-and-edit-student-fields', async () => {
     await editStudent()
-    await form().getByLabel('WhatsApp number').fill('+12025559999')
+    await form().getByLabel('Phone number: Unspecified').fill('+12025559999')
     await form().getByLabel('Location').fill('Synthetic district')
     await form().getByLabel('Birth year').fill('2001')
     await saveStudent()
     await editStudent()
     await check(form().getByLabel('Location')).toHaveValue('Synthetic district')
     await check(form().getByLabel('Birth year')).toHaveValue('2001')
-    await check(form().getByLabel('WhatsApp number')).toHaveValue('+12025559999')
+    await check(form().getByLabel('Phone number: Unspecified')).toHaveValue('+12025559999')
   })
   await step('05-enroll-student-separately', async () => {
     await coursePage('students')
@@ -202,23 +240,28 @@ try {
     await findStudent()
     await check(membership()).toBeChecked()
   })
-  await step('06-assign-course-teacher', async () => {
-    const teacher = page.getByLabel('Teacher: ' + name)
-    const option = await teacher
-      .getByRole('option', { name: 'Fixture teacher 1', exact: true })
-      .getAttribute('value')
-    if (!option) throw new Error('Synthetic teacher missing')
-    await write(() => teacher.selectOption(option), '/api/admin/enrollments/assignment')
+  await step('06-assign-course-group', async () => {
+    await coursePage('groups')
+    await page.getByRole('button', { name: 'Add group', exact: true }).click()
+    await page.getByLabel('Group name').fill('Audit group')
+    await write(
+      () => page.getByRole('button', { name: 'Save', exact: true }).click(),
+      '/api/groups/save',
+    )
+    await coursePage('students')
+    await findStudent()
+    const group = page.getByLabel('Course group: ' + name)
+    await write(() => group.selectOption({ label: 'Audit group' }), '/api/groups/enrollments')
     await reload()
     await findStudent()
-    await check(teacher).toHaveValue(option)
+    await check(group.locator('option:checked')).toHaveText('Audit group')
   })
   await step('07-move-course-teacher-group', async () => {
     await coursePage('groups')
     await page.getByRole('link', { name: 'Course teacher assignments' }).click()
     const group = page
       .locator('details')
-      .filter({ has: page.locator('summary').filter({ hasText: 'Fixture teacher 1' }) })
+      .filter({ has: page.locator('summary').filter({ hasText: 'Unassigned' }) })
     await group.locator('summary').click()
     await group.getByRole('button', { name: `Move ${name} to group` }).click()
     await write(
@@ -229,14 +272,17 @@ try {
           .click(),
       '/api/admin/enrollments/assignment',
     )
+    await reload()
+    const target = page
+      .locator('details')
+      .filter({ has: page.locator('summary').filter({ hasText: 'Fixture teacher 2' }) })
+    await target.locator('summary').click()
+    await check(target.getByRole('button', { name: `Move ${name} to group` })).toBeVisible()
     await coursePage('students')
     await findStudent()
-    const teacher = page.getByLabel('Teacher: ' + name)
-    const expected = await teacher
-      .getByRole('option', { name: 'Fixture teacher 2', exact: true })
-      .getAttribute('value')
-    if (!expected) throw new Error('Destination teacher missing')
-    await check(teacher).toHaveValue(expected)
+    await check(page.getByLabel('Course group: ' + name).locator('option:checked')).toHaveText(
+      'Audit group',
+    )
   })
   await step('07b-record-course-pages', async () => {
     await page.goto(`/?page=app&view=points&course=${course}`, { waitUntil: 'domcontentloaded' })
@@ -244,9 +290,11 @@ try {
     const student = page.getByRole('combobox', { name: 'Student' })
     await student.fill(name)
     await student.press('Enter')
-    await page
-      .getByRole('combobox', { name: 'Course credit' })
-      .selectOption({ label: renamedCourse })
+    await check(page.getByLabel('Change course', { exact: true })).toHaveAttribute(
+      'title',
+      renamedCourse,
+    )
+    await check(page.getByRole('combobox', { name: 'Course credit' })).toHaveCount(0)
     await page.getByLabel('From page or surah').fill('5')
     await page.getByLabel('To page or surah').fill('6')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -263,9 +311,10 @@ try {
     const student = page.getByRole('combobox', { name: 'Student' })
     await student.fill(name)
     await student.press('Enter')
-    await page
-      .getByRole('combobox', { name: 'Course credit' })
-      .selectOption({ label: renamedCourse })
+    const teacher = page.getByRole('combobox', { name: 'Teacher', exact: true })
+    await teacher.fill('Fixture teacher 2')
+    await teacher.press('Enter')
+    await check(teacher).toHaveValue('Fixture teacher 2')
     await page.getByLabel('Points', { exact: true }).fill('7')
     await page.getByLabel('Reason').fill('Synthetic audit points')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -292,12 +341,16 @@ try {
     })
     await page.getByRole('combobox', { name: 'Students', exact: true }).selectOption('course')
     await page.getByRole('combobox', { name: 'Course', exact: true }).selectOption(course)
-    const download = page.waitForEvent('download')
-    await write(
-      () => page.getByRole('button', { name: 'Download PDF' }).click(),
-      '/api/admin/qr-cards/export',
-    )
-    const pdf = await download
+    await page
+      .getByRole('combobox', { name: 'Course students', exact: true })
+      .selectOption('enrolled')
+    const [pdf] = await Promise.all([
+      page.waitForEvent('download'),
+      write(
+        () => page.getByRole('button', { name: 'Download PDF' }).click(),
+        '/api/admin/qr-cards/export',
+      ),
+    ])
     if (!pdf.suggestedFilename().endsWith('.pdf') || (await pdf.failure()))
       throw new Error('QR card PDF download failed')
   })
@@ -381,18 +434,21 @@ try {
     await findStudent()
     await check(membership()).not.toBeChecked()
   })
-  for (const [number, field] of [
-    ['19', 'WhatsApp number'],
+  for (const [number, field, stepName] of [
+    ['19', 'Phone number: Unspecified', 'whatsapp-number'],
     ['20', 'Location'],
     ['21', 'Birth year'],
   ]) {
-    await step(`${number}-clear-student-${field.toLowerCase().replaceAll(' ', '-')}`, async () => {
-      await editStudent()
-      await form().getByLabel(field).fill('')
-      await saveStudent()
-      await editStudent()
-      await check(form().getByLabel(field)).toHaveValue('')
-    })
+    await step(
+      `${number}-clear-student-${stepName ?? field.toLowerCase().replaceAll(' ', '-')}`,
+      async () => {
+        await editStudent()
+        await form().getByLabel(field).fill('')
+        await saveStudent()
+        await editStudent()
+        await check(form().getByLabel(field)).toHaveValue('')
+      },
+    )
   }
   await step('22-deactivate-created-student', async () => {
     await editStudent()
@@ -401,7 +457,7 @@ try {
     await editStudent()
     await check(form().getByLabel('Active', { exact: true })).not.toBeChecked()
   })
-  await step('24-teacher-attendance-and-student-visibility', async () => {
+  async function auditLandscape() {
     const hash = createHash('md5').update('course-1').digest('hex')
     const fixtureCourse = [
       hash.slice(0, 8),
@@ -410,8 +466,15 @@ try {
       '8' + hash.slice(17, 20),
       hash.slice(20),
     ].join('-')
-    const teacherContext = await browser.newContext({ baseURL: `http://127.0.0.1:${proxyPort}` })
-    const studentContext = await browser.newContext({ baseURL: `http://127.0.0.1:${proxyPort}` })
+    const landscape = {
+      ...devices['Pixel 7'],
+      baseURL: `http://127.0.0.1:${proxyPort}`,
+      screen: landscapeViewport,
+      viewport: landscapeViewport,
+      timezoneId: 'Asia/Damascus',
+    }
+    const teacherContext = await browser.newContext(landscape)
+    const studentContext = await browser.newContext(landscape)
     try {
       for (const context of [teacherContext, studentContext])
         await context.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'en'))
@@ -433,6 +496,7 @@ try {
         .getByLabel('Attendance for ' + fixtureName)
         .getByRole('button', { name: 'present', exact: true })
       await check(mark).toBeEnabled()
+      await captureLandscape(teacher, 'attendance-en', mark)
       await signIn(student, '/?page=app', '+12025552001')
       await check(student.getByRole('heading', { name: 'My attendance' })).toBeVisible()
       const saved = teacher.waitForResponse(
@@ -440,7 +504,7 @@ try {
           response.request().method() === 'POST' &&
           new URL(response.url()).pathname === '/api/attendance/sync',
       )
-      await mark.click()
+      await mark.tap()
       const response = await saved
       if (!response.ok() || (await response.json()).outcomes[0]?.kind !== 'saved')
         throw new Error('Teacher attendance was not saved')
@@ -449,18 +513,25 @@ try {
       await student.reload({ waitUntil: 'domcontentloaded' })
       const row = student.getByRole('row').filter({ has: student.getByText(date, { exact: true }) })
       await check(row.getByText('present', { exact: true })).toBeVisible()
+      await captureLandscape(
+        student,
+        'student-en',
+        student.getByRole('button', { name: 'Refresh', exact: true }),
+      )
       await teacher.getByRole('button', { name: fixtureName, exact: true }).click()
       const notes = teacher.getByRole('region', { name: 'Student notes' })
       await notes.getByRole('button', { name: 'Add note', exact: true }).click()
       const note = 'Private synthetic audit note ' + Date.now()
       await notes.getByLabel('Note', { exact: true }).fill(note)
       await notes.getByLabel('Tags, separated by commas').fill('benchmark, follow-up')
+      const saveNote = notes.getByRole('button', { name: 'Save note', exact: true })
+      await captureLandscape(teacher, 'note-en', saveNote)
       const noteSaved = teacher.waitForResponse(
         (result) =>
           result.request().method() === 'POST' &&
           new URL(result.url()).pathname === '/api/student/sync',
       )
-      await notes.getByRole('button', { name: 'Save note', exact: true }).click()
+      await saveNote.tap()
       if (!(await noteSaved).ok()) throw new Error('Teacher note was not saved')
       await teacher.reload({ waitUntil: 'domcontentloaded' })
       await check(notes.getByText(note, { exact: true })).toBeVisible()
@@ -470,12 +541,43 @@ try {
         waitUntil: 'domcontentloaded',
       })
       await check(student.getByRole('heading', { name: 'My attendance' })).toBeVisible()
-      await check(student.getByRole('heading', { name: 'Attendance cards' })).toHaveCount(0)
+      await check(student.getByRole('heading', { name: 'Manage QR Codes' })).toHaveCount(0)
+      await teacher.goto(`/?page=app&course=${fixtureCourse}&date=${date}`, {
+        waitUntil: 'domcontentloaded',
+      })
+      const primary = teacher.locator('.dashboard-primary')
+      const followup = teacher.locator('.dashboard-student').first()
+      async function checkFollowupName() {
+        await check(followup).toBeVisible()
+        await check
+          .poll(() =>
+            followup.evaluate((button) => {
+              const name = new Range()
+              name.selectNodeContents(button)
+              const { top, bottom } = name.getBoundingClientRect()
+              return top >= 0 && bottom <= innerHeight
+            }),
+          )
+          .toBe(true)
+      }
+      await checkFollowupName()
+      await captureLandscape(teacher, 'dashboard-en', primary, { scroll: false })
+      await switchToArabic(teacher)
+      await teacher.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+      await checkFollowupName()
+      await captureLandscape(teacher, 'dashboard-ar', primary, { scroll: false })
+      await switchToArabic(student)
+      await captureLandscape(
+        student,
+        'student-ar',
+        student.getByRole('button', { name: 'تحديث', exact: true }),
+      )
     } finally {
       await teacherContext.close()
       await studentContext.close()
     }
-  })
+  }
+
   await step('23-close-created-course', async () => {
     await courses()
     await write(
@@ -491,7 +593,10 @@ try {
   const resources = stopResources ? await stopResources() : []
   await writeFile(
     output + label + '-audit.json',
-    JSON.stringify({ label, date, steps, errors, requests: meter.samples, resources }, null, 2) +
-      '\n',
+    JSON.stringify(
+      { label, date, steps, screenshots, errors, requests: meter.samples, resources },
+      null,
+      2,
+    ) + '\n',
   )
 }

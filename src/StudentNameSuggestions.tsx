@@ -1,18 +1,13 @@
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { z } from 'zod'
+import type { z } from 'zod'
+import { studentNameSuggestionsPath, studentNameSuggestionsResponse } from '../shared/neon'
 import { request } from './neon'
 import { queryHref, studentRecordView } from './queryState'
 import type { StudentNameInput } from './studentNameErrors'
 import { useLanguage } from './useLanguage'
 
-const suggestionsResponse = z.object({
-  suggestions: z.array(
-    z.object({ studentId: z.uuid(), name: z.string(), group: z.string().nullable() }),
-  ),
-})
-
-type Suggestion = z.infer<typeof suggestionsResponse>['suggestions'][number]
+type Suggestion = z.infer<typeof studentNameSuggestionsResponse>['suggestions'][number]
 
 export function useStudentNameSuggestions(
   userId: string,
@@ -40,14 +35,14 @@ export function useStudentNameSuggestions(
     try {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)])
       const value = await request(
-        '/api/student/name-suggestions',
+        studentNameSuggestionsPath,
         userId,
         name,
         false,
         undefined,
         signal,
       )
-      suggestions = suggestionsResponse.parse(value).suggestions
+      suggestions = studentNameSuggestionsResponse.parse(value).suggestions
     } catch {
       // The write still performs the authoritative exact-name check.
     } finally {
@@ -82,16 +77,17 @@ export function useStudentNameSuggestions(
             </AlertDialog.Description>
             <ul className="my-2 divide-y">
               {prompt?.suggestions.map(({ studentId, name, group }) => (
-                <li key={studentId} className="flex flex-wrap items-baseline gap-x-3">
+                <li key={studentId}>
                   <a
                     href={queryHref(studentRecordView(studentId))}
                     target="_blank"
                     rel="noopener"
-                    className="inline-flex min-h-11 items-center font-semibold underline"
+                    className="flex flex-wrap items-center min-h-11 gap-x-3 focus-visible:outline-2"
+                    aria-label={name}
                   >
-                    <bdi>{name}</bdi>
+                    <bdi className="font-semibold underline">{name}</bdi>
+                    <bdi className="text-sm">{group || (ar ? 'غير معين' : 'Unassigned')}</bdi>
                   </a>
-                  <bdi className="text-sm">{group || (ar ? 'غير معين' : 'Unassigned')}</bdi>
                 </li>
               ))}
             </ul>

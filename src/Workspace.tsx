@@ -1,113 +1,124 @@
 import { courseNameAr, courseNameEn } from './brand/names'
-import { DawnReport } from './DawnReport'
-import { QrScanner } from './QrScanner'
-import { StudentQrCard } from './StudentQrCard'
-import { WorkspaceSections, WorkspaceSectionLinks } from './WorkspaceSections'
-import { WorkspaceBackButton } from './WorkspaceBackButton'
-import { DirectionProvider } from '@base-ui/react/direction-provider'
-import { Toggle } from '@base-ui/react/toggle'
-import { GroupedRoster } from './GroupedRoster'
-import { RowActions } from './RowActions'
-import { PhoneNumber } from './PhoneNumber'
-import { courseContacts, downloadContacts } from './courseContacts'
-import { downloadRosterCsv, downloadRosterExcel, rosterRows } from './rosterExport'
-import { TableHeader, TableToolbar } from './DataTable'
-import { useDataTable } from './useDataTable'
-import { matchesStudentName, studentDisplayName, withNameQualifier } from './studentSearch'
-import { createStudentSearch } from './rankedStudentSearch'
-import { useStudentSearchLearning } from './useStudentSearchLearning'
+import { WorkspaceSections } from './WorkspaceSections'
+import { matchesStudentName, studentDisplayName } from './studentSearch'
+import { RefreshCw } from 'lucide-react'
+import { useLanguage } from './useLanguage'
 import {
-  ArrowRightLeft,
-  BookOpen,
-  Cake,
-  ChevronRight,
-  CircleCheck,
-  CircleMinus,
-  ClipboardCheck,
-  Download,
-  MapPin,
-  Pencil,
-  RefreshCw,
-  StickyNote,
-  UserRound,
-  UserRoundPlus,
-  X,
-} from 'lucide-react'
-import { useLanguage, type TranslationKey } from './useLanguage'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { attendanceExitDuration, AttendanceRows } from './AttendanceRows'
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import { projectEvents } from '../shared/ledger'
+import { recentAttendance } from './workspaceStudentSearch'
+import { effectiveAttendance } from '../shared/effectiveAttendance'
 import {
-  attendanceScopeKey,
-  projectEvents,
-  normalizeStatus,
-  normalizedNoteTags,
-  statuses,
-  statusSchema,
-  type Attendance,
-  type LedgerEvent,
-  type Payload,
-  type Status,
-} from '../shared/ledger'
-import {
+  attendanceToday,
+  backToSettings,
   courseListBack,
   navigateNotebook,
+  navigateWorkspaceTab,
   openChildView,
   queryHref,
+  replaceWorkspaceView,
   returnToParent,
   setQuery,
   studentStatusSchema,
-  today,
   useCoursePreference,
   useQueryState,
+  type InvitedCoursePreference,
 } from './queryState'
-import { AttendanceChartExport } from './AttendanceChartExport'
-import { SummaryInsights } from './SummaryInsights'
-import type { NotebookSummary } from './notebookSummary'
-import { courseAttendance } from '../shared/courseGrading'
+import { useAttendanceDateConfirmation } from './useAttendanceDateConfirmation'
 import { NotebookDashboard } from './NotebookDashboard'
-import { WorkspaceNavigation } from './WorkspaceNavigation'
+import { WorkspaceNavigation, type WorkspaceAudience } from './WorkspaceNavigation'
+import { useStudentWorkspace } from './useStudentWorkspace'
+import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { CopyViewLink } from './CopyViewLink'
-import { SettingsNavigation } from './SettingsNavigation'
-import type { SaveStudentProfile } from './useLedger'
+import { SettingsHub } from './SettingsHub'
 import { StaffReplicaProvider } from './StaffReplica'
 import { openStaffChanges, useStaffReplica } from './staffReplicaContext'
-import type { CachedAccess } from './offlineAccess'
+import { localGrant, type CachedAccess } from './offlineAccess'
 import { AdminReplicaProvider } from './useRoleReplica'
+import { WorkspaceEditsProvider, useWorkspaceEdits } from './useWorkspaceEdits'
+import { onNetworkRecovery } from './networkRecovery'
 import { GradeSyncNotice } from './gradeSyncNotice'
-import { NeonAuth } from './NeonAuth'
 import type { NotebookFocus } from './neon'
 import { WorkspaceLoading } from './WorkspaceLoading'
-import { AdminConsole, type NewStudentContext } from './AdminConsole'
+import { NotebookRecovery, RecoveryHeader } from './NotebookRecovery'
+import { summaryAttendance } from './notebookSummary'
+import { AdminConsole, OfflineAdministrationWarning, type NewStudentContext } from './AdminConsole'
 import { InvitationMessageViewer } from './InvitationMessageViewer'
+import { FamilyAttendance } from './FamilyAttendance'
 import { StudentAttendance } from './StudentAttendance'
+import { StaffHomework } from './homework/StaffHomework'
+import type { Drafts } from './homework/drafts'
 import { CoursePageHeader, Courses, dawnCourseName } from './Courses'
-import dawnLantern from './assets/dawn-lantern.png'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import type { Profile } from './ProfileMenu'
 import { ProfileSettings } from './ProfileSettings'
 import { Points } from './Points'
-import {
-  teacherStudentUpdateSchema,
-  type NeonRosterStudent,
-  type NeonTeacher,
-} from '../shared/neon'
+import { readPointsQueue, replayPointWrites } from './pointsQueue'
+import type { NeonAccount, NeonTeacher } from '../shared/neon'
 import { OfflineAttendance } from './OfflineAttendance'
 import { TelegramConversationsPage } from './TelegramConversationsPage'
 import { StudentMemorization } from './Memorization'
-import { TeacherStudentScope } from './TeacherStudentScope'
-import { StudentDuplicateWarning } from './StudentDuplicateWarning'
-import { useStudentNameSuggestions } from './StudentNameSuggestions'
-import { hasActiveDuplicate, studentNameErrorMessage } from './studentNameErrors'
-import { pointDigits } from './pointPages'
+import { StudentScopeRow, TeacherStudentScope } from './TeacherStudentScope'
+import { AttendanceView } from './WorkspaceAttendance'
+import { StudentDetails } from './WorkspaceStudentDetails'
+import { RosterView } from './WorkspaceRoster'
+import { Summary } from './WorkspaceSummary'
+import { History } from './WorkspaceHistory'
+import { useWorkspaceAttendance } from './useWorkspaceAttendance'
+import { useWorkspaceToast } from './useWorkspaceToast'
 
-type Projection = ReturnType<typeof projectEvents>
-type Student = NeonRosterStudent
-type Save = (payloads: Payload[]) => Promise<boolean>
+import MessagesPage from './messaging/MessagesPage'
+import { useInboxPreview } from './messaging/inboxPreview'
+
+function ScannerUnavailable() {
+  const { language } = useLanguage()
+  return (
+    <p role="status" className="panel">
+      {language === 'ar' ? 'ماسح الحضور غير متاح حاليًا.' : 'The QR scanner is unavailable.'}
+    </p>
+  )
+}
+
+// Camera support is optional. Losing its download must leave attendance usable.
+const QrScanner = lazy(() =>
+  import('./QrScanner').then(
+    ({ QrScanner }) => ({ default: QrScanner }),
+    () => ({ default: ScannerUnavailable }),
+  ),
+)
+
+const compactRosterFilters = '(max-width: 480px)'
+
+function subscribeToRosterFilterWidth(update: () => void) {
+  const media = window.matchMedia(compactRosterFilters)
+  media.addEventListener('change', update)
+  return () => media.removeEventListener('change', update)
+}
+
+function isAdminStudentEdit(query: ReturnType<typeof useQueryState>) {
+  return (
+    !!query.student &&
+    !query.account &&
+    ['settings', 'administration', 'edit-student'].includes(query.view)
+  )
+}
 
 function notebookFocus(
   query: ReturnType<typeof useQueryState>,
   administrator: boolean,
 ): NotebookFocus | undefined {
+  if (administrator && isAdminStudentEdit(query)) return { kind: 'catalog' }
+  if (administrator && query.settingsHub) return { kind: 'catalog' }
   if (administrator && query.view === 'settings' && query.settingsSection === 'qr-cards') {
     if (query.qrScope === 'all') return { kind: 'register' }
     if (query.qrScope === 'course' && query.qrCourse && query.qrCourseStudents === 'active')
@@ -122,8 +133,12 @@ function notebookFocus(
     return { kind: 'student', student: query.student }
   if (query.view === 'changes' || (query.view === 'add-student' && query.courseView === 'students'))
     return { kind: 'catalog' }
-  if (query.view === 'courses') return { kind: 'catalog' }
-  if (query.view === 'add-attendance-student')
+  if (query.view === 'courses' || (query.view === 'points' && query.pointsAction !== 'add'))
+    return { kind: 'catalog' }
+  if (
+    query.view === 'add-attendance-student' ||
+    (query.view === 'points' && query.pointsAction === 'add')
+  )
     return { kind: 'session', date: query.date, course: query.course }
   if (query.view !== 'notebook' && query.view !== 'qr-scanner') return
   if (query.tab === 'summary' || (query.tab === 'roster' && query.course))
@@ -132,137 +147,358 @@ function notebookFocus(
   return { kind: 'session', date: query.date, course: query.course }
 }
 
-export default function Workspace({ goHome }: { goHome: () => void }) {
+type WorkspaceProps = {
+  userId: string
+  account: NeonAccount
+  signOut: () => void
+  profile: Profile
+  cached?: CachedAccess
+  invitedCourse?: InvitedCoursePreference
+}
+
+export default function Workspace(props: WorkspaceProps) {
+  if (props.account.role === 'student' && props.account.guardian)
+    return <FamilyAttendance key={props.userId} {...props} />
+  return (
+    <WorkspaceEditsProvider userId={props.userId}>
+      <WorkspaceContent
+        key={`${props.userId}:${props.account.role}:${props.account.id}`}
+        {...props}
+      />
+    </WorkspaceEditsProvider>
+  )
+}
+
+function useLocalProfile(profile: Profile, userId: string, cached?: CachedAccess): Profile {
+  const { delivery, entries, changes, journalUnreadable } = useWorkspaceEdits()
+  const latest = entries.findLast(
+    (entry) => entry.change.path === '/api/me/profile' && entry.state !== 'review',
+  )
+  const latestName = latest?.change.path === '/api/me/profile' ? latest.change.body.name : undefined
+  const acceptedId = latest?.state === 'accepted' ? latest.id : undefined
+  const refresh = useEffectEvent(() => profile.refresh?.())
+  useEffect(() => {
+    if (!cached && acceptedId && profile.name !== latestName) void refresh()?.catch(() => {})
+  }, [acceptedId, cached, profile.name, latestName])
+  useEffect(() => {
+    if (!cached && acceptedId && profile.name === latestName) delivery?.beginRead('profile')()
+  }, [acceptedId, cached, delivery, profile.name, latestName])
+  if (!delivery || (cached && localGrant(userId)?.profileName === undefined)) return profile
+  const name = latestName ?? profile.name
+  return {
+    ...profile,
+    name,
+    localName: true,
+    openChanges: journalUnreadable || changes.length ? openStaffChanges : profile.openChanges,
+    pendingName: latest?.state === 'pending',
+    reviewName: changes.some(
+      (entry) => entry.state === 'review' && entry.change.path === '/api/me/profile',
+    ),
+    update: async (value, image, previousName = name) => {
+      if (image !== undefined) return profile.update(value, image)
+      if (name !== value)
+        await delivery.save({ path: '/api/me/profile', body: { previousName, name: value } })
+    },
+  }
+}
+
+function WorkspaceContent({
+  userId,
+  account,
+  signOut: leaveAccount,
+  profile: serverProfile,
+  cached,
+  invitedCourse,
+}: WorkspaceProps) {
+  const localProfile = useLocalProfile(serverProfile, userId, cached)
   const query = useQueryState()
   const { language, t } = useLanguage()
-  return (
-    <NeonAuth onSignOut={goHome}>
-      {(userId, account, signOut, profile, cached) => {
-        const administrator = account.role === 'administrator'
-        const liveOnly =
-          query.view === 'profile' ||
-          (administrator && ['invitation-message', 'telegram'].includes(query.view))
-        if (cached && liveOnly) {
-          if (!cached.offline) return <WorkspaceLoading message={t('Checking your access…')} />
-          return (
-            <div className="workspace">
-              <WorkspaceNavigation
-                administrator={administrator}
-                student={account.role === 'student'}
-                offline
-                profile={profile}
-                leave={signOut}
-              />
-              <main id="main-content" tabIndex={-1} className="workspace-main">
-                <p role="status">
-                  {language === 'ar'
-                    ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
-                    : `Connect to the ${courseNameEn} to open this page.`}
-                </p>
-                <button className="secondary" onClick={cached.reconnect}>
-                  {t('Try again')}
-                </button>
-              </main>
-            </div>
-          )
+  const administrator = account.role === 'administrator'
+  const [homeworkDrafts] = useState<Drafts>(() => new Map())
+  const confirmHomeworkExit = () =>
+    !homeworkDrafts.size ||
+    window.confirm(
+      language === 'ar'
+        ? 'لديك واجب غير محفوظ. هل تريد المغادرة؟'
+        : 'You have unsaved homework. Leave this account?',
+    )
+  const signOut = () => {
+    if (confirmHomeworkExit()) leaveAccount()
+  }
+  const profile =
+    account.role === 'student' && localProfile.accounts
+      ? {
+          ...localProfile,
+          accounts: { ...localProfile.accounts, beforeChange: confirmHomeworkExit },
         }
-        const newStudent: NewStudentContext | undefined =
-          query.view === 'add-attendance-student'
-            ? { kind: 'attendance', date: query.explicitDate ?? '', courseId: query.course }
-            : query.view === 'add-student'
-              ? query.courseView === 'students' && query.course
-                ? { kind: 'course', courseId: query.course }
-                : { kind: 'roster' }
-              : undefined
-        const administratorSettings =
-          administrator &&
-          (newStudent || ['settings', 'administration', 'edit-student'].includes(query.view))
-        const newStudentKey =
-          newStudent?.kind === 'attendance'
-            ? `attendance:${newStudent.courseId}:${newStudent.date}`
-            : newStudent?.kind
-        const content = (
-          <>
-            <CopyViewLink />
-            {!cached && query.view === 'telegram' && account.role === 'administrator' ? (
-              <TelegramConversationsPage
-                key={userId}
-                userId={userId}
-                profile={profile}
-                signOut={signOut}
-              />
-            ) : !cached &&
-              query.view === 'invitation-message' &&
-              account.role === 'administrator' ? (
-              <InvitationMessageViewer
-                key={`${userId}:${query.inviteMessage}`}
-                userId={userId}
-                requestId={query.inviteMessage}
-                profile={profile}
-                signOut={signOut}
-              />
-            ) : !cached && query.view === 'profile' ? (
-              <ProfileSettings
-                key={userId}
-                profile={profile}
-                signOut={signOut}
-                role={account.role}
-              />
-            ) : account.role === 'student' ? (
-              <StudentAttendance
-                key={`${userId}:${account.id}`}
-                accountId={account.id}
-                userId={userId}
-                signOut={signOut}
-                profile={profile}
-                cached={cached}
-              />
-            ) : administratorSettings ? (
-              <AdminConsole
-                cached={cached}
-                key={`${userId}:${account.id}:${newStudentKey ?? ''}`}
-                userId={userId}
-                signOut={signOut}
-                profile={profile}
-                newStudent={newStudent}
-              />
-            ) : (
-              <Notebook
-                key={`${userId}:${account.role}:${account.id}`}
-                neon={{ userId, teacher: account }}
-                leave={signOut}
-                profile={profile}
-                cached={cached}
-              />
-            )}
-          </>
-        )
-        if (liveOnly || account.role === 'student') return content
-        const staff = (
-          <StaffReplicaProvider
-            key={`${userId}:${account.role}:${account.id}`}
-            neon={{ userId, teacher: account }}
-            cached={cached}
-            notebookView={
-              !administratorSettings ||
-              (newStudent !== undefined && newStudent.kind !== 'roster') ||
-              (query.view === 'settings' && query.settingsSection === 'qr-cards')
-            }
-            focus={notebookFocus(query, administrator)}
-          >
-            {content}
-          </StaffReplicaProvider>
-        )
-        return administrator ? (
-          <AdminReplicaProvider key={`${userId}:${account.id}`} userId={userId}>
-            <GradeSyncNotice userId={userId} confirmed={!cached} />
-            {staff}
-          </AdminReplicaProvider>
-        ) : (
-          staff
-        )
-      }}
-    </NeonAuth>
+      : localProfile
+  useEffect(() => {
+    function beforeUnload(event: BeforeUnloadEvent) {
+      if (homeworkDrafts.size) {
+        event.preventDefault()
+        event.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => window.removeEventListener('beforeunload', beforeUnload)
+  }, [homeworkDrafts])
+  const messages = query.view === 'messages'
+  const backgroundPoints =
+    !cached && account.role !== 'student' && account.canWrite && query.view !== 'points'
+  useEffect(() => {
+    if (!backgroundPoints) return
+    const controller = new AbortController()
+    async function sync() {
+      try {
+        if (!navigator.onLine || sessionStorage.getItem(`ashbal-points-pending:${userId}`)) return
+        if (!readPointsQueue(userId).some((entry) => !entry.rejected)) return
+        await replayPointWrites(userId, false, controller.signal, () => {})
+      } catch {
+        // Points shows storage failures and offers explicit retry.
+      }
+    }
+    void sync()
+    const stopRecovery = onNetworkRecovery(sync)
+    return () => {
+      controller.abort()
+      stopRecovery()
+    }
+  }, [backgroundPoints, userId])
+  const preview = useInboxPreview(!cached, !!query.messagePeer)
+  const [returnCourse, setReturnCourse] = useState('')
+  if (account.role !== 'student' && !messages && query.courseScope !== returnCourse)
+    setReturnCourse(query.courseScope)
+  const student = useStudentWorkspace(
+    userId,
+    account.role === 'student' ? account.id : undefined,
+    query,
+    cached,
+  )
+  const audience: Exclude<WorkspaceAudience, { workspaceRole: 'guardian' }> =
+    account.role === 'student'
+      ? { workspaceRole: 'student', studentCourse: student.navigation }
+      : { workspaceRole: account.role }
+  const liveOnly =
+    query.view === 'profile' ||
+    (administrator && ['invitation-message', 'telegram'].includes(query.view))
+  if (cached && liveOnly && !(query.view === 'profile' && profile.localName)) {
+    const ar = language === 'ar'
+    const title =
+      query.view === 'profile'
+        ? ar
+          ? 'إعدادات الملف الشخصي'
+          : 'Profile settings'
+        : query.view === 'telegram'
+          ? ar
+            ? 'محادثات تيليغرام'
+            : 'Telegram conversations'
+          : ar
+            ? 'رسالة الدعوة الخاصة'
+            : 'Private invitation message'
+    return (
+      <div className="workspace">
+        <WorkspaceNavigation {...audience} offline profile={profile} leave={signOut} />
+        <main id="main-content" tabIndex={-1} className="workspace-main">
+          <RecoveryHeader title={title} retry={cached.offline ? cached.reconnect : undefined} />
+          <p role="status">
+            {cached.offline
+              ? ar
+                ? `اتصل ب${courseNameAr} لفتح هذه الصفحة.`
+                : `Connect to the ${courseNameEn} to open this page.`
+              : t('Checking your access…')}
+          </p>
+        </main>
+      </div>
+    )
+  }
+  const newStudent: NewStudentContext | undefined =
+    query.view === 'add-attendance-student'
+      ? { kind: 'attendance', date: query.explicitDate ?? '', courseId: query.course }
+      : query.view === 'add-student'
+        ? query.courseView === 'students' && query.course
+          ? { kind: 'course', courseId: query.course }
+          : { kind: 'roster' }
+        : undefined
+  const administratorSettings =
+    administrator &&
+    (newStudent || ['settings', 'administration', 'edit-student'].includes(query.view))
+  const settingsHub = administrator && query.settingsHub
+  const newStudentKey =
+    newStudent?.kind === 'attendance'
+      ? `attendance:${newStudent.courseId}:${newStudent.date}`
+      : newStudent?.kind
+  const content = messages ? (
+    <MessagesPage
+      preview={preview}
+      returnCourse={returnCourse}
+      key={`${userId}:${account.role}:${account.id}:${account.canWrite}`}
+      userId={userId}
+      {...audience}
+      canWrite={account.canWrite}
+      profile={profile}
+      signOut={signOut}
+      cached={cached}
+    />
+  ) : (
+    <>
+      {!(query.view === 'courses' && query.courseView === 'students' && query.course) && (
+        <CopyViewLink />
+      )}
+      {!cached && query.view === 'telegram' && account.role === 'administrator' ? (
+        <TelegramConversationsPage
+          key={userId}
+          userId={userId}
+          profile={profile}
+          signOut={signOut}
+        />
+      ) : !cached && query.view === 'invitation-message' && account.role === 'administrator' ? (
+        <InvitationMessageViewer
+          key={`${userId}:${query.inviteMessage}`}
+          userId={userId}
+          requestId={query.inviteMessage}
+          profile={profile}
+          signOut={signOut}
+        />
+      ) : query.view === 'profile' ? (
+        <ProfileSettings
+          key={userId}
+          studentUserId={account.role === 'student' ? userId : undefined}
+          profile={profile}
+          signOut={signOut}
+          {...audience}
+          offline={!!cached}
+        />
+      ) : account.role === 'student' ? (
+        <StudentAttendance
+          key={`${userId}:${account.id}`}
+          workspace={student}
+          userId={userId}
+          signOut={signOut}
+          profile={profile}
+          cached={cached}
+          drafts={homeworkDrafts}
+        />
+      ) : settingsHub ? (
+        <AdministratorSettingsHub
+          userId={userId}
+          canWrite={account.canWrite}
+          signOut={signOut}
+          profile={profile}
+          cached={cached}
+        />
+      ) : administratorSettings ? (
+        <AdminConsole
+          cached={cached}
+          canWrite={account.canWrite}
+          key={`${userId}:${account.id}:${newStudentKey ?? ''}`}
+          userId={userId}
+          signOut={signOut}
+          profile={profile}
+          newStudent={newStudent}
+        />
+      ) : (
+        <Notebook
+          key={`${userId}:${account.role}:${account.id}`}
+          neon={{ userId, teacher: account }}
+          leave={signOut}
+          profile={profile}
+          cached={cached}
+          invitedCourse={invitedCourse}
+        />
+      )}
+    </>
+  )
+  if (liveOnly || account.role === 'student') return content
+  const staff = (
+    <StaffReplicaProvider
+      key={`${userId}:${account.role}:${account.id}`}
+      neon={{ userId, teacher: account }}
+      cached={cached}
+      catalogOnly={settingsHub || (query.view === 'points' && query.pointsAction !== 'add')}
+      notebookView={
+        !messages &&
+        (!administratorSettings ||
+          settingsHub ||
+          isAdminStudentEdit(query) ||
+          (newStudent !== undefined && newStudent.kind !== 'roster') ||
+          (query.view === 'settings' && query.settingsSection === 'qr-cards'))
+      }
+      focus={notebookFocus(query, administrator)}
+    >
+      {content}
+    </StaffReplicaProvider>
+  )
+  return administrator ? (
+    <AdminReplicaProvider key={`${userId}:${account.id}`} userId={userId}>
+      <GradeSyncNotice userId={userId} confirmed={!cached} />
+      {staff}
+    </AdminReplicaProvider>
+  ) : (
+    staff
+  )
+}
+
+function AdministratorSettingsHub({
+  userId,
+  canWrite,
+  signOut,
+  profile,
+  cached,
+}: {
+  userId: string
+  canWrite: boolean
+  signOut: () => void
+  profile: Profile
+  cached?: CachedAccess
+}) {
+  const { language } = useLanguage()
+  const query = useQueryState()
+  const ledger = useStaffReplica()
+  const offline = Boolean(cached) || ledger.offline
+  const preference = useCoursePreference(
+    userId,
+    { loaded: ledger.loaded, defaultsReady: ledger.serverLoaded || ledger.offline },
+    ledger.courses,
+    query,
+  )
+  const initialCourse = query.courseParam === null ? preference.defaultCourse : ''
+  useEffect(() => {
+    if (initialCourse) setQuery({ course: initialCourse })
+  }, [initialCourse])
+  const selectedCourse = ledger.courses.find((course) => course.id === query.course)
+  return (
+    <div className="workspace">
+      <OfflineAdministrationWarning cached={cached} />
+      <WorkspaceNavigation
+        workspaceRole="administrator"
+        courseName={selectedCourse?.name}
+        defaultCourse={ledger.loaded ? preference.defaultCourse : undefined}
+        pointsEnabled={selectedCourse?.pointsEnabled !== false}
+        offline={offline}
+        profile={
+          ledger.offlinePendingCount > 0 ? { ...profile, openChanges: openStaffChanges } : profile
+        }
+        leave={signOut}
+      />
+      <main id="main-content" className="workspace-main" tabIndex={-1}>
+        <SettingsHub
+          userId={userId}
+          offline={offline}
+          courses={ledger.courses}
+          selectedCourseId={selectedCourse?.id ?? ''}
+          onSelectCourse={(id) => setQuery({ course: id || 'none' })}
+          coursesLoaded={ledger.loaded}
+          canWrite={canWrite}
+        />
+        {ledger.error && !ledger.loaded && (
+          <p role="status">
+            {language === 'ar'
+              ? 'أعد الاتصال لعرض قائمة الدورات.'
+              : 'Connect to load the course list.'}
+          </p>
+        )}
+      </main>
+    </div>
   )
 }
 
@@ -271,14 +507,47 @@ function Notebook({
   neon,
   profile,
   cached,
+  invitedCourse,
 }: {
   cached?: CachedAccess
+  invitedCourse?: InvitedCoursePreference
   neon: { userId: string; teacher: NeonTeacher }
   leave: () => void
   profile: Profile
 }) {
   const { t, language, errorMessage } = useLanguage()
-  const query = useQueryState()
+  const route = useQueryState()
+  const ledger = useStaffReplica()
+  const userId = neon.userId
+  const access = ledger.snapshotTeacher ?? neon.teacher
+  const { refresh } = ledger
+  const preference = useCoursePreference(
+    userId,
+    {
+      required: access.role === 'teacher',
+      loaded: ledger.catalogReady,
+      defaultsReady: ledger.serverLoaded || ledger.offline,
+    },
+    ledger.courses,
+    route,
+    invitedCourse && {
+      ...invitedCourse,
+      confirmed: !cached && !ledger.offline && ledger.serverLoaded && access.role === 'teacher',
+    },
+  )
+  // Preview the cached choice without rewriting the URL until the server responds.
+  // Legacy all/none links also need a course for teachers, even on a stalled connection.
+  const previewDefault =
+    ledger.loaded &&
+    !ledger.serverLoaded &&
+    !ledger.offline &&
+    !invitedCourse &&
+    route.view === 'notebook' &&
+    ((route.courseParam === null && !preference.personalDefault) ||
+      (access.role === 'teacher' && !route.course && !!preference.entryCourse))
+  const query = previewDefault
+    ? { ...route, course: preference.entryCourse, courseScope: preference.entryCourse }
+    : route
   const administrator = neon.teacher.role === 'administrator'
   const settingsHistory = query.view === 'history' && administrator
   const courseHistory = query.view === 'courses' && query.courseView === 'history' && administrator
@@ -286,6 +555,10 @@ function Notebook({
   const qrAttendance = query.view === 'qr-scanner'
   const tab = history ? 'history' : qrAttendance ? 'attendance' : query.tab
   const attendancePage = tab === 'attendance' || tab === 'summary'
+  const compactFilters = useSyncExternalStore(
+    subscribeToRosterFilterWidth,
+    () => window.matchMedia(compactRosterFilters).matches,
+  )
   useEffect(() => {
     if (query.view === 'history') {
       if (!administrator) setQuery({ view: 'notebook', tab: '' })
@@ -295,27 +568,34 @@ function Notebook({
     if (!administrator && query.view === 'add-attendance-student')
       setQuery({ view: 'notebook', tab: 'attendance' })
   }, [administrator, query.view])
-  const [sessionMarks, setSessionMarks] = useState<Record<string, AttendanceMarks>>({})
-  const sessionKey = `${query.courseScope}:${query.date}`
-  const attendanceSaves = useRef<Promise<void>>(Promise.resolve())
+
+  const { request: confirmDate, dialog: attendanceDateDialog } = useAttendanceDateConfirmation(
+    `${neon.userId}:${query.view}:${tab}:${query.courseScope}:${query.student}`,
+    query.date,
+  )
+
   const listOrigin = useRef<{ trigger: HTMLElement; top: number; search: string } | null>(null)
   const previousView = useRef(query.view)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const origin = listOrigin.current
-    if (origin && previousView.current === 'student' && query.view === 'notebook') {
-      requestAnimationFrame(() => {
-        if (origin.trigger.isConnected && window.location.search === origin.search) {
-          origin.trigger.focus({ preventScroll: true })
-          window.scrollTo(0, origin.top)
-        }
-      })
+    if (
+      origin?.trigger.isConnected &&
+      previousView.current === 'student' &&
+      query.view === 'notebook' &&
+      window.location.search === origin.search
+    ) {
+      origin.trigger.focus({ preventScroll: true })
+      window.scrollTo(0, origin.top)
     }
     previousView.current = query.view
   }, [query.view])
-  const openStudent = (studentId: string, trigger: HTMLElement) => {
-    listOrigin.current = { trigger, top: window.scrollY, search: window.location.search }
-    openChildView({ view: 'student', student: studentId, courseView: '', tab: query.tab })
-  }
+  const openStudent = useCallback(
+    (studentId: string, trigger: HTMLElement) => {
+      listOrigin.current = { trigger, top: window.scrollY, search: window.location.search }
+      openChildView({ view: 'student', student: studentId, courseView: '', tab: query.tab })
+    },
+    [query.tab],
+  )
   const fromCourse = query.courseView === 'students' || query.courseView === 'points'
   const studentParentTab = query.explicitTab ?? 'roster'
   const studentBackLabel = fromCourse
@@ -352,13 +632,9 @@ function Notebook({
       student: '',
     })
   }
-  const ledger = useStaffReplica()
-  const userId = neon.userId
-  const access = ledger.snapshotTeacher ?? neon.teacher
+  const photoUserId = access.canRead && !cached && !ledger.offline ? userId : undefined
   const canCacheOffline = Boolean(access?.canRead && access.canWrite)
   const reviewChanges = query.view === 'changes' && canCacheOffline
-  const { refresh } = ledger
-  const preference = useCoursePreference(neon.userId, ledger.loaded, ledger.courses, query)
   const fullRegister =
     administrator &&
     (query.view === 'notebook' || query.view === 'student') &&
@@ -368,7 +644,47 @@ function Notebook({
   const includeInactive = fullRegister || (history && administrator) || inactiveStudents
   const baseProjection = useMemo(() => projectEvents(ledger.events), [ledger.events])
   const historyPage = ledger.focus?.kind === 'history' ? ledger.focus : undefined
+  const { isConfirmedEvent } = ledger
   const selectedCourse = ledger.courses.find((course) => course.id === query.course)
+  const pointsEnabled = selectedCourse?.pointsEnabled !== false
+  const disabledNotebookPoints =
+    !pointsEnabled && (query.view === 'points' || query.view === 'homework')
+  const disabledCourseSection =
+    !pointsEnabled &&
+    administrator &&
+    query.view === 'courses' &&
+    (query.courseView === 'points' || query.courseView === 'memorization')
+  const disabledPointsProfile =
+    !pointsEnabled && query.view === 'student' && query.courseView === 'points'
+  const disabledCourseMemorization =
+    !pointsEnabled &&
+    (query.view === 'memorization' || query.view === 'record-pages') &&
+    query.courseView === 'memorization'
+  useEffect(() => {
+    if (!ledger.loaded) return
+    if (disabledNotebookPoints)
+      setQuery({
+        view: 'notebook',
+        tab: 'attendance',
+        courseView: '',
+        pointsView: '',
+        pointsAction: '',
+        student: '',
+      })
+    else if (disabledCourseSection) setQuery({ courseView: 'students', student: '' })
+    else if (disabledPointsProfile) setQuery({ courseView: 'students' })
+    else if (disabledCourseMemorization) setQuery({ courseView: '' })
+  }, [
+    ledger.loaded,
+    disabledNotebookPoints,
+    disabledCourseSection,
+    disabledPointsProfile,
+    disabledCourseMemorization,
+  ])
+  const dawnAttendance =
+    attendancePage &&
+    (query.view === 'notebook' || qrAttendance) &&
+    selectedCourse?.name === dawnCourseName
   const closedCourse = selectedCourse?.open === false ? selectedCourse : undefined
   const selectedEnrollments = useMemo(
     () => ledger.enrollments.filter((entry) => entry.courseId === query.course),
@@ -378,12 +694,44 @@ function Notebook({
     () => selectedEnrollments.filter((entry) => entry.active),
     [selectedEnrollments],
   )
+  const canEnrollFromAttendance =
+    administrator &&
+    access.role === 'administrator' &&
+    access.canWrite &&
+    query.view === 'notebook' &&
+    tab === 'attendance' &&
+    !cached &&
+    !ledger.offline &&
+    selectedCourse?.open === true
+  const savedEnrollmentIds = useMemo(
+    () =>
+      new Set(
+        activeEnrollments.filter((entry) => !entry.provisional).map((entry) => entry.studentId),
+      ),
+    [activeEnrollments],
+  )
+  const unenrolledStudents = useMemo(
+    () =>
+      canEnrollFromAttendance
+        ? ledger.roster.filter(
+            (student) =>
+              student.active && !student.deleted && !savedEnrollmentIds.has(student.studentId),
+          )
+        : undefined,
+    [canEnrollFromAttendance, ledger.roster, savedEnrollmentIds],
+  )
   const scopedProjection = useMemo(() => {
-    if (historyPage)
-      return { ...baseProjection, reversed: new Set(historyPage.reversedIds), invalidReversals: 0 }
     const selectedIds = new Set(selectedEnrollments.map((entry) => entry.id))
     const byId = new Map(baseProjection.events.map((event) => [event.id, event]))
     const events = baseProjection.events.filter((event) => {
+      if (historyPage) {
+        // The server already scoped these rows, including corrections for
+        // earlier pages. Local additions have no sequence below a cursor.
+        if (isConfirmedEvent(event.id)) return true
+        if (query.before) return false
+        if (event.payload.kind === 'reversal') return isConfirmedEvent(event.payload.targetId)
+        if (query.student && event.payload.studentId !== query.student) return false
+      }
       const target = event.payload.kind === 'reversal' ? byId.get(event.payload.targetId) : event
       return (
         !target ||
@@ -393,12 +741,29 @@ function Notebook({
           : !target.payload.enrollmentId)
       )
     })
-    return projectEvents(events)
-  }, [baseProjection, historyPage, selectedEnrollments, query.course])
+    if (!historyPage) return projectEvents(events)
+    // An older page may contain a target without the newer correction.
+    // Keep its Undo action disabled even on a saved page from before the edit.
+    return {
+      ...baseProjection,
+      events,
+      reversed: new Set([...historyPage.reversedIds, ...baseProjection.reversed]),
+      invalidReversals: 0,
+    }
+  }, [
+    baseProjection,
+    historyPage,
+    isConfirmedEvent,
+    selectedEnrollments,
+    query.before,
+    query.course,
+    query.student,
+  ])
   const courseStudents = useMemo(() => {
     const activeStudents = new Set(activeEnrollments.map((entry) => entry.studentId))
     const enrolledStudents = new Set(selectedEnrollments.map((entry) => entry.studentId))
     return ledger.roster.filter((student) => {
+      if (student.deleted && !history) return false
       if (inactiveStudents && student.active) return false
       if (!query.course) return includeInactive || student.active
       if (tab === 'dashboard' || tab === 'attendance' || (tab === 'roster' && !inactiveStudents))
@@ -412,6 +777,7 @@ function Notebook({
     activeEnrollments,
     selectedEnrollments,
     ledger.roster,
+    history,
     inactiveStudents,
     query.course,
     includeInactive,
@@ -433,9 +799,63 @@ function Notebook({
   const searchBeyondGroup =
     !administrator && (tab === 'roster' || tab === 'attendance') && !!query.q.trim()
   const projectedStudents = searchBeyondGroup ? courseStudents : scopedStudents
+  // A register search can include students outside the selected teacher's
+  // group. Compute the counts once for the searchable roster, so the first
+  // keystroke doesn't rebuild every attendance session in the course.
+  const attendanceScope = tab === 'roster' ? courseStudents : projectedStudents
+  const attendance = useMemo(() => {
+    // Keep write versions, corrections and history tied to real events. Only
+    // expand the dates and memberships needed by the current read.
+    if (query.view === 'student') {
+      return effectiveAttendance(
+        baseProjection.attendance,
+        ledger.enrollments,
+        ledger.roster.filter((student) => student.studentId === query.student),
+        ledger.focus?.kind === 'student' ? ledger.focus.sessionDates : undefined,
+      )
+    }
+    const addingPoints = query.view === 'points' && query.pointsAction === 'add'
+    if (query.view !== 'notebook' && !addingPoints) return []
+    if (!addingPoints && tab === 'roster') {
+      const projection = query.course ? scopedProjection : baseProjection
+      const records =
+        ledger.focus?.kind === 'summary' || ledger.focus?.kind === 'register'
+          ? summaryAttendance(ledger.focus.summary, projection.attendanceVersions)
+          : projection.attendance
+      return effectiveAttendance(
+        records,
+        query.course ? selectedEnrollments : ledger.enrollments,
+        attendanceScope,
+      )
+    }
+    if (!addingPoints && tab !== 'dashboard' && tab !== 'attendance') return []
+    const records = scopedProjection.attendance
+    return effectiveAttendance(
+      recentAttendance(records, query.date),
+      selectedEnrollments,
+      addingPoints ? courseStudents : attendanceScope,
+    )
+  }, [
+    courseStudents,
+    query.pointsAction,
+    query.view,
+    query.student,
+    query.course,
+    query.date,
+    tab,
+    baseProjection,
+    scopedProjection,
+    ledger.focus,
+    ledger.enrollments,
+    ledger.roster,
+    selectedEnrollments,
+    attendanceScope,
+  ])
   const projected = {
     ...scopedProjection,
+    isConfirmedEvent,
     students: projectedStudents,
+    effectiveAttendance: attendance,
   }
   const rosterStudentCount =
     administrator && tab === 'roster' && !query.course && query.rosterStudentStatus !== 'all'
@@ -447,24 +867,24 @@ function Notebook({
     <TeacherStudentScope
       value={query.studentScope}
       includeInactive={tab === 'roster'}
+      studentCount={rosterStudentCount}
       onChange={(studentScope) =>
-        setQuery(
-          {
-            studentScope,
-            q: '',
-            group: '',
-            student: '',
-            ...(studentScope === 'inactive' && { course: 'all' }),
-          },
-          true,
-        )
+        setQuery({
+          studentScope,
+          q: '',
+          group: '',
+          student: '',
+        })
       }
     />
   )
   const groups = [
     ...new Set(projected.students.map((student) => student.groupName ?? '').filter(Boolean)),
   ].sort()
-  const listStudent = tab === 'attendance' ? '' : query.student
+  // A profile's student ID identifies the child page. Applying it as a
+  // roster filter would remove the original rows and lose the Back target.
+  const listStudent =
+    tab === 'attendance' || (tab === 'roster' && query.view === 'student') ? '' : query.student
   const listGroup = tab === 'attendance' ? '' : query.group
   const listText = tab === 'attendance' || tab === 'roster' ? '' : query.q
   const students = useMemo(
@@ -486,9 +906,17 @@ function Notebook({
   )
   const searchScope = JSON.stringify([userId, access.id, access.role, tab, query.course])
   const searchReady = ledger.loaded && !ledger.invalidSnapshot && !ledger.offlineExpired
-  const visibleIds = new Set(students.map((student) => student.studentId))
-  const markedToday = projected.attendance.filter(
-    ({ value }) => value.date === query.date && visibleIds.has(value.studentId),
+  const attendanceStudents = useMemo(
+    () =>
+      canEnrollFromAttendance
+        ? students.filter((student) => savedEnrollmentIds.has(student.studentId))
+        : students,
+    [canEnrollFromAttendance, students, savedEnrollmentIds],
+  )
+  const visibleIds = new Set(attendanceStudents.map((student) => student.studentId))
+  const presentToday = attendance.filter(
+    ({ value }) =>
+      value.date === query.date && value.status === 'present' && visibleIds.has(value.studentId),
   ).length
   const disabled =
     (ledger.busy && !ledger.offline) ||
@@ -499,68 +927,66 @@ function Notebook({
     ledger.invalidSnapshot ||
     ledger.offlineExpired ||
     (ledger.offline && !ledger.offlinePrepared)
-  const studentPendingMark = sessionMarks[sessionKey]?.[query.student]
-  async function markAttendance(studentId: string, status: Status | null) {
-    const enrollment = activeEnrollments.find((entry) => entry.studentId === studentId)
-    if (!enrollment) return false
-    const date = query.date
-    const mark = { status }
-    const observed = sessionMarks[sessionKey]?.[studentId]
-      ? undefined
-      : (scopedProjection.attendanceVersions.get(
-          attendanceScopeKey({ studentId, enrollmentId: enrollment.id, date }),
-        )?.event.id ?? null)
-    setSessionMarks((previous) => ({
-      ...previous,
-      [sessionKey]: { ...previous[sessionKey], [studentId]: mark },
-    }))
-    // Keep local commits in tap order, including taps across sessions.
-    const save = attendanceSaves.current.then(async () => {
-      const saved = await ledger.save(
-        [
-          {
-            kind: 'attendance',
-            studentId,
-            enrollmentId: enrollment.id,
-            date,
-            status,
-          },
-        ],
-        observed,
-      )
-      setSessionMarks((previous) => {
-        const marks = previous[sessionKey]
-        if (marks?.[studentId] !== mark) return previous
-        const remaining = { ...marks }
-        delete remaining[studentId]
-        return { ...previous, [sessionKey]: remaining }
-      })
-      return saved
+  const { pendingMarks, markAttendance, enrollPresent, enrollmentStatus, unsettled } =
+    useWorkspaceAttendance({
+      userId,
+      courseId: query.course,
+      courseScope: query.courseScope,
+      date: query.date,
+      disabled,
+      unenrolledStudents,
+      activeEnrollments,
+      attendanceVersions: scopedProjection.attendanceVersions,
+      save: ledger.save,
+      refreshAfterWrite: ledger.refreshAfterWrite,
     })
-    attendanceSaves.current = save.then(() => undefined)
-    return save
-  }
-  if (!ledger.loaded || !preference.ready)
-    return ledger.offlineExpired || ledger.error ? (
-      <main id="main-content" tabIndex={-1} className="workspace-auth panel space-y-3">
-        <p role="alert">
-          {ledger.offlineExpired
-            ? t('Offline access expired. Connect and sign in again.')
-            : errorMessage(ledger.error)}
-        </p>
-        <button className="secondary" disabled={ledger.busy} onClick={() => void ledger.refresh()}>
-          {t('Try again')}
+  const studentPendingMark = pendingMarks?.[query.student]
+  const showToast = useWorkspaceToast()
+  const lastNotifiedError = useRef('')
+  const homeworkMain = useRef<HTMLElement>(null)
+  const requestFailed = ledger.error === 'The request failed. Please try again.'
+  const loadedError = ledger.loaded && preference.ready && requestFailed ? ledger.error : ''
+  useEffect(() => {
+    if (loadedError === lastNotifiedError.current) return
+    lastNotifiedError.current = loadedError
+    if (loadedError) {
+      showToast({ kind: 'error', message: errorMessage(loadedError), maxDuration: 4000 })
+    }
+  }, [loadedError, errorMessage, showToast])
+  if (ledger.offlineExpired)
+    return (
+      <main id="main-content" tabIndex={-1} className="workspace-auth space-y-3">
+        <p role="alert">{t('Offline access expired. Connect and sign in again.')}</p>
+        <button className="secondary" onClick={leave}>
+          {t('Sign out')}
         </button>
       </main>
-    ) : (
-      <WorkspaceLoading message={t('Loading records…')} />
     )
+  const switchingSection =
+    !reviewChanges &&
+    (!ledger.loaded ||
+      (!preference.ready && !previewDefault) ||
+      (!administrator && ledger.courses.length > 0 && !selectedCourse))
+  if (
+    !switchingSection &&
+    (disabledNotebookPoints ||
+      disabledCourseSection ||
+      disabledPointsProfile ||
+      disabledCourseMemorization)
+  )
+    return <WorkspaceLoading message={t('Loading records…')} />
   const showCourseSwitcher =
     query.view === 'notebook' ||
     query.view === 'student' ||
     query.view === 'points' ||
     settingsHistory
   const memorizationView = query.view === 'memorization' || query.view === 'record-pages'
+  const teacherHome = !administrator && access.role === 'teacher'
+  // Keep the search and focus target mounted while a teacher views a profile from Home.
+  const showDashboard =
+    tab === 'dashboard' &&
+    (query.view === 'notebook' ||
+      (teacherHome && query.view === 'student' && query.explicitTab === 'dashboard'))
   const fromCourseMemorization = query.courseView === 'memorization'
   const memorizationBack = {
     label:
@@ -602,6 +1028,7 @@ function Notebook({
   const groupAction =
     query.courseView === 'groups' &&
     ['transfer', 'remove', 'teacher'].includes(query.rosterGroupView)
+  const settingsBack = backToSettings(language === 'ar')
   const back = memorizationView
     ? memorizationBack
     : query.view === 'student'
@@ -629,24 +1056,35 @@ function Notebook({
                 clearStudentFilters:
                   !selectedCourse || query.courseView === 'create' || query.courseView === 'edit',
               })
-          : pointsBack
+          : settingsHistory || (administrator && query.view === 'courses')
+            ? settingsBack
+            : pointsBack
+  // An empty default writes course=none, an explicit opt-out. Leave the URL
+  // implicit while the notebook is still resolving the user's course.
   const navigation = (
     <WorkspaceNavigation
       back={back}
-      defaultCourse={preference.defaultCourse}
+      defaultCourse={
+        switchingSection
+          ? undefined
+          : previewDefault
+            ? preference.entryCourse
+            : preference.defaultCourse
+      }
+      personalDefault={preference.personalDefault}
       courses={
-        showCourseSwitcher
-          ? ledger.courses.map((course) => ({
-              id: course.id,
-              name: course.name,
-              closed: !course.open,
-            }))
+        showCourseSwitcher && ((administrator && !switchingSection) || ledger.courses.length > 0)
+          ? ledger.courses
+              .filter((course) => query.view !== 'points' || course.pointsEnabled !== false)
+              .map((course) => ({ id: course.id, name: course.name, closed: !course.open }))
           : undefined
       }
+      noCourses={!administrator && ledger.loaded && !ledger.courses.length}
       currentCourse={query.courseScope}
       chooseDefault={showCourseSwitcher ? preference.chooseDefault : undefined}
       courseName={selectedCourse?.name}
-      administrator={administrator}
+      pointsEnabled={pointsEnabled}
+      workspaceRole={administrator ? 'administrator' : 'teacher'}
       offline={ledger.offline || cached?.offline}
       profile={
         canCacheOffline && ledger.offlinePendingCount > 0
@@ -661,10 +1099,48 @@ function Notebook({
       }
       leave={leave}
       disabled={ledger.busy}
+      deferUpdate={unsettled || !!cached || switchingSection}
+      contentReady={!switchingSection || !!ledger.error || ledger.offline}
     />
   )
-  const needsConnection =
-    memorizationView || ['points', 'profile', 'invitation-message', 'telegram'].includes(query.view)
+  const needsConnection = ['profile', 'invitation-message', 'telegram'].includes(query.view)
+  if (switchingSection)
+    return (
+      <div className="workspace">
+        {navigation}
+        <main id="main-content" tabIndex={-1} className="workspace-main">
+          {ledger.error || ledger.savedSessions.length || ledger.offlinePendingCount ? (
+            <NotebookRecovery
+              back={back}
+              retry={ledger.error ? () => void refresh() : undefined}
+              pending={canCacheOffline && ledger.offlinePendingCount > 0}
+              invalid={ledger.invalidSnapshot}
+            />
+          ) : (
+            <p role="status">{t('Loading records…')}</p>
+          )}
+        </main>
+      </div>
+    )
+  if (
+    (!administrator && !ledger.courses.length && !reviewChanges) ||
+    (query.view === 'points' && !preference.pointsCourse)
+  )
+    return (
+      <div className="workspace">
+        {navigation}
+        <main id="main-content" className="workspace-main" tabIndex={-1}>
+          <section className="panel">
+            <p role="status">
+              {language === 'ar' ? 'لا توجد دورات متاحة حالياً.' : 'No courses available yet.'}
+            </p>
+            <button className="secondary" disabled={ledger.busy} onClick={() => void refresh()}>
+              {t('Refresh')}
+            </button>
+          </section>
+        </main>
+      </div>
+    )
   const offlineNotice = ledger.offline && (
     <div
       role="status"
@@ -715,17 +1191,46 @@ function Notebook({
         </main>
       </div>
     )
+  if (query.view === 'homework')
+    return (
+      <div className="workspace assistant-workspace">
+        {navigation}
+        <main ref={homeworkMain} id="main-content" tabIndex={-1} className="workspace-main">
+          <StaffHomework
+            assistantHost={homeworkMain}
+            userId={neon.userId}
+            course={query.course}
+            administrator={administrator}
+            canWrite={neon.teacher.canWrite}
+            offline={ledger.offline || !!cached}
+          />
+        </main>
+      </div>
+    )
   if (query.view === 'points')
     return (
       <div className="workspace">
         {navigation}
         <main id="main-content" tabIndex={-1} className="workspace-main">
+          {offlineNotice}
           <Points
+            offline={ledger.offline || !!cached}
+            attendance={attendance}
+            enrollments={ledger.enrollments}
+            roster={ledger.roster}
+            searchScope={JSON.stringify([
+              userId,
+              access.id,
+              access.role,
+              'attendance',
+              preference.pointsCourse,
+            ])}
             userId={userId}
             canWrite={access.canWrite}
             course={preference.pointsCourse}
             back={pointsBack}
             teacherId={administrator ? undefined : access.id}
+            administrator={administrator ? access : undefined}
           />
         </main>
       </div>
@@ -738,12 +1243,13 @@ function Notebook({
         <main id="main-content" tabIndex={-1} className="workspace-main">
           {student ? (
             <StudentMemorization
-              key={student.studentId}
+              key={student.studentId + query.course}
               studentId={student.studentId}
               studentName={studentDisplayName(student)}
               userId={userId}
               courseId={query.course}
-              preselectCourse={fromCourseMemorization}
+              administrator={administrator}
+              preselectCourse={!administrator || fromCourseMemorization}
               canWrite={student.active && access.canWrite}
               mode={query.view === 'record-pages' ? 'record' : 'list'}
               onRecord={() => openChildView({ view: 'record-pages' })}
@@ -759,30 +1265,32 @@ function Notebook({
   return (
     <div className="workspace">
       {navigation}
-      <main id="main-content" tabIndex={-1} className="workspace-main">
+      {attendanceDateDialog}
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={dawnAttendance ? 'workspace-main workspace-dawn-attendance' : 'workspace-main'}
+      >
         {offlineNotice}
-        {(settingsHistory || (administrator && query.view === 'courses' && !query.courseView)) && (
+        {settingsHistory && (
           <WorkspacePageHeader
-            title={
-              language === 'ar'
-                ? '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a'
-                : 'Settings'
-            }
-          >
-            <SettingsNavigation current={settingsHistory ? 'history' : 'courses'} />
-          </WorkspacePageHeader>
+            title={t('History & corrections')}
+            parent={<WorkspaceBackButton {...settingsBack} />}
+          />
         )}
         {courseHistory && selectedCourse && (
           <CoursePageHeader course={selectedCourse} ar={language === 'ar'} current="history" />
         )}
-        {!attendancePage && !history && query.view !== 'courses' && query.view !== 'student' && (
+        {tab === 'dashboard' && query.view !== 'courses' && query.view !== 'student' && (
           <WorkspacePageHeader
             title={t('Attendance & notes')}
             actions={
-              <div className="workspace-count">
-                <strong>{rosterStudentCount}</strong>
-                <span>{t('Students')}</span>
-              </div>
+              scopePicker || (
+                <div className="workspace-count">
+                  <strong>{rosterStudentCount}</strong>
+                  <span>{t('Students')}</span>
+                </div>
+              )
             }
           />
         )}
@@ -795,7 +1303,8 @@ function Notebook({
           </p>
         )}
         <div
-          className="workspace-course-filters mb-6 flex flex-wrap items-end gap-3"
+          data-teacher-roster={tab === 'roster' && !administrator && query.view === 'notebook'}
+          className={`workspace-course-filters flex flex-wrap items-end gap-3 ${tab === 'roster' ? 'mb-3' : 'mb-6'}`}
           hidden={
             tab === 'dashboard' ||
             tab === 'attendance' ||
@@ -804,9 +1313,12 @@ function Notebook({
             query.view === 'student'
           }
         >
-          <div className="flex min-w-0 grow basis-64 items-end gap-3">
+          {tab === 'roster' && language === 'en' && scopePicker}
+          <div className="workspace-course-filter-fields flex min-w-0 grow basis-64 items-end gap-3">
             <label className="flex-1">
-              {t('Find a student')}
+              <span className={tab === 'roster' ? 'sr-only' : undefined}>
+                {t('Find a student')}
+              </span>
               <input
                 type="search"
                 value={query.q}
@@ -822,8 +1334,9 @@ function Notebook({
                 }
               />
             </label>
+            {tab === 'roster' && language === 'ar' && compactFilters && scopePicker}
             <label className="max-w-[45%]">
-              {t('Group')}
+              <span className={tab === 'roster' ? 'sr-only' : undefined}>{t('Group')}</span>
               <select
                 value={query.group}
                 onChange={(event) => setQuery({ group: event.target.value })}
@@ -841,12 +1354,15 @@ function Notebook({
               aria-label={t('Refresh')}
               title={t('Refresh')}
               disabled={ledger.busy}
-              onClick={() => void ledger.refresh()}
+              onClick={() => {
+                ledger.refreshPhotos()
+                void ledger.refresh()
+              }}
             >
               <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
             </button>
           </div>
-          {tab === 'roster' && scopePicker}
+          {tab === 'roster' && language === 'ar' && !compactFilters && scopePicker}
           {administrator && query.view === 'notebook' && tab === 'roster' && !query.course && (
             <label>
               {language === 'ar' ? 'حالة الطلاب' : 'Student status'}
@@ -868,33 +1384,30 @@ function Notebook({
             </label>
           )}
           {query.student && (
-            <button className="secondary" onClick={() => setQuery({ student: '' }, true)}>
+            <button className="secondary" onClick={() => setQuery({ student: '' })}>
               {t('All my students')}
             </button>
           )}
         </div>
-        {(tab === 'dashboard' || attendancePage) && scopePicker && (
-          <div className="mb-3">{scopePicker}</div>
-        )}
         {ledger.storageBlocked && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
             {errorMessage(ledger.storageBlocked)}
           </p>
         )}
-        {ledger.error && (
+        {ledger.error && !requestFailed && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
             {errorMessage(ledger.error)}
           </p>
         )}
         {projected.conflicts > 0 && (
-          <p role="alert" className="mb-4 text-red-800">
+          <p role="alert" className="workspace-ledger-warning mb-4 text-red-800">
             {language === 'ar'
               ? `تم اكتشاف ${projected.conflicts} معرّفات مكررة متعارضة. اطلب من المسؤول فحص الجدول.`
               : `${projected.conflicts} conflicting duplicate IDs detected. Ask the manager to inspect the records.`}
           </p>
         )}
         {(ledger.invalid > 0 || projected.invalidReversals > 0) && (
-          <p role="status" className="mb-4 text-amber-800">
+          <p role="status" className="workspace-ledger-warning mb-4 text-amber-800">
             {language === 'ar'
               ? `تم تجاوز ${ledger.invalid} صفوف غير صالحة و${projected.invalidReversals} تصحيحات غير صالحة. اطلب من المسؤول فحص الجدول.`
               : `${ledger.invalid} invalid rows and ${projected.invalidReversals} invalid corrections were skipped. Ask the manager to inspect the records.`}
@@ -930,6 +1443,7 @@ function Notebook({
         )}
         {query.view === 'courses' && administrator && (!courseHistory || !selectedCourse) && (
           <Courses
+            canWrite={access.canWrite}
             cached={
               cached ??
               (ledger.offline ? { offline: true, reconnect: () => void refresh() } : undefined)
@@ -938,7 +1452,7 @@ function Notebook({
             courses={ledger.courses}
             enrollments={ledger.enrollments}
             refreshAfterWrite={ledger.refreshAfterWrite}
-            defaultCourse={preference.defaultCourse}
+            personalDefault={preference.personalDefault}
             chooseDefault={preference.chooseDefault}
           />
         )}
@@ -946,8 +1460,8 @@ function Notebook({
           <StudentDetails
             key={query.student}
             student={ledger.roster.find((student) => student.studentId === query.student)}
-            projected={query.course ? scopedProjection : baseProjection}
-            allAttendance={baseProjection.attendance}
+            projected={baseProjection}
+            allAttendance={attendance}
             courses={ledger.courses}
             enrollments={ledger.enrollments}
             courseId={query.course}
@@ -974,9 +1488,23 @@ function Notebook({
               !!ledger.roster.find((student) => student.studentId === query.student)?.active &&
               activeEnrollments.some((entry) => entry.studentId === query.student)
             }
+            canEditAttendance={access.canWrite}
             attendanceDisabled={disabled}
-            onMarkAttendance={markAttendance}
+            onMarkAttendance={(studentId, status) =>
+              confirmDate(() => void markAttendance(studentId, status))
+            }
             administrator={administrator}
+            photoUserId={photoUserId}
+            canEditPhoto={administrator && access.role === 'administrator' && access.canWrite}
+            flagsUserId={
+              administrator &&
+              access.role === 'administrator' &&
+              access.canRead &&
+              !cached &&
+              !ledger.offline
+                ? userId
+                : undefined
+            }
             userId={userId}
             onBack={returnToList}
             backLabel={studentBackLabel}
@@ -990,32 +1518,10 @@ function Notebook({
           }
           className={tab === 'attendance' && !qrAttendance ? 'workspace-content' : ''}
         >
-          <fieldset
-            disabled={disabled && (tab === 'roster' || tab === 'history')}
-            className="min-w-0"
-          >
-            {tab === 'dashboard' && query.view === 'notebook' && (
-              <NotebookDashboard
-                projected={projected}
-                date={query.date}
-                canAdd={administrator && !ledger.offline}
-                canRecord={!disabled && selectedCourse?.open === true}
-                onStudent={openStudent}
-                onAttendance={(unmarked = false) =>
-                  navigateNotebook('attendance', query.courseScope || '', {
-                    student: '',
-                    q: '',
-                    group: '',
-                    attendanceRecords: unmarked ? 'without' : '',
-                    unmarked: '',
-                  })
-                }
-                onAdd={() => openChildView({ view: 'add-student', courseView: '', student: '' })}
-              />
-            )}
-            {attendancePage && (
+          {attendancePage && (
+            <StudentScopeRow scope={scopePicker}>
               <WorkspaceSections
-                className="mb-3"
+                className="attendance-sections"
                 label={
                   language === 'ar'
                     ? '\u0635\u0641\u062d\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'
@@ -1025,7 +1531,10 @@ function Notebook({
                 <button
                   type="button"
                   aria-current={tab === 'attendance' && !qrAttendance ? 'page' : undefined}
-                  onClick={() => setQuery({ view: 'notebook', tab: 'attendance' }, true)}
+                  onClick={() => {
+                    if (tab !== 'attendance' || qrAttendance)
+                      returnToParent({ view: 'notebook', tab: 'attendance' })
+                  }}
                 >
                   {language === 'ar' ? '\u0627\u0644\u062c\u0644\u0633\u0629' : 'Session'}
                 </button>
@@ -1033,11 +1542,15 @@ function Notebook({
                   type="button"
                   aria-label={t('Summary')}
                   aria-current={tab === 'summary' ? 'page' : undefined}
-                  onClick={() => setQuery({ view: 'notebook', tab: 'summary' }, true)}
+                  onClick={() => {
+                    if (qrAttendance) replaceWorkspaceView({ view: 'notebook', tab: 'summary' })
+                    else if (tab !== 'summary') openChildView({ view: 'notebook', tab: 'summary' })
+                  }}
                 >
-                  {language === 'ar'
-                    ? '\u0645\u0644\u062e\u0635 \u0627\u0644\u062f\u0648\u0631\u0629'
-                    : 'Course summary'}
+                  <span className="attendance-summary-full">
+                    {language === 'ar' ? 'ملخص الدورة' : 'Course summary'}
+                  </span>
+                  <span className="attendance-summary-short">{t('Summary')}</span>
                 </button>
                 {!disabled && !ledger.offline && (
                   <a
@@ -1046,30 +1559,81 @@ function Notebook({
                     onClick={(event) => {
                       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
                       event.preventDefault()
-                      setQuery({ view: 'qr-scanner', tab: 'attendance' }, true)
+                      if (tab === 'summary')
+                        replaceWorkspaceView({ view: 'qr-scanner', tab: 'attendance' })
+                      else if (!qrAttendance)
+                        openChildView({ view: 'qr-scanner', tab: 'attendance' })
                     }}
                   >
                     QR
                   </a>
                 )}
               </WorkspaceSections>
-            )}
-            {qrAttendance && selectedCourse?.open && !disabled && !ledger.offline && (
-              <QrScanner
-                key={`${selectedCourse.id}:${query.date}`}
-                userId={userId}
-                courseId={selectedCourse.id}
-                courseName={selectedCourse.name}
+            </StudentScopeRow>
+          )}
+          <fieldset
+            disabled={disabled && (tab === 'roster' || tab === 'history')}
+            className="min-w-0"
+          >
+            {showDashboard && (
+              <NotebookDashboard
+                projected={{ students: projectedStudents, attendance }}
                 date={query.date}
+                teacherActions={
+                  teacherHome
+                    ? {
+                        userId,
+                        teacherId: access.id,
+                        courseId: query.course,
+                        courseName: selectedCourse?.name ?? '',
+                        pointsEnabled,
+                        enrollments: selectedCourse?.open ? activeEnrollments : [],
+                        canWrite: !disabled && neon.teacher.canWrite,
+                        offline: ledger.offline || !!cached,
+                        save: ledger.save,
+                      }
+                    : undefined
+                }
+                canAdd={administrator && access.canWrite}
+                canRecord={!disabled && selectedCourse?.open === true}
+                onStudent={openStudent}
+                onAttendance={() =>
+                  navigateNotebook('attendance', query.courseScope || '', {
+                    student: '',
+                    q: '',
+                    group: '',
+                    attendanceRecords: '',
+                    unmarked: '',
+                  })
+                }
+                onAdd={() =>
+                  openChildView({ view: 'add-student', course: '', courseView: '', student: '' })
+                }
               />
             )}
-            {qrAttendance && selectedCourse?.open && (disabled || ledger.offline) && (
-              <p role="status" className="panel">
-                {language === 'ar'
-                  ? 'ماسح الحضور غير متاح حاليًا.'
-                  : 'The QR scanner is unavailable.'}
-              </p>
-            )}
+            {qrAttendance &&
+              selectedCourse?.open &&
+              (disabled || ledger.offline || cached ? (
+                <ScannerUnavailable />
+              ) : (
+                <Suspense
+                  fallback={
+                    <p role="status" className="panel">
+                      {t('Loading records…')}
+                    </p>
+                  }
+                >
+                  <QrScanner
+                    key={`${userId}:${selectedCourse.id}:${query.date}:${administrator}`}
+                    userId={userId}
+                    administrator={administrator}
+                    courseId={selectedCourse.id}
+                    courseName={selectedCourse.name}
+                    date={query.date}
+                    confirmDate={confirmDate}
+                  />
+                </Suspense>
+              ))}
             {tab === 'attendance' && (!query.course || closedCourse) && (
               <section className="panel">
                 <h1 className="sr-only">{t('Attendance')}</h1>
@@ -1082,7 +1646,7 @@ function Notebook({
                   className="primary mt-4"
                   onClick={() =>
                     neon.teacher.role === 'administrator' && !ledger.offline
-                      ? setQuery({ view: 'courses', courseView: '', q: '' }, true)
+                      ? navigateWorkspaceTab({ view: 'courses', courseView: '', q: '', tab: '' })
                       : navigateNotebook('dashboard', preference.defaultCourse)
                   }
                 >
@@ -1101,13 +1665,25 @@ function Notebook({
                 key={`${query.date}:${query.course}`}
                 searchScope={searchScope}
                 searchReady={searchReady}
-                pendingMarks={sessionMarks[sessionKey] ?? {}}
+                pendingMarks={pendingMarks ?? {}}
                 onMark={markAttendance}
+                confirmDate={confirmDate}
                 enrollments={activeEnrollments}
-                courseSelected={!!query.course}
                 courseName={selectedCourse?.name}
-                students={selectedCourse?.open ? students : []}
+                students={selectedCourse?.open ? attendanceStudents : []}
+                enrollmentSearch={
+                  unenrolledStudents && {
+                    students: unenrolledStudents,
+                    status: enrollmentStatus,
+                    save: enrollPresent,
+                  }
+                }
                 projected={projected}
+                presentCountsByStudentId={
+                  ledger.focus?.kind === 'session'
+                    ? ledger.focus.presentCountsByStudentId
+                    : undefined
+                }
                 disabled={disabled}
                 saveError={
                   ledger.error || ledger.storageBlocked
@@ -1116,18 +1692,16 @@ function Notebook({
                 }
                 date={query.date}
                 save={ledger.save}
-                canCorrect={administrator && !ledger.offline}
+                canCorrect={administrator && access.canWrite}
                 onOpenStudent={openStudent}
                 onAddStudent={
                   administrator &&
                   query.view === 'notebook' &&
-                  !cached &&
                   !disabled &&
-                  !ledger.offline &&
                   selectedCourse?.open &&
-                  query.date === today()
+                  query.date === attendanceToday()
                     ? () => {
-                        if (query.date !== today()) return
+                        if (query.date !== attendanceToday()) return
                         if (!query.explicitDate) setQuery({ date: query.date })
                         openChildView({
                           view: 'add-attendance-student',
@@ -1147,20 +1721,19 @@ function Notebook({
                 searchScope={searchScope}
                 searchReady={searchReady}
                 students={students}
+                studentCount={rosterStudentCount}
                 exportStudents={scopedStudents}
                 selectedCourse={selectedCourse}
                 courseSelected={!!query.course}
                 courses={ledger.courses}
                 allEnrollments={ledger.enrollments}
-                attendance={
-                  ledger.focus?.kind === 'summary' || ledger.focus?.kind === 'register'
-                    ? ledger.focus.summary.attendance
-                    : (query.course ? scopedProjection : baseProjection).attendance
-                }
+                attendance={attendance}
                 onOpenStudent={openStudent}
                 userId={userId}
+                photoUserId={query.view === 'notebook' ? photoUserId : undefined}
+                photoIds={ledger.photoIds}
                 administrator={administrator}
-                disabled={disabled || ledger.offline}
+                disabled={disabled}
                 refresh={ledger.refreshAfterWrite}
               />
             )}
@@ -1168,8 +1741,11 @@ function Notebook({
               <Summary
                 key={query.course}
                 students={projected.students}
-                projected={projected}
+                projected={scopedProjection}
                 summary={ledger.focus?.kind === 'summary' ? ledger.focus.summary : undefined}
+                course={selectedCourse}
+                enrollments={selectedCourse ? selectedEnrollments : []}
+                onOpenStudent={openStudent}
                 userId={userId}
                 dawn={selectedCourse?.name === dawnCourseName}
                 scope={
@@ -1181,10 +1757,12 @@ function Notebook({
             {tab === 'history' && (
               <History
                 key={query.course}
+                query={query}
                 projected={projected}
                 students={students}
+                allStudents={projected.students}
                 save={ledger.save}
-                inSettings={administrator}
+                showHeading={courseHistory}
                 page={historyPage}
               />
             )}
@@ -1195,12 +1773,12 @@ function Notebook({
                 <h2>{t('Summary')}</h2>
                 <div className="workspace-metrics">
                   <div>
-                    <strong>{students.filter((student) => student.active).length}</strong>
+                    <strong>{attendanceStudents.filter((student) => student.active).length}</strong>
                     <span>{t('Students')}</span>
                   </div>
                   <div>
-                    <strong>{markedToday}</strong>
-                    <span>{language === 'ar' ? 'تم تسجيل الحضور' : 'Marked on this date'}</span>
+                    <strong>{presentToday}</strong>
+                    <span>{language === 'ar' ? 'الحاضرون' : 'Present'}</span>
                   </div>
                 </div>
               </section>
@@ -1210,1921 +1788,4 @@ function Notebook({
       </main>
     </div>
   )
-}
-
-function StudentDetails({
-  student,
-  projected,
-  allAttendance,
-  courses,
-  enrollments,
-  courseId,
-  refresh,
-  busy,
-  canWrite,
-  offline,
-  save,
-  saveStudentProfile,
-  date,
-  administrator,
-  attendanceStatus,
-  canMarkAttendance,
-  attendanceDisabled,
-  onMarkAttendance,
-  userId,
-  onBack,
-  backLabel,
-}: {
-  userId?: string
-  onBack: () => void
-  backLabel: string
-  student: import('../shared/neon').NeonRosterStudent | undefined
-  projected: Projection
-  allAttendance: Projection['attendance']
-  courses: import('../shared/neon').Course[]
-  enrollments: import('../shared/neon').Enrollment[]
-  courseId: string
-  refresh?: () => Promise<boolean>
-  busy: boolean
-  canWrite: boolean
-  offline: boolean
-  save: Save
-  saveStudentProfile: SaveStudentProfile
-  date: string
-  administrator: boolean
-  attendanceStatus: Status | null
-  canMarkAttendance: boolean
-  attendanceDisabled: boolean
-  onMarkAttendance: (studentId: string, status: Status | null) => Promise<boolean>
-}) {
-  const { t, language } = useLanguage()
-  const ar = language === 'ar'
-  const [editing, setEditing] = useState(false)
-  const [note, setNote] = useState('')
-  const [tags, setTags] = useState('')
-  const [addingNote, setAddingNote] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const detailRecords = projected.attendance.filter(
-    ({ value }) => value.studentId === student?.studentId,
-  )
-  const detailTable = useDataTable('student-history', detailRecords, [
-    {
-      id: 'date',
-      filterMode: 'literal',
-      label: ar ? 'التاريخ' : 'Date',
-      value: (row) => row.value.date,
-    },
-    {
-      id: 'course',
-      label: ar ? 'الدورة' : 'Course',
-      value: (row) =>
-        courses.find((course) =>
-          enrollments.some(
-            (entry) => entry.id === row.value.enrollmentId && entry.courseId === course.id,
-          ),
-        )?.name ?? (ar ? 'بلا دورة' : 'No course'),
-    },
-    {
-      id: 'status',
-      choices: [t('present'), t('absent'), t('excused')],
-      label: ar ? 'الحالة' : 'Status',
-      value: (row) => t(row.value.status),
-    },
-  ])
-  if (!student)
-    return (
-      <section className="panel">
-        <p>{ar ? 'الطالب غير متاح' : 'Student unavailable'}</p>
-        <WorkspaceBackButton label={backLabel} onClick={onBack} />
-      </section>
-    )
-  const counts = { present: 0, absent: 0, excused: 0 }
-  for (const { value } of detailRecords) counts[value.status]++
-  const notes = projected.notes.filter(({ value }) => value.studentId === student.studentId)
-  const memberships = enrollments.filter((entry) => entry.studentId === student.studentId)
-  const materialMemberships = memberships.filter(
-    (entry) =>
-      (!courseId || entry.courseId === courseId) &&
-      (entry.active || entry.folderReceivedOn || entry.quranJuzReceivedOn),
-  )
-  const courseMembership = memberships.find((entry) => entry.courseId === courseId)
-  const selectedCourse = courses.find((course) => course.id === courseId)
-  const activeCourses = courses.filter((course) =>
-    memberships.some((entry) => entry.courseId === course.id && entry.active),
-  )
-  const eligible =
-    student.active &&
-    (!courseId ? !memberships.length : courseMembership?.active && selectedCourse?.open)
-  const editInSettings = administrator && !offline
-  const editLabel = ar ? 'تعديل الطالب' : 'Edit student'
-  const historyLabel = ar ? 'سجل الحضور' : 'Attendance history'
-  return (
-    <div className="student-details">
-      <section className="panel student-details-overview" aria-labelledby="student-details-title">
-        <WorkspacePageHeader
-          parent={<WorkspaceBackButton label={backLabel} onClick={onBack} />}
-          title={
-            <span id="student-details-title">
-              {ar
-                ? '\u0645\u0639\u0644\u0648\u0645\u0627\u062a \u0627\u0644\u0637\u0627\u0644\u0628'
-                : 'Student information'}
-            </span>
-          }
-          actions={
-            <>
-              {administrator && userId && !offline && student.active && (
-                <StudentQrCard
-                  key={student.studentId}
-                  studentId={student.studentId}
-                  userId={userId}
-                  ar={ar}
-                />
-              )}
-              {(editInSettings || (userId && canWrite && !editing)) && (
-                <button
-                  className="icon-button"
-                  aria-label={editLabel}
-                  title={editLabel}
-                  onClick={() => {
-                    if (editInSettings)
-                      openChildView({
-                        view: 'edit-student',
-                        student: student.studentId,
-                        account: '',
-                      })
-                    else setEditing(true)
-                  }}
-                >
-                  <Pencil size={20} aria-hidden="true" />
-                </button>
-              )}
-              {refresh && (
-                <button
-                  className="icon-button"
-                  aria-label={t('Refresh')}
-                  title={t('Refresh')}
-                  disabled={busy}
-                  onClick={() => void refresh()}
-                >
-                  <RefreshCw size={20} aria-hidden="true" />
-                </button>
-              )}
-            </>
-          }
-        />
-        {selectedCourse && !courseMembership?.active && (
-          <p className="student-course-warning" role="status">
-            {ar ? 'الطالب غير مسجل في الدورة' : 'Student is not enrolled in'}{' '}
-            <bdi>{selectedCourse.name}</bdi>
-          </p>
-        )}
-        {userId && editing && (
-          <TeacherStudentForm
-            key={student.studentId}
-            userId={userId}
-            student={student}
-            disabled={!canWrite}
-            offline={offline}
-            saveStudentProfile={saveStudentProfile}
-            cancel={() => setEditing(false)}
-          />
-        )}
-        <div className="student-detail-profile">
-          <div className="student-detail-top">
-            <strong className="student-detail-name">
-              <bdi>{studentDisplayName(student)}</bdi>
-            </strong>
-            {student.groupName && (
-              <bdi className="student-detail-group" title={student.groupName}>
-                {student.groupName}
-              </bdi>
-            )}
-            {student.whatsapp && <PhoneNumber value={student.whatsapp} part="whatsapp" />}
-          </div>
-          <div className="student-detail-meta">
-            <span>
-              <span className="sr-only">
-                {ar ? '\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062a\u0641' : 'Phone'}:{' '}
-              </span>
-              {student.whatsapp ? (
-                <PhoneNumber value={student.whatsapp} part="dial" />
-              ) : ar ? (
-                '\u063a\u064a\u0631 \u0645\u062a\u0648\u0641\u0631'
-              ) : (
-                'Not provided'
-              )}
-            </span>
-            <span className="student-detail-meta-item">
-              <MapPin size={14} aria-hidden="true" />
-              <span className="sr-only">
-                {ar ? '\u0627\u0644\u0645\u0646\u0637\u0642\u0629' : 'Location'}:{' '}
-              </span>
-              <bdi>{student.location || '\u2014'}</bdi>
-            </span>
-            <span className="student-detail-meta-item">
-              <Cake size={14} aria-hidden="true" />
-              <span className="sr-only">
-                {ar
-                  ? '\u0633\u0646\u0629 \u0627\u0644\u0645\u064a\u0644\u0627\u062f'
-                  : 'Birth year'}
-                :{' '}
-              </span>
-              <bdi>{student.birthYear ?? '\u2014'}</bdi>
-            </span>
-            <div className="student-detail-courses">
-              <h2 className="sr-only">{ar ? 'الدورات' : 'Courses'}</h2>
-              {activeCourses.length ? (
-                <ul>
-                  {activeCourses.map((course) => (
-                    <li key={course.id}>
-                      {administrator ? (
-                        <a
-                          className="course-name-link"
-                          href={`?${new URLSearchParams({ page: 'app', view: 'courses', course: course.id, courseView: 'students' })}`}
-                          onClick={(event) => {
-                            event.preventDefault()
-                            setQuery(
-                              {
-                                view: 'courses',
-                                course: course.id,
-                                courseView: 'students',
-                                student: '',
-                              },
-                              true,
-                            )
-                          }}
-                        >
-                          <bdi>{course.name}</bdi>
-                        </a>
-                      ) : (
-                        <bdi>{course.name}</bdi>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="muted">{ar ? 'لا يوجد' : 'None'}</p>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-      {userId && !offline && (
-        <section className="panel student-details-memorization flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{ar ? 'الحفظ' : 'Memorization'}</h2>
-          <button
-            className="icon-button"
-            aria-label={
-              ar
-                ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
-                : 'Open memorization'
-            }
-            title={
-              ar
-                ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
-                : 'Open memorization'
-            }
-            onClick={() => openChildView({ view: 'memorization', student: student.studentId })}
-          >
-            <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-          </button>
-        </section>
-      )}
-      <div className="student-details-activity">
-        <section
-          className="panel student-details-attendance"
-          aria-labelledby="student-attendance-title"
-        >
-          <header className="student-details-section-heading">
-            <h2 id="student-attendance-title">{t('Attendance')}</h2>
-            {canWrite && eligible && (
-              <button
-                className="primary inline-flex min-h-11 items-center gap-2"
-                onClick={() =>
-                  navigateNotebook('attendance', courseId, {
-                    q: administrator ? '' : studentDisplayName(student),
-                    group: '',
-                    student: '',
-                  })
-                }
-              >
-                <ClipboardCheck className="shrink-0" size={18} aria-hidden="true" />
-                {ar ? 'تسجيل الحضور' : 'Take attendance'}
-              </button>
-            )}
-          </header>
-          {canMarkAttendance && (
-            <div className="student-attendance-mark">
-              <label>
-                {t('Session date')}
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(event) => {
-                    if (event.target.value) setQuery({ date: event.target.value })
-                  }}
-                />
-              </label>
-              <Toggle
-                className="icon-button"
-                disabled={attendanceDisabled}
-                aria-label={t('excused')}
-                title={t('excused')}
-                pressed={attendanceStatus === 'excused'}
-                onPressedChange={(pressed) =>
-                  void onMarkAttendance(student.studentId, pressed ? 'excused' : null)
-                }
-              >
-                <CircleMinus size={20} aria-hidden="true" />
-              </Toggle>
-            </div>
-          )}
-          {administrator && memberships.length > 0 && (
-            <div className="student-course-results">
-              <h3>{ar ? 'الحضور في الدورات' : 'Course attendance'}</h3>
-              <table className="mobile-record-table role-table">
-                <thead>
-                  <tr>
-                    <th>{ar ? 'الدورة' : 'Course'}</th>
-                    <th>{ar ? 'نسبة الحضور' : 'Attendance rate'}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {memberships.map((entry) => {
-                    const course = courses.find((item) => item.id === entry.courseId)
-                    if (!course) return null
-                    const { ratio } = courseAttendance(allAttendance, entry)
-                    return (
-                      <tr key={entry.id}>
-                        <td data-label={ar ? 'الدورة' : 'Course'}>
-                          <bdi>{course.name}</bdi>
-                          {!course.open && ` (${ar ? 'مغلقة' : 'Closed'})`}
-                          {!entry.active && ` (${ar ? 'منسحب' : 'Withdrawn'})`}
-                        </td>
-                        <td data-label={ar ? 'نسبة الحضور' : 'Attendance rate'}>
-                          <bdi>{ratio === null ? '—' : `${ratio.toFixed(1)}%`}</bdi>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <dl className="student-detail-fields student-detail-totals">
-            <div>
-              <dt>{t('present')}</dt>
-              <dd>{counts.present}</dd>
-            </div>
-            <div>
-              <dt>{t('absent')}</dt>
-              <dd>{counts.absent}</dd>
-            </div>
-            <div>
-              <dt>{t('excused')}</dt>
-              <dd>{counts.excused}</dd>
-            </div>
-            <div>
-              <dt>{ar ? 'الجلسات المسجلة' : 'Recorded sessions'}</dt>
-              <dd>{detailRecords.length}</dd>
-            </div>
-            <div>
-              <dt>{ar ? 'نسبة الحضور' : 'Attendance rate'}</dt>
-              <dd>
-                <bdi>
-                  {detailRecords.length
-                    ? `${((counts.present / detailRecords.length) * 100).toFixed(1)}%`
-                    : '—'}
-                </bdi>
-              </dd>
-            </div>
-          </dl>
-        </section>
-        <section className="panel student-details-notes" aria-labelledby="student-notes-title">
-          <header className="student-details-section-heading">
-            <h2 id="student-notes-title">{ar ? 'ملاحظات الطالب' : 'Student notes'}</h2>
-            {canWrite && (
-              <button
-                className="secondary inline-flex min-h-11 items-center gap-2"
-                onClick={() => setAddingNote(true)}
-              >
-                <StickyNote className="shrink-0" size={18} aria-hidden="true" />
-                {t('Add note')}
-              </button>
-            )}
-          </header>
-          {addingNote && (
-            <form
-              className="role-editor"
-              onSubmit={async (event) => {
-                event.preventDefault()
-                if (!canWrite || saving || !note.trim()) return
-                setSaving(true)
-                if (
-                  await save([
-                    {
-                      kind: 'note',
-                      studentId: student.studentId,
-                      date,
-                      tags: normalizedNoteTags(tags),
-                      text: note,
-                    },
-                  ])
-                ) {
-                  setNote('')
-                  setTags('')
-                  setAddingNote(false)
-                }
-                setSaving(false)
-              }}
-            >
-              <label>
-                {t('Note')}
-                <textarea
-                  required
-                  maxLength={10000}
-                  value={note}
-                  onChange={(event) => setNote(event.target.value)}
-                />
-              </label>
-              <label>
-                {t('Tags, separated by commas')}
-                <input value={tags} onChange={(event) => setTags(event.target.value)} />
-              </label>
-              <button className="primary" disabled={!canWrite || saving || !note.trim()}>
-                {t('Save note')}
-              </button>
-              <button type="button" className="secondary" onClick={() => setAddingNote(false)}>
-                {t('Cancel')}
-              </button>
-            </form>
-          )}
-          {notes.length ? (
-            <ul className="student-detail-notes" aria-labelledby="student-notes-title">
-              {notes.map(({ event, value }) => (
-                <li key={event.id}>
-                  <time className="muted" dateTime={value.date}>
-                    {value.date}
-                  </time>
-                  <p className="whitespace-pre-wrap">
-                    <bdi>{value.text}</bdi>
-                  </p>
-                  <p className="muted flex flex-wrap gap-x-2">
-                    <bdi>{event.actor}</bdi>
-                    {[...new Set(value.tags)].map((tag) => (
-                      <bdi key={tag} dir="ltr">
-                        #{tag}
-                      </bdi>
-                    ))}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            !addingNote && <p className="muted">{ar ? 'لا توجد ملاحظات' : 'No student notes'}</p>
-          )}
-        </section>
-        <section className="panel student-details-history">
-          <details key={courseId} open={selectedCourse?.open === true}>
-            <summary>{historyLabel}</summary>
-            {detailRecords.length ? (
-              <>
-                <TableToolbar model={detailTable} className="mb-2 justify-end">
-                  {null}
-                </TableToolbar>
-                <div
-                  className="role-table-scroll"
-                  tabIndex={0}
-                  role="region"
-                  aria-label={historyLabel}
-                >
-                  <table className="mobile-record-table role-table">
-                    <TableHeader model={detailTable} />
-                    <tbody>
-                      {detailTable.rows.map(({ event, value }) => (
-                        <tr key={event.id}>
-                          <td data-label={ar ? 'التاريخ' : 'Date'}>{value.date}</td>
-                          <td data-label={ar ? 'الدورة' : 'Course'}>
-                            {courses.find((course) =>
-                              memberships.some(
-                                (entry) =>
-                                  entry.id === value.enrollmentId && entry.courseId === course.id,
-                              ),
-                            )?.name || (ar ? 'بلا دورة' : 'No course')}
-                          </td>
-                          <td data-label={ar ? 'الحالة' : 'Status'}>{t(value.status)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            ) : (
-              <p className="muted">{ar ? 'لا توجد سجلات حضور' : 'No attendance records'}</p>
-            )}
-          </details>
-        </section>
-      </div>
-      <section className="panel mt-4" aria-labelledby="student-materials-title">
-        <header className="student-details-section-heading">
-          <h2 id="student-materials-title">{ar ? 'سجل المستلزمات' : 'Materials record'}</h2>
-        </header>
-        {materialMemberships.length ? (
-          <table className="mobile-record-table role-table">
-            <thead>
-              <tr>
-                <th scope="col">{ar ? 'الدورة' : 'Course'}</th>
-                <th scope="col">{ar ? 'استلم الملف' : 'Folder received'}</th>
-                <th scope="col">{ar ? 'استلم جزء القرآن' : 'Qur’an juz’ received'}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {materialMemberships.map((entry) => (
-                <tr key={entry.id}>
-                  <td data-label={ar ? 'الدورة' : 'Course'}>
-                    <bdi>{courses.find((course) => course.id === entry.courseId)?.name ?? '—'}</bdi>
-                  </td>
-                  <td data-label={ar ? 'استلم الملف' : 'Folder received'}>
-                    <bdi>{entry.folderReceivedOn ?? '—'}</bdi>
-                  </td>
-                  <td data-label={ar ? 'استلم جزء القرآن' : 'Qur’an juz’ received'}>
-                    <bdi>{entry.quranJuzReceivedOn ?? '—'}</bdi>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <p className="muted">{ar ? 'لا يوجد' : 'None'}</p>
-        )}
-      </section>
-    </div>
-  )
-}
-
-function studentGroup(student: Student) {
-  return student.groupName ?? ''
-}
-
-type AttendanceMarks = Partial<Record<string, { status: Status | null }>>
-
-function countAttendance(records: { value: Attendance }[], dates?: Set<string>) {
-  const counts = new Map<string, { present: number; total: number }>()
-  for (const { value } of records) {
-    if (dates && !dates.has(value.date)) continue
-    const count = counts.get(value.studentId) ?? { present: 0, total: 0 }
-    count.total++
-    if (value.status === 'present') count.present++
-    counts.set(value.studentId, count)
-  }
-  return counts
-}
-
-function attendancePrior(counts: ReturnType<typeof countAttendance>, studentId: string) {
-  const count = counts.get(studentId)
-  return count ? (count.present + 1) / (count.total + 2) : 0.5
-}
-
-function AttendanceView({
-  searchScope,
-  searchReady,
-  pendingMarks,
-  onMark,
-  students,
-  projected,
-  date,
-  save,
-  enrollments,
-  courseName,
-  disabled,
-  saveError,
-  canCorrect,
-  onOpenStudent,
-  onAddStudent,
-}: {
-  searchScope: string
-  searchReady: boolean
-  pendingMarks: AttendanceMarks
-  onMark: (studentId: string, status: Status | null) => Promise<boolean>
-  canCorrect: boolean
-  onOpenStudent: (studentId: string, element: HTMLElement) => void
-  onAddStudent?: () => void
-  disabled: boolean
-  saveError: string
-  courseSelected: boolean
-  courseName?: string
-  enrollments: import('../shared/neon').Enrollment[]
-  students: Student[]
-  projected: Projection
-  date: string
-  save: Save
-}) {
-  const { t, language } = useLanguage()
-  const query = useQueryState()
-  const [recordFilter, setRecordFilter] = useState(query.attendanceRecords)
-  const showWithoutRecords = query.attendanceRecords === 'without'
-  const [retainedRows, setRetainedRows] = useState<
-    Partial<Record<string, { status: Status; exiting: boolean }>>
-  >({})
-  const rowHolds = useRef(new Map<string, { timer: number | undefined }>())
-  if (recordFilter !== query.attendanceRecords) {
-    setRecordFilter(query.attendanceRecords)
-    setRetainedRows({})
-  }
-  const [correction, setCorrection] = useState<{ id: string; name: string } | null>(null)
-  const [reason, setReason] = useState('')
-  const correctionDialog = useRef<HTMLDialogElement>(null)
-  const searchInput = useRef<HTMLInputElement>(null)
-  function revealAttendanceResults(input: HTMLInputElement) {
-    const row = input.closest('.attendance-session-controls')
-    const top = row?.getBoundingClientRect().top ?? 0
-    if (top > 16) window.scrollBy({ top: top - 8, behavior: 'instant' })
-  }
-  const clearSearch = language === 'ar' ? 'مسح البحث' : 'Clear search'
-  const current = useMemo(
-    () =>
-      new Map(
-        projected.attendance
-          .filter(({ value }) => value.date === date)
-          .map(({ value }) => [value.studentId, value.status]),
-      ),
-    [projected.attendance, date],
-  )
-  function effectiveStatus(id: string) {
-    const pending = pendingMarks[id]
-    return pending ? pending.status : (current.get(id) ?? null)
-  }
-  const candidates = useMemo(() => {
-    const collator = new Intl.Collator(language)
-    return [...students].sort((a, b) =>
-      collator.compare(studentDisplayName(a), studentDisplayName(b)),
-    )
-  }, [students, language])
-  const teacherNames = useMemo(
-    () => new Map(enrollments.map((entry) => [entry.studentId, entry.teacherName ?? ''])),
-    [enrollments],
-  )
-  const teacherName = (student: Student) => teacherNames.get(student.studentId) ?? ''
-  const showGroupName = candidates.some(studentGroup)
-  const showTeacher = candidates.some(teacherName)
-  const rank = useMemo(() => createStudentSearch(candidates), [candidates])
-  const counts = useMemo(() => {
-    const days = new Set<string>()
-    for (const { value } of projected.attendance) if (value.date < date) days.add(value.date)
-    // Focused online reads have at most six session dates, including the selected date.
-    const recent = new Set([...days].sort().slice(-5))
-    return countAttendance(projected.attendance, recent)
-  }, [projected.attendance, date])
-  const learning = useStudentSearchLearning(searchScope, searchReady ? query.q : '')
-  const { preference } = learning
-  const matches = useMemo(
-    () =>
-      rank(query.q, { preference, attendance: (studentId) => attendancePrior(counts, studentId) }),
-    [rank, query.q, preference, counts],
-  )
-  const attendanceTable = useDataTable('attendance', matches, [
-    { id: 'student', filterMode: 'studentName', label: t('Student'), value: studentDisplayName },
-    ...(showGroupName
-      ? [
-          {
-            id: 'groupName',
-            label: 'Group',
-            value: studentGroup,
-          },
-        ]
-      : []),
-    ...(showTeacher
-      ? [{ id: 'teacher', label: language === 'ar' ? 'المعلم' : 'Teacher', value: teacherName }]
-      : []),
-    {
-      id: 'attendance',
-      choices: [t('Not marked'), t('present'), t('absent'), t('excused')],
-      label: language === 'ar' ? 'الحضور' : 'Attendance',
-      value: (student) => {
-        const status =
-          showWithoutRecords && retainedRows[student.studentId]
-            ? null
-            : effectiveStatus(student.studentId)
-        return status === 'present' || status === 'absent' || status === 'excused'
-          ? t(status)
-          : t('Not marked')
-      },
-    },
-  ])
-  function releaseRetainedRow(id: string) {
-    const timer = rowHolds.current.get(id)?.timer
-    if (timer !== undefined) window.clearTimeout(timer)
-    rowHolds.current.delete(id)
-    setRetainedRows((previous) => {
-      if (!previous[id]) return previous
-      const next = { ...previous }
-      delete next[id]
-      return next
-    })
-  }
-  async function markRow(id: string, status: Status | null) {
-    if (!showWithoutRecords) {
-      await onMark(id, status)
-      return
-    }
-    releaseRetainedRow(id)
-    if (!status) {
-      await onMark(id, null)
-      return
-    }
-    const hold: { timer: number | undefined } = { timer: undefined }
-    rowHolds.current.set(id, hold)
-    setRetainedRows((previous) => ({ ...previous, [id]: { status, exiting: false } }))
-    const saved = await onMark(id, status)
-    if (rowHolds.current.get(id) !== hold) return
-    if (!saved) {
-      releaseRetainedRow(id)
-      return
-    }
-    hold.timer = window.setTimeout(() => {
-      setRetainedRows((previous) => ({ ...previous, [id]: { status, exiting: true } }))
-      hold.timer = window.setTimeout(() => releaseRetainedRow(id), attendanceExitDuration)
-    }, 650)
-  }
-  useEffect(() => {
-    const holds = rowHolds.current
-    return () => {
-      for (const { timer } of holds.values()) window.clearTimeout(timer)
-      holds.clear()
-    }
-  }, [query.attendanceRecords])
-  const exitingRows = new Set(Object.keys(retainedRows).filter((id) => retainedRows[id]?.exiting))
-  const visible =
-    query.attendanceRecords === 'all'
-      ? attendanceTable.rows
-      : attendanceTable.rows.filter(({ studentId }) => {
-          const hasRecord = effectiveStatus(studentId) !== null
-          return showWithoutRecords ? !hasRecord || !!retainedRows[studentId] : hasRecord
-        })
-  useLayoutEffect(() => {
-    if (searchReady && query.q.trim()) learning.observe(visible.map((student) => student.studentId))
-  })
-  const attendanceRows = visible.map((student) => ({
-    id: student.studentId,
-    name: studentDisplayName(student),
-    groupName: studentGroup(student),
-    teacherName: teacherName(student),
-    saved:
-      pendingMarks[student.studentId]?.status === null
-        ? null
-        : (current.get(student.studentId) ?? null),
-    draft:
-      retainedRows[student.studentId]?.status ?? pendingMarks[student.studentId]?.status ?? null,
-  }))
-  return (
-    <section className="panel attendance-session">
-      <dialog
-        ref={correctionDialog}
-        className="grade-dialog attendance-correction-dialog rounded-xl"
-        aria-labelledby="correct-attendance-title"
-        onClose={() => {
-          setCorrection(null)
-          setReason('')
-        }}
-      >
-        {correction && (
-          <form
-            className="grid gap-3"
-            onSubmit={async (event) => {
-              event.preventDefault()
-              if (
-                canCorrect &&
-                !disabled &&
-                (await save([{ kind: 'reversal', targetId: correction.id, reason: reason.trim() }]))
-              )
-                correctionDialog.current?.close()
-            }}
-          >
-            <h2 id="correct-attendance-title" className="title">
-              {language === 'ar' ? 'تصحيح العلامة' : 'Correct this mark'} ·{' '}
-              <bdi>{correction.name}</bdi>
-            </h2>
-            <p className="muted">
-              <bdi>{courseName}</bdi> · <time dateTime={date}>{date}</time>
-            </p>
-            <label>
-              {t('Reason')}
-              <input
-                required
-                maxLength={1000}
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </label>
-            {saveError && <p role="alert">{saveError}</p>}
-            <div className="flex flex-wrap gap-2">
-              <button className="primary" disabled={disabled || !canCorrect || !reason.trim()}>
-                {t('Append correction')}
-              </button>
-              <button
-                className="secondary"
-                type="button"
-                onClick={() => correctionDialog.current?.close()}
-              >
-                {t('Cancel')}
-              </button>
-            </div>
-          </form>
-        )}
-      </dialog>
-      <TableToolbar
-        model={candidates.length ? attendanceTable : undefined}
-        actions={
-          onAddStudent && (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t('Add student')}
-              title={t('Add student')}
-              onClick={onAddStudent}
-            >
-              <UserRoundPlus size={22} aria-hidden="true" />
-            </button>
-          )
-        }
-        recording={{
-          value: query.attendanceRecords,
-          onChange: (value) =>
-            setQuery({ attendanceRecords: value === 'all' ? '' : value, unmarked: '' }, true),
-        }}
-      >
-        <h1 className="title">
-          {courseName === dawnCourseName && (
-            <img className="attendance-dawn-lantern" src={dawnLantern} alt="" aria-hidden="true" />
-          )}
-          {courseName ? <bdi>{courseName}</bdi> : t('Who is here today?')}
-        </h1>
-      </TableToolbar>
-      <div className="attendance-session-controls mb-6 mt-2">
-        {candidates.length > 0 && (
-          <div className="attendance-search">
-            <label>
-              <span className="sr-only">{t('Find a student')}</span>
-              <input
-                ref={searchInput}
-                type="search"
-                value={query.q}
-                placeholder={t('Find a student')}
-                onChange={(event) => setQuery({ q: event.target.value })}
-                onFocus={(event) => revealAttendanceResults(event.currentTarget)}
-                onClick={(event) => revealAttendanceResults(event.currentTarget)}
-                dir={query.q ? 'auto' : undefined}
-                enterKeyHint="search"
-              />
-            </label>
-            {query.q && (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={clearSearch}
-                title={clearSearch}
-                onClick={() => {
-                  setQuery({ q: '' })
-                  searchInput.current?.focus()
-                }}
-              >
-                <X size={20} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        )}
-        <input
-          type="date"
-          aria-label={t('Session date')}
-          required
-          value={date}
-          onChange={(event) => {
-            if (event.target.value) setQuery({ date: event.target.value })
-          }}
-        />
-      </div>
-      {!candidates.length ? (
-        <Empty
-          text={
-            language === 'ar'
-              ? '\u0644\u0627 \u064a\u0648\u062c\u062f \u0637\u0644\u0627\u0628 \u0645\u0633\u062c\u0644\u0648\u0646.'
-              : 'No enrolled students.'
-          }
-        />
-      ) : (
-        <div className="attendance-results">
-          {query.q && !visible.length && (
-            <p role="status">
-              {language === 'ar' ? 'لا يوجد طلاب مطابقون.' : 'No matching students.'}
-            </p>
-          )}
-          <DirectionProvider direction={language === 'ar' ? 'rtl' : 'ltr'}>
-            <AttendanceRows
-              rows={attendanceRows}
-              exitingRows={exitingRows}
-              header={<TableHeader model={attendanceTable} />}
-              showGroupName={showGroupName}
-              showTeacher={showTeacher}
-              canCorrect={canCorrect}
-              disabled={disabled}
-              onOpenStudent={(id, element) => {
-                learning.select(id)
-                onOpenStudent(id, element)
-              }}
-              onMark={(id, value) => {
-                const status = statusSchema.safeParse(value[0]).data
-                if (status) learning.select(id)
-                if (status || value.length === 0) void markRow(id, status ?? null)
-              }}
-              onCorrect={(id) => {
-                const record = projected.attendance.find(
-                  ({ value }) => value.date === date && value.studentId === id,
-                )
-                const student = visible.find((item) => item.studentId === id)
-                if (record && student) learning.select(id)
-                if (record && student) {
-                  setCorrection({ id: record.event.id, name: studentDisplayName(student) })
-                  correctionDialog.current?.showModal()
-                }
-              }}
-            />
-          </DirectionProvider>
-        </div>
-      )}
-    </section>
-  )
-}
-
-function RosterStudentStatus({
-  active,
-  ar,
-  compact,
-}: {
-  active: boolean
-  ar: boolean
-  compact?: boolean
-}) {
-  const label = active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive'
-  const Icon = active ? CircleCheck : CircleMinus
-  return (
-    <span
-      className={compact ? 'roster-mobile-status' : 'block'}
-      role="img"
-      aria-label={label}
-      title={label}
-    >
-      <Icon className="mx-auto" size={20} aria-hidden="true" />
-    </span>
-  )
-}
-
-function RosterView({
-  searchScope,
-  searchReady,
-  students,
-  exportStudents,
-  selectedCourse,
-  courseSelected,
-  courses,
-  allEnrollments,
-  attendance,
-  onOpenStudent,
-  userId,
-  administrator,
-  disabled,
-  refresh,
-}: {
-  searchScope: string
-  searchReady: boolean
-  userId: string
-  administrator: boolean
-  disabled: boolean
-  refresh: () => Promise<boolean>
-  onOpenStudent: (studentId: string, element: HTMLElement) => void
-  students: import('../shared/neon').NeonRosterStudent[]
-  exportStudents: import('../shared/neon').NeonRosterStudent[]
-  selectedCourse: import('../shared/neon').Course | undefined
-  courseSelected: boolean
-  courses: import('../shared/neon').Course[]
-  allEnrollments: import('../shared/neon').Enrollment[]
-  attendance: { value: Attendance }[]
-}) {
-  const { t, language } = useLanguage()
-  const ar = language === 'ar'
-  const query = useQueryState()
-  const showStatus = courseSelected || query.rosterStudentStatus === 'all'
-  const candidates = useMemo(
-    () =>
-      !administrator || courseSelected || query.rosterStudentStatus === 'all'
-        ? students
-        : students.filter((student) => student.active === (query.rosterStudentStatus === 'active')),
-    [students, administrator, courseSelected, query.rosterStudentStatus],
-  )
-  const rank = useMemo(() => createStudentSearch(candidates, { roster: true }), [candidates])
-  const contacts = useMemo(
-    () => (selectedCourse ? courseContacts(exportStudents) : []),
-    [selectedCourse, exportStudents],
-  )
-  const omitted = exportStudents.length - contacts.length
-  const exportLabel = ar ? 'تصدير الطلاب' : 'Export students'
-  const exportId = useId()
-  const exportPopup = useRef<HTMLDivElement>(null)
-  const exportTrigger = useRef<HTMLButtonElement>(null)
-  const [exportErrorCourse, setExportErrorCourse] = useState<string | null>(null)
-  const attendanceCounts = useMemo(() => countAttendance(attendance), [attendance])
-  const learning = useStudentSearchLearning(
-    searchScope,
-    searchReady && query.rosterView !== 'groups' ? query.q : '',
-  )
-  const { preference } = learning
-  const visibleStudents = useMemo(
-    () =>
-      rank(query.q, {
-        preference,
-        attendance: (studentId) => attendancePrior(attendanceCounts, studentId),
-      }),
-    [rank, query.q, preference, attendanceCounts],
-  )
-  const exportRoster = async (download: () => void | Promise<void>) => {
-    if (!selectedCourse) return
-    exportPopup.current?.hidePopover()
-    exportTrigger.current?.focus()
-    setExportErrorCourse(null)
-    try {
-      await download()
-    } catch {
-      setExportErrorCourse(selectedCourse.id)
-    }
-  }
-  const groupNameLabel = ar ? 'اسم المجموعة' : 'Group name'
-  const rosterTable = useDataTable('roster', visibleStudents, [
-    {
-      id: 'first',
-      filterMode: 'studentName',
-      label: ar ? 'الاسم الأول' : 'First name',
-      value: (s) => s.firstName ?? s.name,
-    },
-    {
-      id: 'last',
-      filterMode: 'studentName',
-      label: ar ? 'اسم العائلة' : 'Last name',
-      value: (s) => withNameQualifier(s.lastName ?? '', s.nameQualifier),
-    },
-    {
-      id: 'phone',
-      filterMode: 'literal',
-      label: ar ? 'رقم الهاتف' : 'Phone',
-      value: (s) => s.whatsapp,
-    },
-    {
-      id: 'attendance',
-      label: ar ? 'الحضور' : 'Attendance',
-      value: (s) => {
-        const count = attendanceCounts.get(s.studentId)
-        return count ? (count.present / count.total) * 100 : null
-      },
-      filterText: (s) => {
-        const count = attendanceCounts.get(s.studentId)
-        return count
-          ? `${((count.present / count.total) * 100).toFixed(1)}%`
-          : ar
-            ? 'غير مسجل'
-            : 'Not recorded'
-      },
-    },
-    {
-      id: 'groupName',
-      label: groupNameLabel,
-      value: studentGroup,
-    },
-    {
-      id: 'courses',
-      label: ar ? 'الدورات' : 'Courses',
-      value: (s) =>
-        courses
-          .filter((course) =>
-            allEnrollments.some(
-              (entry) =>
-                entry.studentId === s.studentId && entry.courseId === course.id && entry.active,
-            ),
-          )
-          .map((course) => course.name)
-          .join(', ') || (ar ? 'لا يوجد' : 'None'),
-    },
-    ...(showStatus
-      ? [
-          {
-            id: 'active',
-            choices: ar ? ['نشط', 'غير نشط'] : ['Active', 'Inactive'],
-            label: ar ? 'الحالة' : courseSelected ? 'Active' : 'Status',
-            value: (s: (typeof students)[number]) =>
-              s.active ? (ar ? 'نشط' : 'Active') : ar ? 'غير نشط' : 'Inactive',
-          },
-        ]
-      : []),
-  ])
-  useLayoutEffect(() => {
-    if (searchReady && query.q.trim() && query.rosterView !== 'groups')
-      learning.observe(rosterTable.rows.map((student) => student.studentId))
-  })
-  const openResult = (id: string, element: HTMLElement) => {
-    learning.select(id)
-    onOpenStudent(id, element)
-  }
-  return (
-    <section className="panel">
-      {selectedCourse && (
-        <WorkspaceSectionLinks
-          label={ar ? 'عرض الطلاب' : 'Student view'}
-          ar={ar}
-          current={query.rosterView}
-          sections={[
-            {
-              id: 'list',
-              label: ar ? 'الكل' : 'All',
-              href: queryHref({ rosterView: '' }),
-              navigate: () => setQuery({ rosterView: '' }, true),
-            },
-            {
-              id: 'groups',
-              label: ar ? 'حسب المجموعة' : 'By group',
-              href: queryHref({ rosterView: 'groups' }),
-              navigate: () => setQuery({ rosterView: 'groups' }, true),
-            },
-          ]}
-        />
-      )}
-      <TableToolbar
-        model={rosterTable}
-        className={selectedCourse ? 'mb-3 flex-wrap' : 'mb-3'}
-        actions={
-          selectedCourse && (
-            <>
-              <button
-                ref={exportTrigger}
-                type="button"
-                className="icon-button"
-                aria-label={exportLabel}
-                title={exportLabel}
-                popoverTarget={exportId}
-              >
-                <Download size={20} aria-hidden="true" />
-              </button>
-              <div
-                ref={exportPopup}
-                id={exportId}
-                popover="auto"
-                role="group"
-                aria-label={exportLabel}
-                className="table-control-popup row-actions-popup"
-              >
-                <button
-                  type="button"
-                  onClick={() =>
-                    void exportRoster(() =>
-                      downloadRosterCsv(selectedCourse.name, rosterRows(exportStudents, ar)),
-                    )
-                  }
-                >
-                  CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void exportRoster(() =>
-                      downloadRosterExcel(selectedCourse.name, rosterRows(exportStudents, ar)),
-                    )
-                  }
-                >
-                  Excel
-                </button>
-                <button
-                  type="button"
-                  disabled={!contacts.length}
-                  onClick={() =>
-                    void exportRoster(() => downloadContacts(selectedCourse.name, contacts))
-                  }
-                >
-                  {ar ? 'جهات الاتصال' : 'Contacts'}
-                </button>
-                <p role="status" className="px-3 pb-2 text-sm">
-                  {ar
-                    ? `${contacts.length} جهة اتصال للتصدير، ${omitted} بدون رقم صالح`
-                    : `${contacts.length} ready to export, ${omitted} without a usable number`}
-                </p>
-              </div>
-            </>
-          )
-        }
-      >
-        <h2 className="title">{t('Your students')}</h2>
-      </TableToolbar>
-      {selectedCourse?.id === exportErrorCourse && (
-        <p role="alert" className="mb-3">
-          {ar ? 'تعذر تصدير الطلاب' : 'Could not export students'}
-        </p>
-      )}
-      {(() => {
-        const table = (
-          rows: typeof rosterTable.rows,
-          move?: (student: (typeof rows)[number]) => void,
-          moveDisabled = false,
-        ) => (
-          <div
-            className="role-table-scroll"
-            role="region"
-            aria-label={ar ? 'قائمة الطلاب' : 'Student list'}
-            tabIndex={0}
-          >
-            <table className="mobile-record-table role-table roster-table roster-students-table">
-              <colgroup>
-                <col className="roster-name-column" />
-                <col className="roster-name-column" />
-                <col className="roster-phone-column" />
-                <col className="roster-summary-column" />
-                <col className="roster-group-column" />
-                <col className="roster-courses-column" />
-                {showStatus && <col className="roster-active-column" />}
-                <col className="roster-actions-column" />
-              </colgroup>
-              <TableHeader model={rosterTable} actions />
-              <tbody>
-                {rows.map((student) => (
-                  <tr key={student.studentId} data-student-id={student.studentId}>
-                    <td
-                      className="roster-student-name"
-                      data-label={ar ? 'الاسم الأول' : 'First name'}
-                    >
-                      <button
-                        type="button"
-                        className="roster-first-name student-name-link"
-                        aria-label={student.nameQualifier ? studentDisplayName(student) : undefined}
-                        onClick={(event) => openResult(student.studentId, event.currentTarget)}
-                      >
-                        <bdi>{student.firstName ?? student.name}</bdi>
-                      </button>
-                      {showStatus && (
-                        <RosterStudentStatus active={student.active} ar={ar} compact />
-                      )}
-                      {move && (
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-haspopup="dialog"
-                          disabled={moveDisabled}
-                          aria-label={
-                            ar
-                              ? `نقل ${studentDisplayName(student)} إلى مجموعة`
-                              : `Move ${studentDisplayName(student)} to group`
-                          }
-                          title={
-                            ar
-                              ? `نقل ${studentDisplayName(student)} إلى مجموعة`
-                              : `Move ${studentDisplayName(student)} to group`
-                          }
-                          onClick={() => move(student)}
-                        >
-                          <ArrowRightLeft size={20} aria-hidden="true" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="icon-button roster-mobile-open"
-                        aria-label={`${t('Open student')}: ${studentDisplayName(student)}`}
-                        title={t('Open student')}
-                        onClick={(event) => openResult(student.studentId, event.currentTarget)}
-                      >
-                        <bdi>{studentDisplayName(student)}</bdi>
-                        <ChevronRight
-                          className="icon-directional shrink-0"
-                          size={20}
-                          aria-hidden="true"
-                        />
-                      </button>
-                    </td>
-                    <td className="roster-last-name" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                      <bdi>{withNameQualifier(student.lastName || '—', student.nameQualifier)}</bdi>
-                    </td>
-                    <td className="roster-student-phone" data-label={ar ? 'رقم الهاتف' : 'Phone'}>
-                      {student.whatsapp ? (
-                        <PhoneNumber value={student.whatsapp} />
-                      ) : ar ? (
-                        'غير متوفر'
-                      ) : (
-                        'Not provided'
-                      )}
-                    </td>
-                    <td data-label={ar ? 'الحضور' : 'Attendance'}>
-                      {(() => {
-                        const records = attendance.filter(
-                          ({ value }) => value.studentId === student.studentId,
-                        )
-                        if (!records.length) return ar ? 'غير مسجل' : 'Not recorded'
-                        const present = records.filter(
-                          ({ value }) => value.status === 'present',
-                        ).length
-                        return (
-                          <>
-                            <strong>{((present / records.length) * 100).toFixed(1)}%</strong>
-                            <br />
-                            <small>
-                              {ar ? 'الجلسات المسجلة' : 'Recorded sessions'}: {records.length}
-                            </small>
-                          </>
-                        )
-                      })()}
-                    </td>
-                    <td data-label={groupNameLabel}>
-                      <bdi>{studentGroup(student) || '—'}</bdi>
-                    </td>
-                    <td data-label={ar ? 'الدورات' : 'Courses'}>
-                      {(() => {
-                        const names = courses.filter((course) =>
-                          allEnrollments.some(
-                            (entry) =>
-                              entry.studentId === student.studentId &&
-                              entry.courseId === course.id &&
-                              entry.active,
-                          ),
-                        )
-                        return names.length ? (
-                          <>
-                            <div className="roster-courses-desktop">
-                              {names.map((course) => (
-                                <span key={course.id} className="roster-course-badge" dir="auto">
-                                  {course.name}
-                                </span>
-                              ))}
-                            </div>
-                            <details className="roster-courses-mobile">
-                              <summary
-                                aria-label={
-                                  ar ? `الدورات (${names.length})` : `Courses (${names.length})`
-                                }
-                              >
-                                {names.length}
-                              </summary>
-                              <div>
-                                {names.map((course) => (
-                                  <span key={course.id} className="roster-course-badge" dir="auto">
-                                    {course.name}
-                                  </span>
-                                ))}
-                              </div>
-                            </details>
-                          </>
-                        ) : ar ? (
-                          'لا يوجد'
-                        ) : (
-                          'None'
-                        )
-                      })()}
-                    </td>
-                    {showStatus && (
-                      <td
-                        className="roster-student-status"
-                        data-label={ar ? 'الحالة' : courseSelected ? 'Active' : 'Status'}
-                      >
-                        <RosterStudentStatus active={student.active} ar={ar} />
-                      </td>
-                    )}
-                    <td className="roster-desktop-action" data-label={ar ? 'الإجراءات' : 'Actions'}>
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={t('Open student')}
-                        title={t('Open student')}
-                        onClick={(event) => openResult(student.studentId, event.currentTarget)}
-                      >
-                        <UserRound
-                          size={20}
-                          strokeWidth={1.6}
-                          aria-hidden="true"
-                          focusable="false"
-                        />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )
-        return selectedCourse && query.rosterView === 'groups' ? (
-          <GroupedRoster
-            key={`${userId}:${selectedCourse.id}`}
-            courseId={selectedCourse.id}
-            userId={userId}
-            administrator={administrator}
-            disabled={disabled}
-            refresh={refresh}
-            rows={rosterTable.rows}
-            renderTable={table}
-            ar={ar}
-          />
-        ) : (
-          table(rosterTable.rows)
-        )
-      })()}
-      {!visibleStudents.length && <Empty text={t('No assigned students match this view.')} />}
-    </section>
-  )
-}
-function TeacherStudentForm({
-  userId,
-  student,
-  disabled,
-  offline,
-  saveStudentProfile,
-  cancel,
-}: {
-  userId: string
-  student: import('../shared/neon').NeonRosterStudent
-  disabled: boolean
-  offline: boolean
-  saveStudentProfile: SaveStudentProfile
-  cancel: () => void
-}) {
-  const { language } = useLanguage()
-  const ar = language === 'ar'
-  const firstNameField = useRef<HTMLInputElement>(null)
-  // Keep the advisory lookup from delaying an offline-capable profile save on a slow link.
-  const suggestions = useStudentNameSuggestions(userId, firstNameField, 250)
-  const [expected] = useState(() => ({
-    firstName: student.firstName ?? student.name,
-    lastName: student.lastName ?? '',
-    group: student.group,
-    whatsapp: student.whatsapp ?? null,
-    location: student.location ?? null,
-    birthYear: student.birthYear ?? null,
-  }))
-  const [firstName, setFirstName] = useState(student.firstName ?? student.name)
-  const [lastName, setLastName] = useState(student.lastName ?? '')
-  const group = student.group
-  const [whatsapp, setWhatsapp] = useState(student.whatsapp ?? '')
-  const [location, setLocation] = useState(student.location ?? '')
-  const [birthYear, setBirthYear] = useState(student.birthYear?.toString() ?? '')
-  const [saving, setSaving] = useState(false)
-  const busy = saving || suggestions.checking
-  const [error, setError] = useState('')
-  const [duplicate, setDuplicate] =
-    useState<Exclude<Awaited<ReturnType<SaveStudentProfile>>, boolean>>()
-  const [reviewedName, setReviewedName] = useState('')
-  const name = JSON.stringify([firstName.trim(), lastName.trim()])
-  const changedName =
-    firstName.trim() !== expected.firstName || lastName.trim() !== expected.lastName
-  const candidates =
-    (reviewedName === name ? duplicate?.issue.duplicateCandidates : undefined) ?? []
-  const saveError = ar ? 'تعذّر الحفظ. حاول مجدداً.' : 'Could not save. Please try again.'
-  function submit(allowDuplicate = false) {
-    if (disabled || busy) return
-    const digits = pointDigits(birthYear.trim())
-    const input = teacherStudentUpdateSchema.safeParse({
-      studentId: student.studentId,
-      firstName,
-      lastName,
-      group,
-      whatsapp: whatsapp.trim() || null,
-      location: location.trim() || null,
-      birthYear: digits ? (/^\d{4}$/.test(digits) ? Number(digits) : Number.NaN) : null,
-      expected,
-      allowDuplicate: allowDuplicate || undefined,
-    })
-    if (!input.success) {
-      setError(ar ? 'تحقق من المعلومات' : 'Check the entered information')
-      return
-    }
-    setError('')
-    const { studentId, firstName: first, lastName: last } = input.data
-    void suggestions.check(
-      !offline && changedName && !allowDuplicate && { studentId, firstName: first, lastName: last },
-      () => {
-        setSaving(true)
-        void saveStudentProfile(input.data, duplicate?.id)
-          .then((result) => {
-            if (typeof result === 'object') {
-              setDuplicate(result)
-              setReviewedName(name)
-              setError(studentNameErrorMessage(result.issue.error, ar))
-            } else if (result) cancel()
-            else setError(saveError)
-          })
-          .catch(() => setError(saveError))
-          .finally(() => setSaving(false))
-      },
-    )
-  }
-  function cancelEdit() {
-    if (!duplicate) {
-      cancel()
-      return
-    }
-    setSaving(true)
-    void saveStudentProfile({ ...expected, studentId: student.studentId, expected }, duplicate.id)
-      .then((result) => {
-        if (result === true) cancel()
-        else setError(saveError)
-      })
-      .catch(() => setError(saveError))
-      .finally(() => setSaving(false))
-  }
-  return (
-    <form
-      className="role-editor"
-      onSubmit={(event) => {
-        event.preventDefault()
-        submit()
-      }}
-    >
-      <div className="role-fields">
-        <label>
-          {ar ? '\u0627\u0644\u0627\u0633\u0645 \u0627\u0644\u0623\u0648\u0644' : 'First name'}
-          <input
-            ref={firstNameField}
-            required
-            maxLength={200}
-            dir="auto"
-            readOnly={busy}
-            value={firstName}
-            onChange={(e) => {
-              setFirstName(e.target.value)
-              setError('')
-            }}
-          />
-        </label>
-        <label>
-          {ar ? '\u0627\u0633\u0645 \u0627\u0644\u0639\u0627\u0626\u0644\u0629' : 'Last name'}
-          <input
-            maxLength={200}
-            dir="auto"
-            readOnly={busy}
-            value={lastName}
-            onChange={(e) => {
-              setLastName(e.target.value)
-              setError('')
-            }}
-          />
-        </label>
-        <label>
-          {ar ? '\u0631\u0642\u0645 \u0648\u0627\u062a\u0633\u0627\u0628' : 'WhatsApp number'}
-          <input
-            type="tel"
-            maxLength={40}
-            dir="ltr"
-            readOnly={busy}
-            value={whatsapp}
-            onChange={(e) => setWhatsapp(e.target.value)}
-          />
-        </label>
-        <label>
-          {ar ? '\u0627\u0644\u0645\u0646\u0637\u0642\u0629' : 'Location'}
-          <input
-            maxLength={200}
-            dir="auto"
-            readOnly={busy}
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-          />
-        </label>
-        <label>
-          {ar ? '\u0633\u0646\u0629 \u0627\u0644\u0645\u064a\u0644\u0627\u062f' : 'Birth year'}
-          <input
-            inputMode="numeric"
-            dir="ltr"
-            readOnly={busy}
-            value={birthYear}
-            onChange={(e) => setBirthYear(e.target.value)}
-          />
-        </label>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      <StudentDuplicateWarning
-        candidates={candidates}
-        confirm={
-          reviewedName === name && hasActiveDuplicate(duplicate?.issue)
-            ? () => submit(true)
-            : undefined
-        }
-        disabled={disabled || busy}
-        rename
-      />
-      <button className="primary" disabled={disabled || busy}>
-        {ar ? '\u062d\u0641\u0638' : 'Save'}
-      </button>{' '}
-      <button className="secondary" type="button" disabled={busy} onClick={cancelEdit}>
-        {ar ? '\u0625\u0644\u063a\u0627\u0621' : 'Cancel'}
-      </button>
-      {suggestions.dialog}
-    </form>
-  )
-}
-
-function Summary({
-  students,
-  projected,
-  summary,
-  scope,
-  userId,
-  dawn,
-}: {
-  students: Student[]
-  projected: Projection
-  summary?: NotebookSummary
-  scope: string
-  userId: string
-  dawn: boolean
-}) {
-  const { t, language } = useLanguage()
-  const totals = new Map(
-    students.map((student) => [student.studentId, { present: 0, absent: 0, excused: 0, notes: 0 }]),
-  )
-  const attendance = summary
-    ? new Map(summary.attendance.map((record) => [attendanceScopeKey(record.value), record]))
-    : undefined
-  if (attendance) {
-    for (const [key, { value }] of projected.attendanceVersions) {
-      if (value) attendance.set(key, { value })
-      else attendance.delete(key)
-    }
-  }
-  const records = (attendance ? [...attendance.values()] : projected.attendance).filter(
-    ({ value }) => totals.has(value.studentId),
-  )
-  for (const { value } of records) {
-    const counts = totals.get(value.studentId)
-    if (counts) counts[value.status]++
-  }
-  if (summary) {
-    for (const [studentId, count] of summary.noteCounts) {
-      const counts = totals.get(studentId)
-      if (counts) counts.notes = count
-    }
-  }
-  for (const { value } of projected.notes) {
-    const counts = totals.get(value.studentId)
-    if (counts) counts.notes++
-  }
-  const summaryTable = useDataTable('summary', students, [
-    { id: 'student', filterMode: 'studentName', label: t('Student'), value: studentDisplayName },
-    ...statuses.map((status) => ({
-      id: status,
-      label: t(status),
-      value: (student: Student) => totals.get(student.studentId)?.[status] ?? 0,
-    })),
-    {
-      id: 'notes',
-      label: t('Notes'),
-      value: (student) => totals.get(student.studentId)?.notes ?? 0,
-    },
-  ])
-  return (
-    <section className="panel @container/overview">
-      <TableToolbar
-        model={summaryTable}
-        actions={dawn ? <DawnReport userId={userId} ar={language === 'ar'} /> : undefined}
-        className="mb-6 @min-[72rem]/overview:mb-4"
-      >
-        <h1 className="title">{t('Attendance overview')}</h1>
-      </TableToolbar>
-
-      <div className="@min-[72rem]/overview:grid @min-[72rem]/overview:grid-cols-[28rem_minmax(0,1fr)] @min-[72rem]/overview:items-start @min-[72rem]/overview:gap-6">
-        <div className="min-w-0">
-          <AttendanceChartExport students={students} attendance={records} scope={scope} />
-          <SummaryInsights students={students} records={records} />
-        </div>
-        <div
-          className="overflow-x-auto"
-          role="region"
-          aria-label={t('Attendance overview')}
-          tabIndex={0}
-        >
-          <table className="mobile-record-table role-table summary-table min-w-[42rem] table-fixed text-start text-sm">
-            <TableHeader model={summaryTable} />
-            <tbody>
-              {summaryTable.rows.map((student) => (
-                <tr key={student.studentId} className="border-t border-slate-100">
-                  <th scope="row" dir="auto" className="record-title p-3 text-start font-medium">
-                    {studentDisplayName(student)}
-                  </th>
-                  {statuses.map((status) => (
-                    <td data-label={t(status)} key={status} className="p-3">
-                      {totals.get(student.studentId)?.[status] ?? 0}
-                    </td>
-                  ))}
-                  <td data-label={t('Notes')} className="p-3">
-                    {totals.get(student.studentId)?.notes ?? 0}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function History({
-  projected,
-  students,
-  save,
-  inSettings,
-  page,
-}: {
-  projected: Projection
-  students: Student[]
-  save: Save
-  inSettings: boolean
-  page?: { nextBefore: string | null }
-}) {
-  const { t, language } = useLanguage()
-  const [target, setTarget] = useState('')
-  const [expandedRecords, setExpandedRecords] = useState<string[]>([])
-  const [reason, setReason] = useState('')
-  const query = useQueryState()
-  const ids = new Set(students.map((student) => student.studentId))
-  const visible = projected.events.filter((event) => {
-    const payload = event.payload
-    if (query.student && !page) {
-      if (payload.kind === 'reversal') {
-        const target = projected.events.find((item) => item.id === payload.targetId)
-        return (
-          !!target &&
-          target.payload.kind !== 'reversal' &&
-          target.payload.studentId === query.student
-        )
-      }
-      return payload.studentId === query.student
-    }
-    return (
-      (!query.q && !query.group) ||
-      payload.kind === 'reversal' ||
-      !payload.studentId ||
-      ids.has(payload.studentId)
-    )
-  })
-  const Heading = inSettings ? 'h2' : 'h1'
-  return (
-    <section className="panel">
-      <Heading className="title">{t('History & corrections')}</Heading>
-      {page && (query.q || query.group || query.student) && (
-        <label className="block max-w-md mt-3">
-          {language === 'ar' ? 'ابحث في السجل الكامل باسم الطالب' : 'Search all history by student'}
-          <select
-            value={query.student}
-            onChange={(event) => {
-              const student = event.target.value
-              setQuery(student ? { student } : { student: '', q: '', group: '' })
-            }}
-          >
-            <option value="">{language === 'ar' ? 'اختر طالبًا' : 'Choose a student'}</option>
-            {students.map((student) => (
-              <option key={student.studentId} value={student.studentId}>
-                {studentDisplayName(student)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <p className="muted mt-2 mb-6">
-        {t(
-          'Undo appends a correction. The original stays in the record. Undoing the latest attendance restores the previous status.',
-        )}{' '}
-        {projected.duplicates > 0
-          ? language === 'ar'
-            ? `تم احتساب ${projected.duplicates} عمليات إرسال مكررة مرة واحدة.`
-            : `${projected.duplicates} duplicate deliveries were counted once.`
-          : ''}
-      </p>
-      {target && (
-        <form
-          className="mb-6 space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4"
-          onSubmit={async (event) => {
-            event.preventDefault()
-            if (await save([{ kind: 'reversal', targetId: target, reason }])) {
-              setTarget('')
-              setReason('')
-            }
-          }}
-        >
-          <p>
-            {t('Undo record')} <code className="break-all">{target}</code>
-          </p>
-          <label>
-            {t('Reason')}
-            <input
-              required
-              maxLength={1000}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </label>
-          <div className="flex gap-3">
-            <button className="primary">{t('Append correction')}</button>
-            <button type="button" className="secondary" onClick={() => setTarget('')}>
-              {t('Cancel')}
-            </button>
-          </div>
-        </form>
-      )}
-      {!visible.length && (
-        <Empty text={t('New attendance, notes and student changes will appear here.')} />
-      )}
-      <ol className="divide-y divide-slate-100">
-        {visible.toReversed().map((event) => (
-          <li key={event.id} className="flex flex-wrap items-start justify-between gap-3 py-4">
-            <div className="min-w-0 flex-1">
-              {event.payload.kind === 'student' ? (
-                <dl className="grid grid-cols-3 gap-2 break-words">
-                  <div>
-                    <dt>{t('Student')}</dt>
-                    <dd dir="auto">{event.payload.name}</dd>
-                  </div>
-                  <div>
-                    <dt>{language === 'ar' ? 'الحالة' : 'Status'}</dt>
-                    <dd>{t(event.payload.active ? 'active' : 'inactive')}</dd>
-                  </div>
-                </dl>
-              ) : (
-                <p dir="auto" className="font-medium">
-                  {describeEvent(event, projected.students, t)}
-                </p>
-              )}
-              <p className="muted mt-1">
-                <bdi>{event.actor}</bdi> ·{' '}
-                {event.receivedAt
-                  ? `${event.receivedAt} (server)`
-                  : `${event.clientTime} (${t('device')})`}
-                {projected.reversed.has(event.id) ? ` · ${t('Undone')}` : ''}
-              </p>
-              {expandedRecords.includes(event.id) && (
-                <pre
-                  dir="ltr"
-                  className="mt-2 text-start text-xs text-slate-500 whitespace-pre-wrap break-all"
-                >
-                  {JSON.stringify(event, null, 2)}
-                </pre>
-              )}
-            </div>
-            <RowActions
-              name={language === 'ar' ? 'السجل' : 'record'}
-              ar={language === 'ar'}
-              actions={[
-                {
-                  label: t('Record details'),
-                  onClick: () =>
-                    setExpandedRecords((items) =>
-                      items.includes(event.id)
-                        ? items.filter((id) => id !== event.id)
-                        : [...items, event.id],
-                    ),
-                },
-                ...(event.payload.kind !== 'reversal' && !projected.reversed.has(event.id)
-                  ? [{ label: t('Undo'), onClick: () => setTarget(event.id) }]
-                  : []),
-              ]}
-            />
-          </li>
-        ))}
-      </ol>
-      {page && (query.before || page.nextBefore) && (
-        <nav
-          className="mt-4 flex flex-wrap gap-2"
-          aria-label={language === 'ar' ? 'صفحات السجل' : 'History pages'}
-        >
-          {query.before && (
-            <button className="secondary" onClick={() => setQuery({ before: '' }, true)}>
-              {language === 'ar' ? 'أحدث السجلات' : 'Newest records'}
-            </button>
-          )}
-          {page.nextBefore && (
-            <button
-              className="secondary"
-              onClick={() => setQuery({ before: page.nextBefore ?? '' }, true)}
-            >
-              {language === 'ar' ? 'سجلات أقدم' : 'Older records'}
-            </button>
-          )}
-        </nav>
-      )}
-    </section>
-  )
-}
-function describeEvent(
-  event: LedgerEvent,
-  students: Student[],
-  t: (text: TranslationKey) => string,
-) {
-  const value = event.payload
-  if (value.kind === 'reversal') return `${t('Correction')}: ${value.reason}`
-  const student = students.find((student) => student.studentId === value.studentId)
-  const name = student ? studentDisplayName(student) : t('General / unknown student')
-  if (value.kind === 'student')
-    return `${t('Student')}: ${value.name} · ${t(value.active ? 'active' : 'inactive')}`
-  if (value.kind === 'attendance')
-    return `${name} · ${value.date} · ${t(value.status === null ? 'Not marked' : normalizeStatus(value.status))}`
-  return `${name} · ${value.date} · #${value.tags.join(' #')} · ${value.text}`
-}
-function Empty({ text }: { text: string }) {
-  return <p className="rounded-lg bg-slate-50 p-5 text-slate-600">{text}</p>
 }

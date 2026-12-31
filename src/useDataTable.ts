@@ -5,7 +5,8 @@ import {
   useReactTable,
   type ColumnDef,
 } from '@tanstack/react-table'
-import { matchesStudentName, matchesText } from './studentSearch'
+import { useDeferredValue, useMemo } from 'react'
+import { matchesText, matchesStudentName } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import { setTableQuery, useTableQuery } from './queryState'
 
@@ -19,6 +20,15 @@ export type TableColumn<T> = {
   filterText?: (row: T) => string
 }
 
+// Always show the current search results. Defer only mounting extra rows
+// when a list opens or grows, and keep every match accessible without scrolling.
+export function useVisibleRows<T>(rows: T[]) {
+  const firstScreen = 20
+  const count = useDeferredValue(rows.length, firstScreen)
+  const limit = Math.max(count, firstScreen)
+  return rows.length > limit ? rows.slice(0, limit) : rows
+}
+
 export function useDataTable<T>(
   id: string,
   data: T[],
@@ -26,6 +36,10 @@ export function useDataTable<T>(
   filtersEnabled = true,
 ) {
   const { language } = useLanguage()
+  const collator = useMemo(
+    () => new Intl.Collator(language, { numeric: true, sensitivity: 'base' }),
+    [language],
+  )
   const query = useTableQuery(id)
   const ids = new Set(columns.map((column) => column.id))
   const state = {
@@ -55,7 +69,7 @@ export function useDataTable<T>(
       if (y == null || y === '') return -1
       return typeof x === 'number' && typeof y === 'number'
         ? x - y
-        : String(x).localeCompare(String(y), language, { numeric: true, sensitivity: 'base' })
+        : collator.compare(String(x), String(y))
     },
     filterFn: (row, columnId, value: string) => {
       const text = (
@@ -100,7 +114,11 @@ export function useDataTable<T>(
   })
   return {
     table,
-    rows: table.getRowModel().rows.map((row) => row.original),
+    // With no active transforms TanStack would just wrap and unwrap every input row.
+    rows:
+      state.sorting.length || state.filters.length
+        ? table.getRowModel().rows.map((row) => row.original)
+        : data,
     columns,
     filtersEnabled,
     reset: () => setTableQuery(id, { sorting: [], filters: [] }),

@@ -88,7 +88,7 @@ for (const language of ['en', 'ar']) {
         page.viewportSize()?.width,
       )
 
-      await page.getByText(ar ? 'ملخص الدورة' : 'Course summary', { exact: true }).click()
+      await page.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }).click()
       await expect(lantern).toHaveCount(0)
       await page.getByRole('button', { name: ar ? 'الجلسة' : 'Session', exact: true }).click()
       await expect(lantern).toBeVisible()
@@ -96,7 +96,7 @@ for (const language of ['en', 'ar']) {
       await page.locator('.workspace-course-switcher summary').click()
       await page
         .locator('.workspace-course-menu')
-        .getByRole('button', { name: otherCourse.name })
+        .getByRole('button', { name: otherCourse.name, exact: true })
         .click()
       await expect(page.getByRole('heading', { level: 1 })).toContainText(otherCourse.name)
       await expect(lantern).toHaveCount(0)
@@ -172,7 +172,12 @@ for (const language of ['en', 'ar']) {
       await page.addInitScript((locale) => {
         localStorage.setItem('halaqa-language-preference', locale)
       }, language)
-      const roster = [...names, ...Array.from({ length: 12 }, (_, index) => `Participant ${index}`)]
+      const arabicStudent = 'طالب جمعة'
+      const roster = [
+        ...names,
+        arabicStudent,
+        ...Array.from({ length: 30 }, (_, index) => `Participant ${index}`),
+      ]
       await mockSyntheticNotebook(page, {
         names: roster,
         role: 'teacher',
@@ -183,6 +188,7 @@ for (const language of ['en', 'ar']) {
 
       const offline = await offlineCheckpoint(page)
       const search = page.getByRole('searchbox', { name: searchLabel })
+      const matches = page.getByRole('group', { name: groupLabel })
       const heading = page.getByRole('heading', { level: 1 })
       await expect(search).toBeVisible()
       await expect(heading).toHaveText('Synthetic course')
@@ -250,7 +256,7 @@ for (const language of ['en', 'ar']) {
       )
       const initialRow = page.locator('tbody tr').filter({ has: attendance(names[0]) })
       await expect(initialRow.locator('td')).toHaveCount(2)
-      await expect(attendance(names[0]).getByRole('button')).toHaveCount(2)
+      await expect(attendance(names[0]).getByRole('button')).toHaveCount(1)
       if (!mobile) await expect(page.getByRole('columnheader')).toHaveCount(2)
       await expect(heading).toBeInViewport()
       if (mobile) await search.tap()
@@ -270,12 +276,33 @@ for (const language of ['en', 'ar']) {
       else await search.click()
       await expect(heading).not.toBeInViewport()
       if (mobile) await page.setViewportSize({ width: 320, height: 450 })
+      const lastAttendanceRow = page.locator('.attendance-session tbody tr').last()
+      await lastAttendanceRow.scrollIntoViewIfNeeded()
+      await expect(attendance('Participant 0')).not.toBeInViewport()
+      await page.keyboard.insertText('Participant')
+      await expect(attendance('Participant 0')).toBeInViewport({ ratio: 1 })
+      await expect(search).toBeFocused()
+
+      await lastAttendanceRow.scrollIntoViewIfNeeded()
+      await expect(attendance('Participant 0')).not.toBeInViewport()
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.press('Backspace')
+      await expect(search).toBeEmpty()
+      await expect(matches).toHaveCount(roster.length)
+      await expect(matches.first()).toBeInViewport({ ratio: 1 })
+      await expect(search).toBeFocused()
+
+      await search.pressSequentially('[lum')
+      await expect(search).toHaveValue('[lum')
+      await expect(attendance(arabicStudent)).toBeInViewport({ ratio: 1 })
+      await expect(matches).toHaveCount(1)
+      await search.fill('')
+
       await search.pressSequentially(term)
       await expect(search).toBeFocused()
       await expect(search).toHaveCSS('direction', ar ? 'rtl' : 'ltr')
       await expect(attendance(names[0])).toHaveCount(0)
       await expect(attendance(names[2])).toHaveCount(0)
-      const matches = page.getByRole('group', { name: groupLabel })
       await expect(matches).toHaveCount(2)
       await expect(matches.first()).toHaveAttribute('aria-label', `${groupLabel} ${names[1]}`)
 

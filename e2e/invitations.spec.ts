@@ -1,8 +1,10 @@
 import { clickAccountAction } from './profileActions'
+import { invitationCourses, verifyCourseInvitation } from './inviteCourseJourney'
 import { expectMobileBack } from './headerLayout'
 import { expect, test, type Page } from '@playwright/test'
 test.use({ trace: 'off' })
 const adminId = '10000000-0000-4000-8000-000000000001'
+const code = 'SyntheticInviteABCDEFGHIJKLMNOPQ'
 async function mockAuth(page: Page, id: string) {
   await page.route('**/api/auth/**', async (route) => {
     const now = new Date().toISOString()
@@ -29,6 +31,104 @@ async function mockAuth(page: Page, id: string) {
     })
   })
 }
+
+test('administrator confirms a new invitation link for an existing invited account', async ({
+  page,
+  baseURL,
+}) => {
+  const authUserId = '10000000-0000-4000-8000-000000000002'
+  const teacherId = '20000000-0000-4000-8000-000000000002'
+  const phone = '+12025550101'
+  let reissues = 0
+  await mockAuth(page, adminId)
+  await page.route('**/api/notebook*', (route) =>
+    route.fulfill({
+      json: {
+        teacher: {
+          role: 'administrator',
+          id: adminId,
+          name: 'Synthetic Admin',
+          canRead: true,
+          canWrite: true,
+          expiresAt: null,
+        },
+        students: [],
+        events: [],
+        courses: invitationCourses,
+        enrollments: [],
+      },
+    }),
+  )
+  await page.route('**/api/notebook?focusView=catalog', (route) => route.abort(), { times: 1 })
+  await page.route('**/api/me', (route) =>
+    route.fulfill({
+      json: {
+        account: {
+          role: 'administrator',
+          id: adminId,
+          name: 'Synthetic Admin',
+          canRead: true,
+          canWrite: true,
+          expiresAt: null,
+        },
+      },
+    }),
+  )
+  await page.route('**/api/admin', (route) =>
+    route.fulfill({
+      json: {
+        accounts: [
+          {
+            authUserId,
+            teacherId,
+            studentId: null,
+            name: 'Ava',
+            verifiedPhone: phone,
+            role: 'teacher',
+            active: true,
+            invited: true,
+            expiresAt: null,
+          },
+        ],
+        teachers: [],
+        students: [],
+      },
+    }),
+  )
+  await page.route('**/api/admin/accounts/reissue-invitation', (route) => {
+    reissues++
+    expect(route.request().postDataJSON()).toEqual({ authUserId })
+    return route.fulfill({
+      json: { invitations: [{ firstName: 'Ava', lastName: '', role: 'teacher', phone, code }] },
+    })
+  })
+  await page.goto(`/?page=app&view=settings&account=${authUserId}`)
+  const label = 'Create a new invitation link'
+  const reissue = page.getByRole('button', { name: label })
+  await reissue.click()
+  const dialog = page.getByRole('alertdialog', { name: label })
+  await expect(dialog).toContainText('removes their password')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  expect(reissues).toBe(0)
+  await reissue.click()
+  await dialog.getByRole('button', { name: 'Create link' }).click()
+  const message = page.getByRole('textbox', { name: 'Ava', exact: true })
+  await expect(message).toHaveValue(
+    `Use this link to sign in to your Al-Bouti Mosque Youth Course account.\n${baseURL}/?page=app#invite=${code}`,
+  )
+  const picker = page.getByRole('combobox', { name: 'Default course' })
+  await expect(picker).toBeDisabled()
+  await page.getByRole('button', { name: 'Reload courses' }).click()
+  await picker.selectOption(invitationCourses[1].id)
+  expect(await message.inputValue()).toContain(`#invite=${code}&course=${invitationCourses[1].id}`)
+  await picker.selectOption('')
+  expect(await message.inputValue()).not.toContain('&course=')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(message).toHaveCount(0)
+  expect(reissues).toBe(1)
+})
+
 test('administrator creates one invitation and can safely retry it', async ({
   page,
   baseURL,
@@ -58,7 +158,13 @@ test('administrator creates one invitation and can safely retry it', async ({
     if (path === '/api/me') return route.fulfill({ json: { account } })
     if (path === '/api/notebook')
       return route.fulfill({
-        json: { teacher: account, students: [], events: [], courses: [], enrollments: [] },
+        json: {
+          teacher: account,
+          students: [],
+          events: [],
+          courses: invitationCourses.slice(1),
+          enrollments: [],
+        },
       })
     if (path === '/api/admin/accounts/invite') {
       posts++
@@ -74,7 +180,7 @@ test('administrator creates one invitation and can safely retry it', async ({
           invitations: [
             {
               ...person,
-              temporaryPassword: 'Synthetic-password-1',
+              code,
             },
           ],
         },
@@ -85,6 +191,7 @@ test('administrator creates one invitation and can safely retry it', async ({
   await page.goto('/?page=app')
   await expect(page.getByRole('button', { name: 'Take attendance' })).toBeVisible()
   await clickAccountAction(page, 'Settings')
+  await page.getByRole('link', { name: 'Teachers', exact: true }).click()
   for (const { language, label } of [
     { language: 'العربية', label: 'إنشاء حسابات' },
     { language: 'English', label: 'Create accounts' },
@@ -94,23 +201,17 @@ test('administrator creates one invitation and can safely retry it', async ({
     await expect(add).toHaveAttribute('title', label)
     await expect(add.locator('svg.lucide-plus')).toBeVisible()
     const target = await add.evaluate((button) => {
-      const bounds = button.getBoundingClientRect()
-      const header = button.parentElement?.getBoundingClientRect()
-      return {
-        width: bounds.width,
-        height: bounds.height,
-        atTopLeft: bounds.left === header?.left && bounds.top === header?.top,
-      }
+      const { width, height } = button.getBoundingClientRect()
+      return { width, height }
     })
-    expect(target.atTopLeft).toBe(true)
     expect(target.width).toBeGreaterThanOrEqual(44)
     expect(target.height).toBeGreaterThanOrEqual(44)
   }
   await page.getByRole('button', { name: 'Create accounts', exact: true }).click()
   if (testInfo.project.name === 'mobile') {
-    await expectMobileBack(page, 'Back to accounts')
+    await expectMobileBack(page, 'Back to teachers')
     await clickAccountAction(page, 'العربية')
-    await expectMobileBack(page, 'العودة إلى الحسابات')
+    await expectMobileBack(page, 'العودة إلى المعلمين')
     await clickAccountAction(page, 'English')
   }
   const main = page.getByRole('main')
@@ -164,7 +265,7 @@ test('administrator creates one invitation and can safely retry it', async ({
   })
   await clickAccountAction(page, 'العربية')
   const arabicCopy = page.getByRole('button', { name: 'نسخ الرسالة' })
-  expect(await invitation.inputValue()).toContain('عند أول دخول، اختر كلمة مرور خاصة بك.')
+  expect(await invitation.inputValue()).toContain('استخدم هذا الرابط للدخول إلى حسابك')
   await arabicCopy.click()
   await expect(page.getByRole('status').filter({ hasText: 'انسخها يدوياً' })).toBeVisible()
   await expect(invitation).toBeFocused()
@@ -185,10 +286,10 @@ test('administrator creates one invitation and can safely retry it', async ({
   await page.evaluate(() => Reflect.deleteProperty(navigator.clipboard, 'writeText'))
   await clickAccountAction(page, 'English')
   const message = await invitation.inputValue()
-  expect(message).toContain('Synthetic-password-1')
-  expect(message).toContain('On your first sign-in, choose a personal password.')
-  expect(message).toContain(person.phone)
-  expect(message.split('\n')).toContain(`${baseURL}/?page=app`)
+  expect(message.split('\n')).toEqual([
+    'Use this link to sign in to your Al-Bouti Mosque Youth Course account.',
+    `${baseURL}/?page=app#invite=${code}`,
+  ])
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   const readClipboard = () =>
     page.evaluate(async () => (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'))
@@ -206,7 +307,7 @@ test('administrator creates one invitation and can safely retry it', async ({
   await expect(page.getByRole('status').filter({ hasText: 'تم نسخ الرسالة' })).toBeInViewport()
   await expect.poll(readClipboard).toBe(await invitation.inputValue())
   expect(posts).toBe(2)
-  await page.getByRole('button', { name: 'العودة إلى الحسابات' }).click()
+  await page.getByRole('button', { name: 'العودة إلى المعلمين' }).click()
   await expect(invitation).toHaveCount(0)
 })
 
@@ -273,7 +374,7 @@ test('student invitations request the missing name details before creating an ac
           { ...person, phoneConfirmed: true, fatherName: 'Different parent' },
         ])
         return route.fulfill({
-          json: { invitations: [{ ...person, temporaryPassword: 'Synthetic-password-1' }] },
+          json: { invitations: [{ ...person, code }] },
         })
       }
       case '/api/admin':
@@ -282,7 +383,7 @@ test('student invitations request the missing name details before creating an ac
         return route.fallback()
     }
   })
-  await page.goto('/?page=app&view=settings')
+  await page.goto('/?page=app&view=settings&settingsSection=teachers')
   await page.getByRole('button', { name: 'Create accounts', exact: true }).click()
   const father = page.getByLabel('Father’s name')
   const year = page.getByLabel('Birth year')
@@ -310,10 +411,19 @@ test('student invitations request the missing name details before creating an ac
   await expect(create).toBeEnabled()
   await create.click()
   await expect(page.getByRole('heading', { name: 'Account created' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Default course' })).toHaveCount(0)
   expect(posts).toBe(3)
 })
 
 for (const language of ['en', 'ar']) {
+  test(`teacher invitation opens and saves the chosen course in ${language}`, async ({
+    page,
+    isMobile,
+  }, testInfo) => {
+    if (isMobile) await page.setViewportSize({ width: 320, height: 720 })
+    await verifyCourseInvitation(page, testInfo, language)
+  })
+
   test(`MCP invitation opens and reveals privately in ${language}`, async ({
     page,
     baseURL,
@@ -325,8 +435,7 @@ for (const language of ['en', 'ar']) {
     )
     await mockAuth(page, adminId)
     const requestId = crypto.randomUUID()
-    const temporaryPassword = crypto.randomUUID()
-    const otherPassword = crypto.randomUUID()
+    const otherCode = 'SyntheticInviteQRSTUVWXYZabcdefg'
     let reveals = 0
     const unrelatedReads: string[] = []
     page.on('request', (request) => {
@@ -360,14 +469,14 @@ for (const language of ['en', 'ar']) {
               lastName: 'Example',
               role: 'teacher',
               phone: '+12025550103',
-              temporaryPassword,
+              code,
             },
             {
               firstName: 'Sam',
               lastName: 'Example',
               role: 'student',
               phone: '+12025550104',
-              temporaryPassword: otherPassword,
+              code: otherCode,
             },
           ],
         },
@@ -387,13 +496,13 @@ for (const language of ['en', 'ar']) {
     const message = page.getByRole('textbox', { name: 'Ava Example' })
     await expect(message).toBeVisible()
     const value = await message.inputValue()
-    expect(value).toContain(temporaryPassword)
-    expect(value).not.toContain(otherPassword)
-    expect(value).toContain('+12025550103')
-    expect(value.split('\n')).toContain(`${baseURL}/?page=app`)
+    expect(value).not.toContain(otherCode)
+    expect(value).not.toContain('+12025550103')
+    expect(value).not.toContain('Ava Example')
+    expect(value.split('\n')).toContain(`${baseURL}/?page=app#invite=${code}`)
     const otherMessage = await page.getByRole('textbox', { name: 'Sam Example' }).inputValue()
-    expect(otherMessage).toContain('+12025550104')
-    expect(otherMessage.split('\n')).toContain(`${baseURL}/?page=app`)
+    expect(otherMessage).not.toContain('+12025550104')
+    expect(otherMessage.split('\n')).toContain(`${baseURL}/?page=app#invite=${otherCode}`)
     await expect(message).toHaveCSS('direction', language === 'ar' ? 'rtl' : 'ltr')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
@@ -413,7 +522,7 @@ for (const language of ['en', 'ar']) {
           [JSON.stringify(localStorage), JSON.stringify(sessionStorage), location.href].some(
             (text) => text.includes(secret),
           ),
-        temporaryPassword,
+        code,
       ),
     ).toBe(false)
     expect(reveals).toBe(1)
@@ -431,11 +540,11 @@ for (const language of ['en', 'ar']) {
     expect(reveals).toBe(2)
     await expect(message).toHaveCount(0)
     await page
-      .getByRole('button', { name: language === 'ar' ? 'العودة إلى الحسابات' : 'Back to accounts' })
+      .getByRole('button', { name: language === 'ar' ? 'العودة إلى الطلاب' : 'Back to students' })
       .click()
-    await expect(page).toHaveURL(`${baseURL}/?page=app&view=settings`)
+    await expect(page).toHaveURL(`${baseURL}/?page=app&view=settings&settingsSection=students`)
     await expect(
-      page.getByRole('link', { name: language === 'ar' ? 'الحسابات' : 'Accounts', exact: true }),
-    ).toHaveAttribute('aria-current', 'page')
+      page.getByRole('heading', { name: language === 'ar' ? 'الطلاب' : 'Students', exact: true }),
+    ).toBeVisible()
   })
 }

@@ -28,6 +28,51 @@ const stable = (value) => {
   return value
 }
 const number = z.number().finite().nonnegative()
+const staffTabSummary = z.array(
+  z.object({
+    transition: z.string(),
+    attempted: number,
+    timed: number,
+    p50Ms: number.nullable(),
+    p95Ms: number.nullable(),
+    maxMovementPx: number,
+    skeletonFlashes: number,
+    loadingFlashes: number,
+    blankFlashes: number,
+    reads: number,
+    pointsSlotChanges: number,
+  }),
+)
+const staffTabsSchema = z.object({
+  protocol: z.literal('staff-tabs-v1'),
+  activeStudents: z.number().int().positive(),
+  browser: z.string().optional(),
+  role: z.string(),
+  settings: z.object({
+    timeoutMs: number,
+    settleMs: number,
+    repeats: number,
+    positionTolerancePx: number,
+  }),
+  summary: staffTabSummary,
+  configurations: z.array(
+    z.object({
+      device: z.string(),
+      language: z.string(),
+      viewport: z.object({ width: number, height: number }),
+      summary: staffTabSummary,
+      error: z.string().optional(),
+    }),
+  ),
+  screenshots: z.array(
+    z.object({
+      device: z.string(),
+      language: z.string(),
+      screen: z.string(),
+      file: z.string().regex(/^[a-z0-9-]+\.png$/),
+    }),
+  ),
+})
 const reportSchema = z
   .object({
     steps: z
@@ -77,7 +122,13 @@ const reportSchema = z
           .passthrough(),
       )
       .optional(),
-    operations: z.array(z.object({ ms: number }).passthrough()).optional(),
+    operations: z
+      .array(
+        z
+          .object({ ms: number, path: z.string().optional(), status: z.number().int().optional() })
+          .passthrough(),
+      )
+      .optional(),
   })
   .passthrough()
 function load(name) {
@@ -111,7 +162,8 @@ function load(name) {
         const realLocalPath = relative(realpathSync(dirname(path)), realPath)
         if (!realLocalPath || realLocalPath.startsWith('..') || isAbsolute(realLocalPath))
           throw new Error('Report path must remain inside the performance directory')
-        return [[stage.name, reportSchema.parse(read(realPath))]]
+        const schema = stage.name === 'staff-tabs' ? staffTabsSchema : reportSchema
+        return [[stage.name, schema.parse(read(realPath))]]
       } catch (error) {
         if (error.code === 'ENOENT') return []
         throw error
@@ -198,6 +250,7 @@ function measurements({ manifest, reports }) {
   )
   return {
     journeys,
+    staffTabs: reports['staff-tabs'] ?? null,
     navigation: Object.fromEntries(
       Object.entries(reports)
         .filter(([, report]) => Array.isArray(report.navigation))
@@ -268,6 +321,50 @@ const requiredReports = (current.manifest.stages ?? [])
 if (previous && requiredReports.some((name) => !current.reports[name] || !previous.reports[name]))
   reasons.push('missing workload reports')
 const old = previous ? measurements(previous) : null
+function staffTabCoverage(report) {
+  if (!report) return null
+  const { protocol, browser, role, activeStudents, settings, configurations } = report
+  return {
+    protocol,
+    browser,
+    role,
+    activeStudents,
+    settings,
+    configurations: configurations.map(({ device, language, viewport, summary, error }) => ({
+      device,
+      language,
+      viewport,
+      passed: !error,
+      transitions: summary.map(({ transition, timed, attempted }) => ({
+        transition,
+        timed,
+        attempted,
+      })),
+    })),
+  }
+}
+if (
+  old &&
+  JSON.stringify(stable(staffTabCoverage(metrics.staffTabs))) !==
+    JSON.stringify(stable(staffTabCoverage(old.staffTabs)))
+)
+  reasons.push('staff tab coverage')
+const readsByResponse = new Map()
+for (const { path, status, ms } of current.reports.stress?.operations ?? []) {
+  if (path === undefined || status === undefined) continue
+  const key = `${path} ${status}`
+  const group = readsByResponse.get(key) ?? { path, status, timings: [] }
+  group.timings.push(ms)
+  readsByResponse.set(key, group)
+}
+const loadByResponse = [...readsByResponse.values()]
+  .sort((a, b) => a.path.localeCompare(b.path) || a.status - b.status)
+  .map(({ path, status, timings }) => ({
+    path,
+    status,
+    samples: timings.length,
+    p95Ms: percentile(timings),
+  }))
 if (
   old &&
   [metrics, old].some((item) =>
@@ -332,6 +429,7 @@ const card = {
   label,
   manifest: current.manifest,
   metrics,
+  loadByResponse,
   comparison: previous
     ? {
         baseline,
@@ -354,6 +452,7 @@ const size = (bytes) => {
 }
 const notes =
   'Transfer estimates count HTTP headers and encoded bodies and report WebSocket connection bytes separately. They exclude TCP and TLS. A warm interval can include activity from another browser context. RAM is a sampled working set. UI-ready spans navigation to the saved-state assertion, including sign-in on cold start. Propagation includes browser interaction and polling.'
+const staffTabsStage = current.manifest.stages.find(({ name }) => name === 'staff-tabs')
 const lines = [
   `# Benchmark ${label}`,
   '',
@@ -378,8 +477,30 @@ const lines = [
   ...(metrics.loadSamples
     ? [`Read latency p95 was ${format(metrics.loadP95Ms)} ms (n=${metrics.loadSamples}).`]
     : []),
+  ...loadByResponse.map(
+    ({ path, status, samples, p95Ms }) =>
+      `- ${path} returned HTTP ${status} in ${format(p95Ms)} ms at p95 (n=${samples}).`,
+  ),
   '',
   notes,
+  ...(metrics.staffTabs
+    ? [
+        '',
+        '## Staff tab switching',
+        '',
+        `Administrator, ${metrics.staffTabs.activeStudents} active students, desktop and Android portrait and landscape in English and Arabic. [Raw observations](${staffTabsStage.report}).`,
+        '',
+        '| Transition | Timed / attempted | p50 / p95 (ms) | Max nav movement (px) | Skeleton / loading / blank flashes | API reads | Points slot changes |',
+        '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+        ...metrics.staffTabs.summary.map(
+          (row) =>
+            `| ${row.transition} | ${row.timed} / ${row.attempted} | ${format(row.p50Ms)} / ${format(row.p95Ms)} | ${format(row.maxMovementPx)} | ${row.skeletonFlashes} / ${row.loadingFlashes} / ${row.blankFlashes} | ${row.reads} | ${row.pointsSlotChanges} |`,
+        ),
+        ...metrics.staffTabs.configurations.flatMap(({ device, language, error }) =>
+          error ? [``, `- ${device} ${language} failed. See the raw report.`] : [],
+        ),
+      ]
+    : []),
   '',
   'Journey steps:',
   ...Object.entries(metrics.journeys).flatMap(([name, steps]) =>

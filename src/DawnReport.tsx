@@ -105,10 +105,13 @@ export function DawnReport({ userId, ar }: { userId: string; ar: boolean }) {
                   load()
                   return
                 }
+                if (report.phase !== 'ready') return
                 setDownloading(true)
                 setDownloadFailed(false)
                 void import('./dawnReportPdf')
-                  .then(({ downloadDawnReport }) => downloadDawnReport(matching, ar))
+                  .then(({ downloadDawnReport }) =>
+                    downloadDawnReport({ rows: matching, ranking: report.rows, ar }),
+                  )
                   .catch(() => setDownloadFailed(true))
                   .finally(() => setDownloading(false))
               }}

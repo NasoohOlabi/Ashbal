@@ -1,4 +1,7 @@
+import { WorkspaceEditList } from './WorkspaceEditList'
+import { useWorkspaceEdits } from './useWorkspaceEdits'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
+import { RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLanguage } from './useLanguage'
 import type { ProfileField } from '../shared/offlineStudent'
@@ -6,6 +9,7 @@ import {
   subscribeOfflineQueue,
   attendanceKey,
   getOfflineSnapshot,
+  getSavedViews,
   listPendingAttendance,
   listPendingStudent,
   resolveStudentConflict,
@@ -15,10 +19,9 @@ import {
   type PendingStudent,
   resolveAttendanceConflict,
   type PendingAttendance,
-  type OfflineSnapshot,
 } from './offlineAttendanceStore'
 import type { WorkspaceBack } from './WorkspaceNavigation'
-import { localGrant, offlineAccess } from './offlineAccess'
+import { queueLease } from './offlineQueueOwner'
 import { StudentDuplicateWarning } from './StudentDuplicateWarning'
 import { hasActiveDuplicate, studentNameErrorMessage } from './studentNameErrors'
 
@@ -28,13 +31,12 @@ const profileFieldLabels: Record<ProfileField, [string, string]> = {
   whatsapp: ['phone', 'الهاتف'],
   location: ['location', 'المنطقة'],
   birthYear: ['birth year', 'سنة الميلاد'],
-}
-
-function mayReview(userId: string) {
-  const grant = localGrant(userId)
-  return grant
-    ? grant.account.role !== 'student' && grant.account.canWrite
-    : offlineAccess()?.userId === userId
+  personalPhone: ['personal phone', 'الهاتف الشخصي'],
+  fatherPhone: ["father's phone", 'هاتف الأب'],
+  motherPhone: ["mother's phone", 'هاتف الأم'],
+  otherPhone: ['other phone', 'هاتف آخر'],
+  otherPhoneLabel: ['other phone label', 'تسمية الهاتف الآخر'],
+  unspecifiedPhone: ['unspecified phone', 'هاتف غير محدد'],
 }
 
 export function OfflineAttendance({
@@ -52,63 +54,94 @@ export function OfflineAttendance({
 }) {
   const { language, t } = useLanguage()
   const ar = language === 'ar'
+  const { delivery, changes, journalUnreadable } = useWorkspaceEdits()
   const [pending, setPending] = useState<PendingAttendance[]>([])
-  const [snapshot, setSnapshot] = useState<OfflineSnapshot | null>(null)
+  const [names, setNames] = useState(new Map<string, string>())
   const [studentPending, setStudentPending] = useState<PendingStudent[]>([])
   const [error, setError] = useState('')
   const reviewHeading = useRef<HTMLHeadingElement>(null)
   const [leaseExpired, setLeaseExpired] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [queueUnreadable, setUnreadable] = useState(false)
+  const unreadable = queueUnreadable || journalUnreadable
   const revision = useRef(0)
   const refresh = useCallback(async () => {
-    if (!mayReview(userId)) {
+    const lease = queueLease(userId)
+    if (!lease) {
       setLeaseExpired(true)
       return
     }
     const current = ++revision.current
     const key = snapshotKey(userId)
-    const [snapshot, marks, students] = await Promise.all([
-      getOfflineSnapshot(userId, key),
+    const [views, marks, students] = await Promise.all([
+      getSavedViews(userId, key),
       listPendingAttendance(userId),
       listPendingStudent(userId),
     ])
+    const snapshot = views ? null : await getOfflineSnapshot(userId, key)
     if (current !== revision.current) return
-    if (!mayReview(userId) || snapshotKey(userId) !== key) {
+    if (!lease.current() || snapshotKey(userId) !== key) {
       setLeaseExpired(true)
       return
     }
-    setSnapshot(snapshot)
+    setNames(
+      views
+        ? new Map(
+            views.catalog.students
+              .filter(({ active }) => active)
+              .map(({ studentId, name }) => [studentId, name]),
+          )
+        : new Map(snapshot?.students.map(({ id, name }) => [id, name])),
+    )
     setPending(marks)
     setStudentPending(students)
+    setUnreadable(false)
     setLoaded(true)
   }, [userId])
+  const readQueue = useCallback(() => {
+    void refresh().catch(() => setUnreadable(true))
+  }, [refresh])
   useEffect(() => {
-    const readQueue = () => void refresh().catch(() => setError('Offline storage is unavailable.'))
+    const lease = queueLease(userId)
     queueMicrotask(readQueue)
     const unsubscribe = subscribeOfflineQueue(readQueue)
     const timer = window.setInterval(() => {
-      if (!mayReview(userId)) setLeaseExpired(true)
+      if (!lease?.current()) setLeaseExpired(true)
     }, 1000)
     return () => {
       revision.current += 1
       unsubscribe()
       window.clearInterval(timer)
     }
-  }, [refresh, userId])
+  }, [readQueue, userId])
   useEffect(() => {
     reviewHeading.current?.focus({ preventScroll: true })
   }, [])
   const sync = async (retryBlocked = false) => {
     if (offline || syncing) return
-    const connected = await syncChanges(retryBlocked)
+    await delivery?.flush()
+    const connected =
+      (await syncChanges(retryBlocked)) &&
+      !delivery?.snapshot().entries.some((entry) => entry.state === 'pending')
     if (connected) {
-      await refresh()
+      readQueue()
       setError('')
     } else {
-      setError(t('The request failed. Please try again.'))
+      setError(
+        ar
+          ? 'تعذّر تأكيد المزامنة. تحقّق من الاتصال وأعد المحاولة.'
+          : 'Could not confirm sync. Check your connection and try again.',
+      )
     }
   }
-  const pendingCount = pending.length + studentPending.length
+  const reviewCount = changes.filter((item) => item.state === 'review').length
+  const pendingCount = pending.length + studentPending.length + changes.length - reviewCount
+  const summary = [
+    pendingCount > 0 && `${pendingCount} ${ar ? 'بانتظار المزامنة' : 'pending sync'}`,
+    reviewCount > 0 && `${reviewCount} ${ar ? 'بحاجة إلى مراجعة' : 'for review'}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   if (leaseExpired)
     return (
       <section className="max-w-4xl space-y-4">
@@ -145,11 +178,7 @@ export function OfflineAttendance({
             {ar ? '\u062a\u063a\u064a\u064a\u0631\u0627\u062a\u064a' : 'My changes'}
           </h1>
           <p role="status" className="muted">
-            {!loaded
-              ? t('Loading records\u2026')
-              : pendingCount > 0
-                ? `${pendingCount} ${ar ? '\u0628\u0627\u0646\u062a\u0638\u0627\u0631 \u0627\u0644\u0645\u0632\u0627\u0645\u0646\u0629' : 'pending sync'}`
-                : ''}
+            {!loaded && !unreadable ? t('Loading records\u2026') : summary}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -165,20 +194,42 @@ export function OfflineAttendance({
           <WorkspaceBackButton label={back.label} onClick={back.onClick} />
         </div>
       </header>
+      {unreadable && (
+        <div className="flex items-center gap-2">
+          <p role="alert">
+            {ar
+              ? 'تعذّرت قراءة التغييرات المحفوظة على هذا الجهاز.'
+              : 'Could not read saved changes on this device.'}
+          </p>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t('Try again')}
+            title={t('Try again')}
+            onClick={() => {
+              if (journalUnreadable) void delivery?.retryRead?.()
+              readQueue()
+            }}
+          >
+            <RefreshCw size={20} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
-      {loaded && pendingCount === 0 && (
+      {loaded && !unreadable && pendingCount === 0 && reviewCount === 0 && (
         <p role="status" className="panel">
           {ar ? 'لا توجد تغييرات بانتظار المزامنة.' : 'No changes waiting to sync.'}
         </p>
       )}
+      {changes.length > 0 && <WorkspaceEditList onError={setError} />}
       {(pending.length > 0 || studentPending.length > 0) && (
         <section className="space-y-2" aria-label={ar ? 'التغييرات المنتظرة' : 'Pending changes'}>
           {pending.map((item) => (
             <div key={item.event.id} className="panel space-y-3">
               <p className="font-semibold">
                 <bdi>
-                  {snapshot?.students.find((student) => student.id === item.event.payload.studentId)
-                    ?.name ?? (ar ? 'طالب غير متاح' : 'Student unavailable')}
+                  {names.get(item.event.payload.studentId) ??
+                    (ar ? 'طالب غير متاح' : 'Student unavailable')}
                 </bdi>
               </p>
               <p className="muted">
@@ -256,10 +307,7 @@ export function OfflineAttendance({
             return (
               <div key={id} className="panel space-y-3">
                 <p className="font-semibold">
-                  <bdi>
-                    {snapshot?.students.find((entry) => entry.id === student)?.name ??
-                      (ar ? 'طالب غير متاح' : 'Student unavailable')}
-                  </bdi>
+                  <bdi>{names.get(student) ?? (ar ? 'طالب غير متاح' : 'Student unavailable')}</bdi>
                 </p>
                 {duplicate && (
                   <>

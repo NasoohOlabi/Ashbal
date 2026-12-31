@@ -1,92 +1,137 @@
+import { StudentAchievements } from './StudentAchievements'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { useEffect, useRef, useState } from 'react'
-import { Camera, ImagePlus, Trash2, UserRound } from 'lucide-react'
+import { Camera, ImagePlus, Pencil, Trash2, UserRound } from 'lucide-react'
 import type { ChangeEvent } from 'react'
 import { useLanguage } from './useLanguage'
 import { returnToParent } from './queryState'
 import type { Profile } from './ProfileMenu'
-import { WorkspaceNavigation } from './WorkspaceNavigation'
+import { WorkspaceNavigation, type WorkspaceAudience } from './WorkspaceNavigation'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { InvitationProfileForm } from './InvitationProfile'
+import { ProfilePhotoEditor } from './ProfilePhotoEditor'
+import { decodeProfilePhotoFile } from './profilePhoto'
 
-async function prepareImage(file: File) {
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024)
-    throw new Error('invalid')
-  const bitmap = await createImageBitmap(file)
+async function decodeCurrentPhoto(url: string, signal: AbortSignal) {
+  const image = new Image()
+  image.crossOrigin = 'anonymous'
+  const releaseImage = () => image.removeAttribute('src')
+  signal.addEventListener('abort', releaseImage, { once: true })
   try {
-    const canvas = document.createElement('canvas')
-    const scale = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height))
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('invalid')
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    const image = canvas.toDataURL('image/jpeg', 0.8)
-    if (image.length > 120_000) throw new Error('invalid')
-    return image
+    image.src = url
+    await image.decode()
+    return await createImageBitmap(image)
   } finally {
-    bitmap.close()
+    signal.removeEventListener('abort', releaseImage)
+    releaseImage()
   }
 }
 
 export function ProfileSettings({
   profile,
   signOut,
-  role,
-}: {
+  studentUserId,
+  offline = false,
+  ...audience
+}: WorkspaceAudience & {
   profile: Profile
   signOut: () => void
-  role: 'administrator' | 'teacher' | 'student'
+  studentUserId?: string
+  offline?: boolean
 }) {
+  const { workspaceRole: role } = audience
+  const student = role === 'student' || role === 'guardian'
   const { language, t } = useLanguage()
   const ar = language === 'ar'
-  const [name, setName] = useState(profile.name)
-  const [image, setImage] = useState(profile.image)
+  const [nameDraft, setName] = useState<{ value: string; previousName: string }>()
+  const [imageDraft, setImage] = useState<string | null>()
+  const name = nameDraft?.value ?? profile.name
+  const image = imageDraft === undefined ? profile.image : imageDraft
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
   const [preparing, setPreparing] = useState(false)
   const [failedImage, setFailedImage] = useState<string | null>(null)
-  const imageGeneration = useRef(0)
+  const [editorPhoto, setEditorPhoto] = useState<{ id: number; bitmap: ImageBitmap } | null>(null)
+  const photoSequence = useRef(0)
+  const photoRequest = useRef<AbortController | null>(null)
+  const photoSource = useRef<ImageBitmap | null>(null)
+  const photoTrigger = useRef<HTMLElement | null>(null)
   useEffect(
     () => () => {
-      imageGeneration.current++
+      photoRequest.current?.abort()
+      photoSource.current?.close()
     },
     [],
   )
-  async function selectImage(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    const generation = ++imageGeneration.current
+  function closeEditor() {
+    photoSource.current?.close()
+    photoSource.current = null
+    setEditorPhoto(null)
+  }
+  async function openEditor(source: File | string, trigger: HTMLElement) {
+    photoRequest.current?.abort()
+    const request = new AbortController()
+    photoRequest.current = request
+    photoTrigger.current = trigger
+    closeEditor()
     setError('')
-    setSaved(false)
     setPreparing(true)
     try {
-      const result = await prepareImage(file)
-      if (imageGeneration.current === generation) setImage(result)
+      const bitmap =
+        typeof source === 'string'
+          ? await decodeCurrentPhoto(source, request.signal)
+          : await decodeProfilePhotoFile(source)
+      if (request.signal.aborted) {
+        bitmap.close()
+        return
+      }
+      photoSource.current = bitmap
+      setEditorPhoto({ id: ++photoSequence.current, bitmap })
     } catch {
-      if (imageGeneration.current === generation)
+      if (!request.signal.aborted) {
         setError(
-          ar
-            ? 'اختر صورة PNG أو JPEG أو WebP بحجم لا يتجاوز ٨ ميغابايت.'
-            : 'Choose a PNG, JPEG or WebP image up to 8 MB.',
+          typeof source === 'string'
+            ? ar
+              ? 'تعذر تعديل هذه الصورة. اختر صورة جديدة أو التقطها.'
+              : 'This photo could not be edited. Choose or take a new photo.'
+            : ar
+              ? 'اختر صورة PNG أو JPEG أو WebP بحجم لا يتجاوز ٨ ميغابايت.'
+              : 'Choose a PNG, JPEG or WebP image up to 8 MB.',
         )
+      }
     } finally {
-      if (imageGeneration.current === generation) setPreparing(false)
+      if (!request.signal.aborted) {
+        photoRequest.current = null
+        setPreparing(false)
+      }
     }
   }
+  function selectImage({ currentTarget }: ChangeEvent<HTMLInputElement>) {
+    const file = currentTarget.files?.[0]
+    currentTarget.value = ''
+    if (file && !busy) void openEditor(file, currentTarget)
+  }
+  const editLabel = ar ? 'تعديل الصورة' : 'Edit photo'
   const form = (
-    <section className="profile-settings panel">
+    <div className="profile-settings">
       <form
+        className="panel"
+        aria-labelledby="profile-appearance-title"
         onSubmit={async (event) => {
           event.preventDefault()
-          if (busy || preparing) return
+          if (busy || preparing || editorPhoto) return
           setBusy(true)
           setError('')
           setSaved(false)
           try {
-            await profile.update(name.trim(), image === profile.image ? undefined : image)
+            await profile.update(
+              name.trim(),
+              image === profile.image ? undefined : image,
+              nameDraft?.previousName,
+            )
+            setImage(undefined)
+            setName(undefined)
             setSaved(true)
           } catch {
             setError(
@@ -99,58 +144,84 @@ export function ProfileSettings({
           }
         }}
       >
-        <div className="profile-photo-row">
-          <div className="profile-photo">
-            {image && image !== failedImage ? (
-              <img src={image} alt="" onError={() => setFailedImage(image)} />
-            ) : (
-              <UserRound size={36} aria-hidden="true" />
-            )}
-          </div>
-          <div>
-            <label className="secondary profile-upload" title={ar ? 'اختيار صورة' : 'Choose photo'}>
-              <ImagePlus size={20} aria-hidden="true" />
-              <input
-                aria-label={ar ? 'اختيار صورة' : 'Choose photo'}
-                disabled={busy}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={selectImage}
-              />
-            </label>
-            <label className="secondary profile-upload" title={ar ? 'التقاط صورة' : 'Take photo'}>
-              <Camera size={20} aria-hidden="true" />
-              <input
-                aria-label={ar ? 'التقاط صورة' : 'Take photo'}
-                disabled={busy}
-                type="file"
-                accept="image/*"
-                capture="user"
-                onChange={selectImage}
-              />
-            </label>
-            {(image || preparing) && (
-              <button
-                type="button"
-                className="secondary profile-photo-action"
-                aria-label={ar ? 'إزالة الصورة' : 'Remove photo'}
-                title={ar ? 'إزالة الصورة' : 'Remove photo'}
-                disabled={busy}
-                onClick={() => {
-                  imageGeneration.current++
-                  setPreparing(false)
-                  setImage(null)
-                  setSaved(false)
-                }}
+        <h2 id="profile-appearance-title">
+          {offline ? (ar ? 'اسم العرض' : 'Display name') : ar ? 'الاسم والصورة' : 'Name and photo'}
+        </h2>
+        {!offline && (
+          <div className="profile-photo-row">
+            <div className="profile-photo">
+              {image && image !== failedImage ? (
+                <img src={image} alt="" onError={() => setFailedImage(image)} />
+              ) : (
+                <UserRound size={36} aria-hidden="true" />
+              )}
+            </div>
+            <div>
+              <label
+                className="secondary profile-upload"
+                title={ar ? 'اختيار صورة' : 'Choose photo'}
               >
-                <Trash2 size={20} aria-hidden="true" />
-              </button>
-            )}
+                <ImagePlus size={20} aria-hidden="true" />
+                {student && <span>{ar ? 'اختيار صورة' : 'Choose photo'}</span>}
+                <input
+                  aria-label={ar ? 'اختيار صورة' : 'Choose photo'}
+                  disabled={busy}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={selectImage}
+                />
+              </label>
+              <label className="secondary profile-upload" title={ar ? 'التقاط صورة' : 'Take photo'}>
+                <Camera size={20} aria-hidden="true" />
+                {student && <span>{ar ? 'التقاط صورة' : 'Take photo'}</span>}
+                <input
+                  aria-label={ar ? 'التقاط صورة' : 'Take photo'}
+                  disabled={busy}
+                  type="file"
+                  accept="image/*"
+                  capture="user"
+                  onChange={selectImage}
+                />
+              </label>
+              {image && (
+                <button
+                  type="button"
+                  className="secondary profile-photo-action"
+                  aria-label={editLabel}
+                  title={editLabel}
+                  disabled={busy}
+                  onClick={(event) => void openEditor(image, event.currentTarget)}
+                >
+                  <Pencil size={20} aria-hidden="true" />
+                </button>
+              )}
+              {(image || preparing) && (
+                <button
+                  type="button"
+                  className="secondary profile-photo-action"
+                  aria-label={ar ? 'إزالة الصورة' : 'Remove photo'}
+                  title={ar ? 'إزالة الصورة' : 'Remove photo'}
+                  disabled={busy}
+                  onClick={() => {
+                    photoRequest.current?.abort()
+                    photoRequest.current = null
+                    closeEditor()
+                    setPreparing(false)
+                    setImage(null)
+                    setError('')
+                    setSaved(false)
+                  }}
+                >
+                  <Trash2 size={20} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
         <label>
           {t('Name')}
           <input
+            placeholder={ar ? 'أدخل اسمك' : 'Enter your name'}
             disabled={busy}
             required
             maxLength={120}
@@ -158,39 +229,71 @@ export function ProfileSettings({
             dir="auto"
             value={name}
             onChange={(event) => {
-              setName(event.target.value)
+              setName({
+                value: event.target.value,
+                previousName: nameDraft?.previousName ?? profile.name,
+              })
               setSaved(false)
             }}
           />
         </label>
         {error && <p role="alert">{error}</p>}
-        {saved && <p role="status">{ar ? 'تم حفظ الملف الشخصي.' : 'Profile saved.'}</p>}
-        <button type="submit" className="primary" disabled={busy || preparing || !name.trim()}>
+        {profile.reviewName && profile.openChanges && (
+          <div role="alert">
+            <p>{ar ? 'تعذّر مزامنة اسم الملف الشخصي.' : 'The profile name could not be synced.'}</p>
+            <button type="button" className="secondary min-h-11" onClick={profile.openChanges}>
+              {ar ? 'مراجعة التغييرات' : 'Review changes'}
+            </button>
+          </div>
+        )}
+        {saved && !profile.reviewName && (
+          <p role="status">
+            {profile.pendingName
+              ? ar
+                ? 'تم حفظ الملف الشخصي على هذا الجهاز بانتظار المزامنة.'
+                : 'Profile saved on this device. Waiting to sync.'
+              : ar
+                ? 'تم حفظ الملف الشخصي.'
+                : 'Profile saved.'}
+          </p>
+        )}
+        <button
+          type="submit"
+          className="primary"
+          disabled={busy || preparing || !!editorPhoto || !name.trim()}
+        >
           {busy || preparing ? t('Please wait…') : t('Save changes')}
         </button>
       </form>
+      {studentUserId && (
+        <StudentAchievements key={studentUserId} userId={studentUserId} offline={offline} />
+      )}
       {profile.invitation && profile.updateInvitation && (
         <InvitationProfileForm invitation={profile.invitation} update={profile.updateInvitation} />
       )}
-    </section>
+    </div>
   )
   const back = {
     label:
-      role === 'student'
+      role === 'guardian'
         ? ar
-          ? 'العودة إلى حضوري'
-          : 'Back to my attendance'
-        : ar
-          ? 'العودة إلى مساحة العمل'
-          : 'Back to workspace',
+          ? 'العودة إلى أبنائي'
+          : 'Back to my children'
+        : role === 'student'
+          ? ar
+            ? 'العودة إلى حضوري'
+            : 'Back to my attendance'
+          : ar
+            ? 'العودة إلى مساحة العمل'
+            : 'Back to workspace',
     onClick: () => returnToParent({ view: 'notebook' }),
   }
   return (
     <div className="workspace">
       <WorkspaceNavigation
-        administrator={role === 'administrator'}
-        student={role === 'student'}
+        {...audience}
         profile={profile}
+        offline={offline}
         leave={signOut}
         back={back}
       />
@@ -200,6 +303,18 @@ export function ProfileSettings({
           parent={<WorkspaceBackButton label={back.label} onClick={back.onClick} />}
         />
         {form}
+        <ProfilePhotoEditor
+          photo={editorPhoto}
+          ar={ar}
+          title={editLabel}
+          finalFocus={photoTrigger}
+          onCancel={closeEditor}
+          onApply={(crop) => {
+            setImage(crop)
+            setSaved(false)
+            closeEditor()
+          }}
+        />
       </main>
     </div>
   )

@@ -1,7 +1,7 @@
 # Al-Bouti Mosque Youth Course MCP
 
-1. Add a remote **Streamable HTTP** server in your MCP client. Use `https://albouti.up.railway.app/mcp` and choose **OAuth**.
-2. In the browser window, choose the intended account or sign in with its verified phone number and password. For a new invitation, follow **Finish setting up your course account**, choose your password privately, then return to the connection window.
+1. Add a remote **Streamable HTTP** server in your MCP client. Use `https://youth.masjid-albouti.net/mcp` and choose **OAuth**.
+2. In the browser window, choose the intended account or sign in with its verified phone number and password. If you have an invitation link, open it in the same browser first. If you have an older temporary-password invitation, follow **Finish setting up your course account** and then return to the connection window.
 3. Approve the requested scopes. Ask “Which course account am I using?” to check the connection with `get_account`. Students can then ask for their attendance. Staff can ask “Which courses can I open?”
 
 The client lists tools for the current role and scopes. If a tool is missing, check the account, finish any pending invitation setup, and refresh the client’s tool list. Reconnect to grant a different set of scopes or use a different account.
@@ -16,9 +16,16 @@ The client lists tools for the current role and scopes. If a tool is missing, ch
 
 Teachers can read and edit attendance, notebook notes and profile fields for active assigned students. Students see their own effective attendance and can manage their own profile. Administrators manage accounts, the full student register, courses, enrollment, scores, thresholds, handbook receipt and final grade decisions. Only grant write access to a client you trust. Use Ashbal's Accounts screen to generate a password reset message privately.
 
+## Course enrollment
+
+Administrators can use `list_courses` to see the current `requiresEnrollment` setting and revision. To change only the mode, call `save_course` with the same `input.id` and `input.name`, the desired `input.requiresEnrollment`, and the edit metadata below. Read the course again to confirm the saved mode.
+
+- `false` enrolls eligible students on their first attendance (including a scanner check-in), points, page credit or materials record. Withdrawn students still need explicit re-enrollment.
+- `true` requires manual enrollment. Omitting the field preserves the mode when renaming a course. New courses default to manual enrollment.
+
 ## Website workflows
 
-For delayed saves, include `edit` with `time` (ISO 8601 UTC) and `id` (a UUID) alongside the tool's usual arguments. Reuse both values on retry. For `sync_attendance` and profile operations in `sync_student`, supply `editTime` on the record or operation and reuse its existing ID. See [stale edits](stale-writes.md) for compatibility and conflict behavior.
+For a course, enrollment or student update, include the record's `revision` as `edit.base` alongside the original UTC `time` and operation UUID `id`. Bulk assignments use comma-separated revisions in ID order. Keep the same edit on retry. For `sync_attendance`, supply the observed event ID. Profile and grade edits carry the original field values. See [stale edits](stale-writes.md) for conflict recovery and compatibility.
 
 Student creates and renames can return `duplicateCandidates` for the same normalized name when fathers match or either father's name is missing. Review the authorized matching records with `get_student_details`. To confirm a separate record, set `allowDuplicate: true` in the `save_student` input, the `create_student_in_course` student object, the `update_student` arguments, or the `sync_student` profile operation. Inactive candidates are informational. Distinct known fathers allow a normal save. Birth year still helps tell same-father namesakes apart.
 
@@ -42,6 +49,16 @@ For example, ask “Who still needs attendance for this course on November 21?�
 
 Use the browser for device account switching, password entry, appearance, installation, sharing and unsent offline drafts. The original direct-client tools `update_invitation_profile` and `reset_account_password` still accept explicitly supplied credentials for trusted programmatic clients. Use the private browser links for interactive password changes.
 
+For a dated lookup, pass the optional ISO date `attendanceDate` to `list_courses`. The `recordedOnDate` flag includes accessible closed courses and uses the same session rules as the notebook. In `get_course_attendance_view`, `status` and `savedStatus` reflect the saved mark. The separate `effectiveStatus` includes implied absences. Use `sessionCounts` for marked and unmarked totals. An implied absence still needs a saved mark to count as marked.
+
+## Duplicate students
+
+An administrator with read and write access can call `merge_students` with `input` containing `keepId`, `duplicateId` and the exact shared `name`. Verify identity first. The active student keeps their assignments and contact details. Missing birth year, father name and location are filled from the inactive duplicate. Flags other than `card-printed` are copied. The duplicate moves to student trash. Restoring it does not undo copied fields or flags.
+
+Unique enrollments move with their IDs. Shared courses keep the active student's enrollment ID and status. Missing values are filled from the duplicate and handbook receipt is retained. Conflicting nonempty values or an active duplicate enrollment against an inactive target enrollment block the entire merge. Restoring a trashed profile does not reverse enrollment transfers. Student search excludes trash.
+
+A duplicate with events, a used account, station activity or fingerprints requires manual review. Conflicting birth years or father names also block the merge.
+
 ## Student flags
 
 Administrators can attach named labels to any roster student, including inactive students. A flag is a case-sensitive label of 1–100 characters. The server trims surrounding whitespace and rejects control characters in the label. Flags stay in place until an administrator removes them.
@@ -52,11 +69,20 @@ Administrators can attach named labels to any roster student, including inactive
 
 Listing requires `mcp:read`. Changing flags requires both `mcp:read` and `mcp:write`. Administrators manage flags through MCP, separately from student profiles, attendance and notes.
 
+## QR cards
+
+- `list_qr_card_status({ courseId, activeOnly?, missingCardOnly?, minPresentDays?, language? })` lists course students and their effective Present days, `cardPrinted`, `hasQrToken` and `inactiveTwinHasCard`. Use `activeOnly: true, missingCardOnly: true, minPresentDays: 1` to find active attendees missing the exact `card-printed` flag. The twin indicator flags a possible inactive record with the same normalized name and a printed card. Review these matches before printing.
+- `lookup_student_by_qr({ qrPayload })` resolves a full `ABQ1.…` payload to its current roster record, including inactive records. Use the complete payload read from the card.
+- `export_qr_cards({ studentIds, language? })` takes 1–200 distinct active student UUIDs. The optional language is `ar` (default) or `en`. Select **Download QR card PDF** or open `structuredContent.downloadUrl` in a browser signed into Ashbal as the same administrator. The PDF uses A4 with ten white wallet-size cards per sheet, shared cut edges, and cut marks. The private download lasts up to five minutes while the originating MCP grant is active. If it expires or the server restarts, export the same selection again.
+- Clients can also save the base64-decoded `content[].resource.blob` from the embedded `application/pdf` resource. The response includes `structuredContent.cards` with `studentId`, `displayName` and `qrPayload`. The export reuses existing codes, issues missing ones, and leaves printed flags unchanged. After printing, use `set_student_flag` explicitly when appropriate.
+
+These tools require Administrator access. Status and lookup require `mcp:read`. Export also requires `mcp:write`. Treat PDF resources and their payload mapping as private roster data. If a printed code resolves to an inactive record, the existing card still belongs to that record. Exporting an active namesake issues a separate code if needed.
+
 ## Private invitation messages
 
-Create an invitation with `invite_accounts` after the administrator confirms each phone number directly with its recipient. Each person in the request needs a `phone` and `phoneConfirmed: true`. Select **Open private invitation** in the MCP app card, or open the Ashbal link returned by the tool. On your phone or desktop browser, sign in as the same Ashbal administrator who created it, then choose **Reveal invitation** and copy each recipient's message. MCP returns only a link and its reference. Ashbal delivers the message directly to your signed-in browser.
+Create an invitation with `invite_accounts` after the administrator confirms each phone number directly with its recipient. Each person in the request needs a `phone` and `phoneConfirmed: true`. Select **Open private invitation** in the MCP app card, or open the Ashbal link returned by the tool. On your phone or desktop browser, sign in as the same Ashbal administrator who created it, then choose **Reveal invitation** and copy each recipient's message. MCP returns only the administrator's receipt link and reference. The message delivered to your browser contains a one-time link that signs the recipient in when they open it.
 
-The link can reveal the message once within 15 minutes. Copy it before leaving the page. If the link is unavailable or the account was created before this feature, use **Settings → Accounts → Manage → Reset password** for the existing account to generate a fresh copyable message. This replaces the old password and revokes the recipient's sessions.
+The administrator's link can reveal the message once within 15 minutes. Copy it before leaving the page. If the receipt has expired, open the person's profile under **Settings → Students** or **Settings → Teachers**, then choose **Create a new invitation link** in **Account access**. This clears the account password, revokes sessions and invalidates earlier links.
 
 ## Protocol and local verification
 

@@ -18,20 +18,21 @@ function WorkspaceToastContent({ children }: { children: ReactNode }) {
   const { toasts, add, close } = Toast.useToastManager()
   const recent = useRef(new Map<string, number>())
   const showToast = useCallback<ShowToast>(
-    ({ message, kind, id, action }) => {
+    ({ message, kind, id, action, maxDuration }) => {
       const key = JSON.stringify([id, kind, message])
-      const toastId = id ?? key
       const now = Date.now()
       for (const [entry, emittedAt] of recent.current) {
         if (now - emittedAt >= 800) recent.current.delete(entry)
       }
       if (recent.current.has(key)) return
       recent.current.set(key, now)
-      add({
-        id: toastId,
+      let expiration: number | undefined
+      const toastId = add({
+        id: id ?? (maxDuration === undefined ? key : undefined),
         description: message,
         type: kind,
         priority: 'low',
+        timeout: maxDuration === undefined ? undefined : 0,
         actionProps: action && {
           children: action.label,
           onClick() {
@@ -40,9 +41,13 @@ function WorkspaceToastContent({ children }: { children: ReactNode }) {
           },
         },
         onClose() {
+          window.clearTimeout(expiration)
           recent.current.delete(key)
         },
       })
+      if (maxDuration !== undefined) {
+        expiration = window.setTimeout(() => close(toastId), maxDuration)
+      }
     },
     [add, close],
   )

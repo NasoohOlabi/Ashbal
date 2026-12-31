@@ -1,4 +1,5 @@
 ﻿import { useEffect, useState } from 'react'
+import { usePwaRegistration } from '../pwa'
 import { CourtyardDraft } from './a'
 import { DeskDraft } from './b'
 import type { DraftLanguage } from './shared'
@@ -8,6 +9,7 @@ import './gallery.css'
 type Design = 'a' | 'b'
 
 export function DraftGallery({ initialDesign }: { initialDesign: Design }) {
+  usePwaRegistration()
   const [design, setDesign] = useState<Design>(initialDesign)
   const [language, setLanguage] = useState<DraftLanguage>('ar')
   const arabic = language === 'ar'

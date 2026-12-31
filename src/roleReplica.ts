@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { createRoleReplica } from '@nasooholabi/sanad-core/session'
 import { neonAdminBoardSchema, neonStudentAttendanceSchema } from '../shared/neon'
 import { localGrant } from './offlineAccess'
 
@@ -20,7 +21,7 @@ export const adminBoardReplica = {
 
 export type RoleReplica<T> = {
   kind: string
-  role: 'administrator' | 'student'
+  role: 'administrator' | 'student' | 'staff'
   path: string
   schema: z.ZodType<T>
   matches?: (data: T, id: string) => boolean
@@ -28,30 +29,34 @@ export type RoleReplica<T> = {
 
 export function replicaScope<T>(definition: RoleReplica<T>, userId: string) {
   const grant = localGrant(userId)
-  return grant?.account.role === definition.role ? grant : null
+  return grant &&
+    (grant.account.role === definition.role ||
+      (definition.role === 'staff' && grant.account.role !== 'student'))
+    ? grant
+    : null
 }
 
-function withReplica<T>(
-  mode: IDBTransactionMode,
-  access: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const opening = indexedDB.open('ashbal-role-replicas', 1)
-    opening.onupgradeneeded = () => opening.result.createObjectStore('replicas')
-    opening.onerror = () => reject(opening.error)
-    opening.onsuccess = () => {
-      const db = opening.result
-      const tx = db.transaction('replicas', mode)
-      const request = access(tx.objectStore('replicas'))
-      tx.oncomplete = () => {
-        db.close()
-        resolve(request.result)
+function sanadReplica<T>(definition: RoleReplica<T>) {
+  return createRoleReplica({
+    database: { name: 'ashbal-role-replicas', version: 1, stores: ['replicas'] },
+    store: 'replicas',
+    kind: definition.kind,
+    role: definition.role === 'staff' ? (role) => role !== 'student' : definition.role,
+    localGrant: (userId) => {
+      const grant = localGrant(userId)
+      if (!grant) return null
+      return {
+        userId: grant.userId,
+        generation: grant.generation,
+        account: grant.account,
+        ...(grant.profileName !== undefined ? { profileName: grant.profileName } : {}),
+        ...(grant.queuesUnverified !== undefined
+          ? { queuesUnverified: grant.queuesUnverified }
+          : {}),
       }
-      tx.onabort = () => {
-        db.close()
-        reject(tx.error)
-      }
-    }
+    },
+    parse: (value) => definition.schema.parse(value),
+    ...(definition.matches !== undefined ? { matches: definition.matches } : {}),
   })
 }
 
@@ -67,12 +72,13 @@ export async function readRoleReplica<T>(
   userId: string,
   generation: string,
 ) {
-  const value: unknown = await withReplica('readonly', (store) =>
-    store.get([userId, definition.kind, generation]),
-  )
-  const grant = replicaScope(definition, userId)
-  if (value === undefined || grant?.generation !== generation) return null
-  return parseRoleProjection(definition, value, grant.account.id)
+  try {
+    return await sanadReplica(definition).read(userId, generation)
+  } catch (error) {
+    if (error instanceof TypeError && error.message === 'Projection has a different owner')
+      throw new Error('The request failed. Please try again.')
+    throw error
+  }
 }
 
 export async function writeRoleReplica<T>(
@@ -82,9 +88,7 @@ export async function writeRoleReplica<T>(
   data: T,
 ) {
   const grant = replicaScope(definition, userId)
-  if (grant?.generation !== generation) return
+  if (grant?.generation !== generation) return false
   const projection = parseRoleProjection(definition, data, grant.account.id)
-  await withReplica('readwrite', (store) =>
-    store.put(projection, [userId, definition.kind, generation]),
-  )
+  return sanadReplica(definition).write(userId, generation, projection)
 }

@@ -19,15 +19,28 @@ impl Credential {
 
 pub(crate) struct GrantPrefix(String);
 
+fn matches_secret(supplied: &[u8], expected: Option<&str>) -> bool {
+    #[allow(deprecated)]
+    expected.is_some_and(|expected| {
+        !expected.is_empty()
+            && ring::constant_time::verify_slices_are_equal(supplied, expected.as_bytes()).is_ok()
+    })
+}
+
+pub(crate) fn worker_proof(headers: &HeaderMap, secret: Option<&str>) -> bool {
+    let mut supplied = headers.get_all("x-telegram-worker-secret").iter();
+    supplied
+        .next()
+        .is_some_and(|value| matches_secret(value.as_bytes(), secret))
+        && supplied.next().is_none()
+}
+
 pub(crate) fn grant_prefix(headers: &HeaderMap, secret: Option<&str>) -> Option<GrantPrefix> {
     let authorizations = headers.get_all(header::AUTHORIZATION);
     let mut authorizations = authorizations.iter();
     let supplied = authorizations.next()?.as_bytes();
-    let expected = format!("Bearer {}", secret.unwrap_or_default());
-    #[allow(deprecated)]
-    if secret.is_none_or(str::is_empty)
-        || authorizations.next().is_some()
-        || ring::constant_time::verify_slices_are_equal(supplied, expected.as_bytes()).is_err()
+    if authorizations.next().is_some()
+        || !matches_secret(supplied.strip_prefix(b"Bearer ")?, secret)
     {
         return None;
     }
@@ -37,10 +50,7 @@ pub(crate) fn grant_prefix(headers: &HeaderMap, secret: Option<&str>) -> Option<
     if grants.next().is_some() || !telegram_student::valid_token(token) {
         return None;
     }
-    Some(GrantPrefix(format!(
-        "wartaq:telegram:{}:",
-        telegram_student::hash(token.as_bytes())
-    )))
+    Some(GrantPrefix(telegram_student::token_prefix(token)))
 }
 
 pub(crate) async fn identify(
@@ -86,21 +96,22 @@ pub(crate) async fn authorize(
         return Ok(None);
     };
     let binding = telegram_student::binding(&["teacher", credential.subject(), &phone, grant.id()]);
-    let allowed = tx.query_opt("SELECT 1 FROM neon_auth.verification WHERE identifier = $1 AND value = $2 AND \"expiresAt\" > now() AND EXISTS (SELECT 1 FROM neon_auth.\"user\" WHERE id = $3::text::uuid) FOR SHARE", &[&credential.identifier, &binding, &credential.subject]).await?.is_some();
+    let allowed =
+        telegram_student::grant_is_live(tx, &credential.identifier, &binding, credential.subject())
+            .await?;
     Ok(allowed.then_some(grant))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{authorize, grant_prefix, identify};
-    use crate::telegram_student::{binding, hash};
+    use crate::telegram_student::{binding, token_prefix};
     use axum::http::{HeaderMap, HeaderValue, header};
 
     #[tokio::test]
+    #[ignore = "requires TEST_RAILWAY_DATABASE_URL"]
     async fn teacher_grant_is_revalidated_for_each_operation() {
-        let Ok(database_url) = std::env::var("TEST_RAILWAY_DATABASE_URL") else {
-            return;
-        };
+        let database_url = crate::test_support::database_url();
         let (mut db, connection) = tokio_postgres::connect(&database_url, tokio_postgres::NoTls)
             .await
             .unwrap();
@@ -110,7 +121,7 @@ mod tests {
         let phone = "+19990000002";
         db.execute("INSERT INTO app_accounts (auth_user_id, role, teacher_id, verified_phone) VALUES ($1, 'teacher', $2::text::uuid, $3)", &[&user, &teacher, &phone]).await.unwrap();
         let token = "T".repeat(43);
-        let identifier = format!("wartaq:telegram:{}:{user}", hash(token.as_bytes()));
+        let identifier = format!("{}{user}", token_prefix(&token));
         let value = binding(&["teacher", &user, phone, &teacher]);
         db.execute("INSERT INTO neon_auth.verification (id, identifier, value, \"expiresAt\") VALUES (gen_random_uuid(), $1, $2, now() + interval '1 day')", &[&identifier, &value]).await.unwrap();
         let mut headers = HeaderMap::new();
@@ -125,6 +136,17 @@ mod tests {
         let tx = db.transaction().await.unwrap();
         assert!(authorize(&tx, &credential).await.unwrap().is_some());
         tx.commit().await.unwrap();
+        for changed_phone in [Some("+19990000003"), None] {
+            let tx = db.transaction().await.unwrap();
+            tx.execute(
+                "UPDATE app_accounts SET verified_phone = $2 WHERE auth_user_id = $1",
+                &[&user, &changed_phone],
+            )
+            .await
+            .unwrap();
+            assert!(authorize(&tx, &credential).await.unwrap().is_none());
+            tx.rollback().await.unwrap();
+        }
         db.execute(
             "UPDATE app_accounts SET active = false WHERE auth_user_id = $1",
             &[&user],

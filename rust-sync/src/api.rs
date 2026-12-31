@@ -1,38 +1,53 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use axum::{
     Json, Router,
-    body::Body,
+    body::{Body, Bytes},
     extract::{Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
     routing::{any, get, post},
 };
-use deadpool_postgres::{Manager, Pool, Runtime};
-use futures_util::StreamExt;
+use deadpool_postgres::Pool;
+use sanad_core::{
+    database::{PoolSettings, pool_no_tls},
+    http::{BodyReadError, bounded_body as read_bounded_body, encoding_quality},
+    security::require_origin,
+};
 use serde_json::{Value, json};
-use tokio_postgres::NoTls;
 
+pub(crate) mod notebook_delta;
+mod notebook_reads;
+#[cfg(test)]
+mod outage_tests;
 #[path = "points_records.rs"]
-mod points_records;
+pub(crate) mod points_records;
 #[path = "teacher_profiles.rs"]
 mod teacher_profiles;
+mod workspace_edits;
 
 use crate::{
     access, admin_accounts, auth_browser, auth_get_session, auth_invitation_profile, auth_profile,
     auth_telegram, catalog, catalog_legacy, grade_sync, ledger, ledger_writes, memorization,
     notebook_focus, notebook_history, notebook_student, notebook_summary, qr_cards, roster_admin,
-    session_identity, staff_reads, student_search, student_writes, telegram_conversations, telegram_student,
-    writes::Error,
+    roster_photos, session_identity, staff_reads, student_flags, student_search, student_trash,
+    student_writes, telegram_conversations, telegram_student, writes::Error,
 };
 
 const WRITE_PATHS: &[&str] = &[
+    "/api/me/profile",
     "/api/points/manual",
     "/api/points/cst",
     "/api/groups/save",
     "/api/groups/transfer",
+    "/api/groups/enrollments",
     "/api/groups/remove",
     "/api/admin/qr-cards/export",
+    "/api/admin/qr-cards/printed",
+    "/api/admin/qr-cards/status",
+    "/api/admin/whatsapp",
+    "/api/admin/google-contact",
+    "/api/admin/qr-cards/lookup",
     "/api/admin/qr-cards/rotate",
     "/api/admin/teachers/save",
     "/api/admin/teachers/remove",
@@ -41,10 +56,12 @@ const WRITE_PATHS: &[&str] = &[
     "/api/events",
     "/api/events/correct",
     "/api/attendance/sync",
+    "/api/admin/attendance/enroll-present",
     "/api/student/update",
     "/api/student/name-suggestions",
     "/api/student/sync",
     "/api/admin/courses",
+    "/api/admin/courses/default",
     "/api/admin/courses/settings",
     "/api/admin/courses/status",
     "/api/admin/students",
@@ -76,6 +93,7 @@ pub(crate) struct Api {
     telegram_worker_secret: Option<Arc<str>>,
     telegram_bot: Option<auth_telegram::Bot>,
     public_attendance: Arc<crate::public_attendance::Cache>,
+    notebook_reads: Arc<notebook_reads::NotebookReads>,
 }
 
 pub(crate) fn create(
@@ -87,15 +105,13 @@ pub(crate) fn create(
     if secret.encode_utf16().count() < 32 {
         return Err("BETTER_AUTH_SECRET must contain at least 32 characters".into());
     }
-    let mut db: tokio_postgres::Config = database_url.parse()?;
-    db.connect_timeout(Duration::from_secs(10))
-        .application_name("ashbal-rust-api")
-        .options("-c statement_timeout=15000");
-    let pool = Pool::builder(Manager::new(db, NoTls))
-        .max_size(5)
-        .wait_timeout(Some(Duration::from_secs(10)))
-        .runtime(Runtime::Tokio1)
-        .build()?;
+    let db: tokio_postgres::Config = database_url.parse()?;
+    let settings = PoolSettings {
+        application_name: "ashbal-rust-api".into(),
+        keepalives: db.get_keepalives(),
+        ..PoolSettings::default()
+    };
+    let pool = pool_no_tls(db, &settings)?;
     Ok(Api {
         pool,
         origin: origin.parse()?,
@@ -104,6 +120,7 @@ pub(crate) fn create(
         telegram_bot: auth_telegram::Bot::configured(telegram_worker_secret.as_deref()),
         telegram_worker_secret: telegram_worker_secret.map(Into::into),
         public_attendance: Arc::default(),
+        notebook_reads: Arc::default(),
     })
 }
 
@@ -123,6 +140,7 @@ impl Api {
             .route("/api/me", any(handle))
             .route("/api/groups", any(handle))
             .route("/api/points/options", any(handle))
+            .route("/api/points/usage", any(handle))
             .route("/api/points/records", any(handle))
             .route("/api/admin/courses/points", any(handle))
             .route("/api/memorization", any(handle))
@@ -130,8 +148,12 @@ impl Api {
             .route("/api/dawn-attendance", any(handle))
             .route("/api/dawn-report", any(handle))
             .route("/api/admin/dawn-attendance-journey", any(handle))
+            .route("/api/admin/student-flags", any(handle))
+            .route("/api/student/achievements", any(handle))
             .route("/api/student/attendance", any(handle))
             .route("/api/student-search", any(handle))
+            .route(roster_photos::READ_PATH, any(handle))
+            .route(roster_photos::WRITE_PATH, any(handle))
             .route("/api/public/dawn-attendance", get(public_dawn_attendance))
             .route(
                 "/api/public/dawn-attendance-trend",
@@ -141,7 +163,9 @@ impl Api {
                 "/api/public/dawn-attendance-journey",
                 get(public_dawn_attendance_journey),
             )
+            .route("/api/public/dawn-milestones", get(public_dawn_milestones))
             .route("/api/admin", any(handle))
+            .route(student_trash::PATH, any(handle))
             .route(REPLAY_PATH, any(handle))
             .route(RETIRED_DIAGNOSTICS_PATH, any(handle))
             .route(JOURNEYS_PATH, any(handle))
@@ -149,6 +173,10 @@ impl Api {
             .route(TELEGRAM_CONVERSATIONS_PATH, any(handle))
             .route(TELEGRAM_TURNS_PATH, any(handle))
             .route("/api/telegram/student", any(telegram_student_request))
+            .route(
+                "/api/telegram/assistant-settings",
+                any(telegram_assistant_settings),
+            )
             .route(
                 "/api/telegram/web-sign-in",
                 post(telegram_web_sign_in).fallback(|| async {
@@ -158,6 +186,12 @@ impl Api {
             .route(TELEGRAM_INGEST_PATH, any(telegram_ingest))
             .route("/api/auth/get-session", get(current_session));
         for path in WRITE_PATHS.iter().chain(admin_accounts::PATHS) {
+            router = router.route(path, any(handle));
+        }
+        for path in crate::homework::READ_PATHS
+            .iter()
+            .chain(crate::homework::WRITE_PATHS)
+        {
             router = router.route(path, any(handle));
         }
         router
@@ -184,19 +218,26 @@ impl Api {
     }
 
     pub(crate) async fn authorize_socket(&self, headers: &HeaderMap, expected: &str) -> bool {
+        let Some(token) = session_identity::token(headers, &self.secret, self.secure) else {
+            return false;
+        };
         let Ok(mut client) = self.pool.get().await else {
             return false;
         };
-        if subject(self, &client, headers, expected).await.as_deref() != Some(expected) {
+        if !matches!(matches_subject(&**client, &token, expected).await, Ok(true)) {
             return false;
         }
         let Ok(tx) = client.transaction().await else {
             return false;
         };
-        let Ok(Some(grant)) = access::load(&tx, expected).await else {
-            return false;
+        let allowed = match access::load(&tx, expected).await {
+            Ok(Some(grant)) => !grant.requires_setup(),
+            Ok(None) => crate::guardian::active(&tx, expected)
+                .await
+                .unwrap_or(false),
+            Err(_) => false,
         };
-        !grant.requires_setup() && tx.commit().await.is_ok()
+        allowed && tx.commit().await.is_ok()
     }
 }
 
@@ -212,7 +253,16 @@ async fn public_dawn_attendance_journey(State(state): State<Api>) -> Response {
     crate::public_attendance::journey(&state.pool, &state.public_attendance).await
 }
 
+async fn public_dawn_milestones(State(state): State<Api>, request: Request) -> Response {
+    let periods = request.uri().query() == Some("periods=1");
+    crate::public_attendance::milestones(&state.pool, &state.public_attendance, periods).await
+}
+
 async fn current_session(State(state): State<Api>, request: Request) -> Response {
+    let Some(token) = session_identity::token(request.headers(), &state.secret, state.secure)
+    else {
+        return auth_get_session::anonymous_session();
+    };
     let disable_refresh =
         url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes())
             .any(|(key, value)| key == "disableRefresh" && !value.is_empty());
@@ -224,6 +274,7 @@ async fn current_session(State(state): State<Api>, request: Request) -> Response
                 &state.secret,
                 state.secure,
                 disable_refresh,
+                &token,
             )
             .await
         }
@@ -231,15 +282,13 @@ async fn current_session(State(state): State<Api>, request: Request) -> Response
     }
 }
 
-async fn subject(
-    state: &Api,
-    db: &tokio_postgres::Client,
-    headers: &HeaderMap,
+async fn matches_subject(
+    db: &impl tokio_postgres::GenericClient,
+    token: &str,
     expected: &str,
-) -> Option<String> {
-    let token = session_identity::token(headers, &state.secret, state.secure)?;
-    let user_id = session_identity::user_id(db, &token).await.ok()??;
-    (user_id == expected && !expected.is_empty()).then_some(user_id)
+) -> Result<bool, tokio_postgres::Error> {
+    Ok(!expected.is_empty()
+        && session_identity::user_id(db, token).await?.as_deref() == Some(expected))
 }
 
 #[derive(Clone, Copy)]
@@ -247,16 +296,23 @@ enum Route {
     Me,
     Memorization,
     PointsOptions,
+    PageUsage,
     PointsRecords,
+    Homework,
     CoursePoints,
     Groups,
     Notebook,
     DawnAttendance,
     DawnReport,
     AdminDawnJourney,
+    AdminStudentFlags,
+    StudentAchievements,
     StudentAttendance,
     StudentSearch,
+    RosterPhotos,
+    AdminRosterPhotos,
     Admin,
+    StudentTrash,
     Write,
     Diagnostics,
 }
@@ -269,7 +325,13 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
     let from = headers
         .get(header::ORIGIN)
         .filter(|value| !value.is_empty());
-    if *method != Method::GET && *method != Method::HEAD && from != Some(&state.origin) {
+    if *method != Method::GET
+        && *method != Method::HEAD
+        && !state
+            .origin
+            .to_str()
+            .is_ok_and(|origin| require_origin(headers, origin))
+    {
         return error(StatusCode::FORBIDDEN, "Forbidden");
     }
     if from.is_some_and(|value| value != state.origin) {
@@ -317,6 +379,7 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/me" => Route::Me,
             "/api/groups" => Route::Groups,
             "/api/memorization" => Route::Memorization,
+            "/api/points/usage" => Route::PageUsage,
             "/api/points/options" => Route::PointsOptions,
             "/api/points/records" => Route::PointsRecords,
             "/api/admin/courses/points" => Route::CoursePoints,
@@ -324,17 +387,29 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             "/api/dawn-attendance" => Route::DawnAttendance,
             "/api/dawn-report" => Route::DawnReport,
             "/api/admin/dawn-attendance-journey" => Route::AdminDawnJourney,
+            "/api/admin/student-flags" => Route::AdminStudentFlags,
+            "/api/student/achievements" => Route::StudentAchievements,
             "/api/student/attendance" => Route::StudentAttendance,
             "/api/student-search" => Route::StudentSearch,
+            roster_photos::READ_PATH => Route::RosterPhotos,
+            roster_photos::WRITE_PATH => Route::AdminRosterPhotos,
             "/api/admin" => Route::Admin,
+            student_trash::PATH => Route::StudentTrash,
+            path if path.starts_with("/api/homework/") => Route::Homework,
             path if WRITE_PATHS.contains(&path) || admin_accounts::PATHS.contains(&path) => {
                 Route::Write
             }
             _ => return error(StatusCode::NOT_FOUND, "Not found"),
         };
         let allowed_method = match route {
-            Route::Write => *method == Method::POST,
-            Route::StudentSearch => matches!(*method, Method::GET | Method::POST),
+            Route::Write | Route::AdminRosterPhotos | Route::PageUsage => *method == Method::POST,
+            Route::StudentSearch | Route::StudentTrash => {
+                matches!(*method, Method::GET | Method::POST)
+            }
+            Route::Homework => {
+                (crate::homework::READ_PATHS.contains(&path) && *method == Method::GET)
+                    || (crate::homework::WRITE_PATHS.contains(&path) && *method == Method::POST)
+            }
             _ => *method == Method::GET,
         };
         if !allowed_method {
@@ -346,6 +421,15 @@ async fn handle(State(state): State<Api>, request: Request) -> Response {
             }
         }
     };
+    if crate::qr_sessions::peers_enabled()
+        && path == "/api/me"
+        && *method == Method::GET
+        && (response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED)
+    {
+        response
+            .headers_mut()
+            .insert("x-ashbal-peers", HeaderValue::from_static("1"));
+    }
     if from.is_some() {
         response
             .headers_mut()
@@ -380,6 +464,15 @@ async fn telegram_ingest(State(state): State<Api>, request: Request) -> Response
         return response;
     }
     error(StatusCode::SERVICE_UNAVAILABLE, "Unavailable")
+}
+
+async fn telegram_assistant_settings(State(state): State<Api>, request: Request) -> Response {
+    crate::assistant::telegram_settings(
+        &state.pool,
+        state.telegram_worker_secret.as_deref(),
+        request,
+    )
+    .await
 }
 
 async fn telegram_student_request(State(state): State<Api>, request: Request) -> Response {
@@ -471,16 +564,12 @@ pub(crate) fn write_error(problem: Error) -> Response {
 }
 
 async fn bounded_body(body: Body, limit: usize) -> Result<Vec<u8>, Error> {
-    let mut chunks = body.into_data_stream();
-    let mut bytes = Vec::new();
-    while let Some(chunk) = chunks.next().await {
-        let chunk = chunk.map_err(|error| Error::Other(error.into()))?;
-        if chunk.len() > limit - bytes.len() {
-            return Err(Error::TooLarge);
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+    read_bounded_body(body, limit)
+        .await
+        .map_err(|error| match error {
+            BodyReadError::TooLarge => Error::TooLarge,
+            BodyReadError::Read(error) => Error::Other(error.into()),
+        })
 }
 
 async fn read_body(body: Body) -> Result<Value, Error> {
@@ -489,38 +578,7 @@ async fn read_body(body: Body) -> Result<Value, Error> {
 }
 
 fn accepts_gzip(headers: &HeaderMap) -> bool {
-    let mut gzip = None;
-    let mut wildcard = None;
-    for value in headers.get_all(header::ACCEPT_ENCODING) {
-        let Ok(value) = value.to_str() else { continue };
-        for item in value.split(',') {
-            let mut parts = item.trim().split(';');
-            let encoding = parts.next().unwrap_or("").trim();
-            let mut quality = 1.0_f32;
-            for parameter in parts {
-                let Some((name, value)) = parameter.trim().split_once('=') else {
-                    quality = 0.0;
-                    break;
-                };
-                if !name.trim().eq_ignore_ascii_case("q") {
-                    quality = 0.0;
-                    break;
-                }
-                quality = value
-                    .trim()
-                    .parse::<f32>()
-                    .ok()
-                    .filter(|v| (0.0..=1.0).contains(v))
-                    .unwrap_or(0.0);
-            }
-            if encoding.eq_ignore_ascii_case("gzip") {
-                gzip = Some(quality);
-            } else if encoding == "*" {
-                wildcard = Some(quality);
-            }
-        }
-    }
-    gzip.or(wildcard).unwrap_or(0.0) > 0.0
+    encoding_quality(headers, "gzip") > 0.0
 }
 
 async fn notebook_slice(
@@ -528,6 +586,7 @@ async fn notebook_slice(
     grant: &access::Grant,
     query: &str,
 ) -> Result<Option<staff_reads::NotebookSlice>, Error> {
+    use staff_reads::NotebookFocus;
     let mut view = None;
     let mut date = None;
     let mut course = None;
@@ -606,33 +665,77 @@ async fn notebook_slice(
                 .map_err(Error::Other)?;
             (
                 focused.events,
-                json!({"kind":"session","recordedEnrollmentIds":focused.recorded_enrollment_ids}),
+                NotebookFocus::Session {
+                    recorded_enrollment_ids: focused.recorded_enrollment_ids,
+                    present_counts_by_student_id: focused.present_counts_by_student_id,
+                },
             )
         }
         Scope::Summary(course, all_courses) => {
             let summary = notebook_summary::summary(tx, grant, course, all_courses)
                 .await
                 .map_err(Error::Other)?;
-            (Vec::new(), json!({"kind":view.as_ref(),"summary":summary}))
+            let focus = if all_courses {
+                NotebookFocus::Register { summary }
+            } else {
+                NotebookFocus::Summary { summary }
+            };
+            (Vec::new(), focus)
         }
         Scope::Student(student) => {
             let events = notebook_student::events(tx, grant, student)
                 .await
                 .map_err(Error::Other)?;
-            (events, json!({"kind":"student"}))
+            let session_dates = notebook_student::peer_session_dates(tx, student).await?;
+            (events, NotebookFocus::Student { session_dates })
         }
-        Scope::Catalog => (Vec::new(), json!({"kind":"catalog"})),
+        Scope::Catalog => (Vec::new(), NotebookFocus::Catalog),
         Scope::History(course, student, before) => {
             let page = notebook_history::history(tx, grant, course, student, before)
                 .await
                 .map_err(Error::Other)?;
             (
                 page.events,
-                json!({"kind":"history","reversedIds":page.reversed_ids,"nextBefore":page.next_before}),
+                NotebookFocus::History {
+                    reversed_ids: page.reversed_ids,
+                    next_before: page.next_before,
+                },
             )
         }
     };
     Ok(Some(staff_reads::NotebookSlice { events, focus }))
+}
+
+pub(crate) async fn project_attendance(
+    tx: &tokio_postgres::Transaction<'_>,
+    student: &str,
+    name: &str,
+    group: &str,
+) -> Result<Value, Error> {
+    let group_name = async {
+        tx.query_one(
+                    "SELECT COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') FROM students s WHERE s.id=$1::text::uuid",
+                    &[&student],
+                ).await.map_err(Error::from)
+    };
+    let (mut attendance, row, session_dates) = tokio::try_join!(
+        async {
+            ledger::student_attendance(tx, student, name, group)
+                .await
+                .map_err(Error::Other)
+        },
+        group_name,
+        async {
+            notebook_student::peer_session_dates(tx, student)
+                .await
+                .map_err(Error::from)
+        },
+    )?;
+    attendance["student"]["groupName"] = json!(row.get::<_, String>(0));
+    ledger::attach_student_courses(tx, student, &mut attendance, session_dates)
+        .await
+        .map_err(Error::Other)?;
+    Ok(attendance)
 }
 
 async fn authorized(
@@ -643,25 +746,37 @@ async fn authorized(
 ) -> Result<Response, Error> {
     let headers = &parts.headers;
     let path = parts.uri.path();
-    let Some(expected) = headers
+    let Some(subject) = headers
         .get("x-user-id")
         .and_then(|value| value.to_str().ok())
     else {
         return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized"));
     };
-    let mut client = state
-        .pool
-        .get()
-        .await
-        .map_err(|error| Error::Other(error.into()))?;
-    let Some(subject) = subject(state, &client, headers, expected).await else {
+    let unauthorized = || {
         let message = if matches!(route, Route::Diagnostics) {
             "Forbidden"
         } else {
             "Unauthorized"
         };
-        return Ok(error(StatusCode::UNAUTHORIZED, message));
+        error(StatusCode::UNAUTHORIZED, message)
     };
+    let Some(token) = session_identity::token(headers, &state.secret, state.secure) else {
+        return Ok(unauthorized());
+    };
+    // The browser clears its prepared grant on 401 or 403.
+    let unavailable = || error(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable");
+    let Ok(mut client) = state.pool.get().await else {
+        return Ok(unavailable());
+    };
+    match matches_subject(&**client, &token, subject).await {
+        Ok(true) => (),
+        Ok(false) => return Ok(unauthorized()),
+        Err(_) => return Ok(unavailable()),
+    }
+    let workspace_write = headers.contains_key(workspace_edits::SCOPE);
+    if workspace_write && !matches!(route, Route::Write) {
+        return Err(Error::Invalid);
+    }
     let snapshot_read = matches!(
         route,
         Route::Me
@@ -669,27 +784,44 @@ async fn authorized(
             | Route::DawnAttendance
             | Route::DawnReport
             | Route::AdminDawnJourney
+            | Route::AdminStudentFlags
             | Route::Admin
+            | Route::StudentAchievements
             | Route::StudentAttendance
             | Route::Groups
-    ) || (matches!(route, Route::StudentSearch) && parts.method == Method::GET);
-    let tx = if snapshot_read {
+            | Route::RosterPhotos
+    ) || (matches!(route, Route::StudentSearch | Route::StudentTrash)
+        && parts.method == Method::GET);
+    let base = headers
+        .get("x-edit-base")
+        .map(|v| v.to_str().map_err(|_| Error::Invalid))
+        .transpose()?;
+    let read_only =
+        snapshot_read || matches!(route, Route::Homework) && parts.method == Method::GET;
+    let mut tx = if read_only {
         client
             .build_transaction()
             .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
             .read_only(true)
             .start()
             .await?
+    } else if (base.is_some() && (path.starts_with("/api/admin/") || workspace_write))
+        || (workspace_write && workspace_edits::creates_record(headers))
+    {
+        client
+            .build_transaction()
+            .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+            .start()
+            .await?
     } else {
         client.transaction().await?
     };
-    if admin_accounts::PATHS.contains(&path) {
+    if admin_accounts::PATHS.contains(&path) || path == "/api/me/profile" {
         admin_accounts::lock_auth(&tx, path).await?;
-        let Some(token) = session_identity::token(headers, &state.secret, state.secure) else {
-            return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized"));
-        };
-        if session_identity::user_id(&*tx, &token).await?.as_deref() != Some(&subject) {
-            return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized"));
+        match matches_subject(&*tx, &token, subject).await {
+            Ok(true) => (),
+            Ok(false) => return Ok(error(StatusCode::UNAUTHORIZED, "Unauthorized")),
+            Err(_) => return Ok(unavailable()),
         }
     }
     if headers.contains_key("x-edit-time") || headers.contains_key("x-edit-id") {
@@ -704,19 +836,15 @@ async fn authorized(
         if !ledger::iso_datetime(time) || !ledger::valid_uuid(id) {
             return Err(Error::Invalid);
         }
-        if tx
-            .query_one(
-                "SELECT $1::text::timestamptz > clock_timestamp() + interval '5 minutes'",
-                &[&time],
-            )
-            .await?
-            .get::<_, bool>(0)
-        {
-            return Err(Error::Conflict);
-        }
-        tx.query_one("SELECT set_config('wartaq.edit_time', $1, true), set_config('wartaq.edit_id', $2, true)", &[&time, &id]).await?;
+        tx.query_one("SELECT set_config('wartaq.edit_id', $1, true)", &[&id])
+            .await?;
     }
-    let Some(mut grant) = access::load_with_lock(&tx, &subject, !snapshot_read).await? else {
+    let Some(mut grant) = access::load_with_lock(&tx, subject, !read_only).await? else {
+        if matches!(route, Route::Me | Route::StudentAttendance) {
+            let result = crate::guardian::read(&tx, subject, matches!(route, Route::Me)).await?;
+            tx.commit().await?;
+            return Ok(json_reply(StatusCode::OK, result));
+        }
         return Ok(error(StatusCode::FORBIDDEN, "Forbidden"));
     };
     grant.enable_browser_scope();
@@ -733,20 +861,26 @@ async fn authorized(
             .uri
             .path_and_query()
             .map_or(path, |target| target.as_str());
-        let row = tx.query_one("SELECT md5('ashbal-private-read-v4:' || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
+        // The database-wide snapshot also covers changes to classmates' marks.
+        let row = tx.query_one("SELECT md5((CASE WHEN $3 = '/api/notebook' THEN 'ashbal-private-read-v9:' ELSE 'ashbal-private-read-v6:' END) || $1 || ':' || $2 || ':' || pg_postmaster_start_time()::text || ':' || pg_current_snapshot()::text || ':' || CASE WHEN $3 = '/api/admin' THEN COALESCE((SELECT string_agg(t.id::text || ':' || COALESCE((t.active AND a.role='teacher' AND a.active AND (t.expires_at IS NULL OR t.expires_at>now()) AND (a.expires_at IS NULL OR a.expires_at>now())),false)::text, ',' ORDER BY t.id) FROM teachers t LEFT JOIN app_accounts a ON a.teacher_id=t.id), '') ELSE '' END)", &[&subject, &target, &path]).await?;
         let tag = format!("W/\"{}\"", row.get::<_, String>(0));
         if headers
             .get(header::IF_NONE_MATCH)
             .and_then(|v| v.to_str().ok())
             == Some(tag.as_str())
         {
+            let vary = if matches!(route, Route::Notebook) {
+                "accept-encoding, x-notebook-base"
+            } else {
+                "accept-encoding"
+            };
             tx.commit().await?;
             return Ok((
                 StatusCode::NOT_MODIFIED,
                 [
                     (header::CACHE_CONTROL, "private, no-store"),
                     (header::ETAG, tag.as_str()),
-                    (header::VARY, "accept-encoding"),
+                    (header::VARY, vary),
                 ],
             )
                 .into_response());
@@ -755,9 +889,28 @@ async fn authorized(
     } else {
         None
     };
-    let response: Value = match route {
+    let mut response: Value = match route {
         Route::Me => grant.me(),
         _ if grant.requires_setup() => return Err(Error::Forbidden),
+        Route::Homework => {
+            let bytes = bounded_body(body, 96 * 1024).await?;
+            let result = crate::homework::request(
+                &mut tx,
+                &grant,
+                subject,
+                path,
+                parts.uri.query().unwrap_or(""),
+                &bytes,
+            )
+            .await?;
+            tx.commit().await?;
+            let mut response = json_reply(StatusCode::OK, result);
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-store"),
+            );
+            return Ok(response);
+        }
         Route::Groups if !grant.is_student() && grant.can_read() => {
             let mut params =
                 url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes());
@@ -773,10 +926,31 @@ async fn authorized(
             };
             memorization::groups(&tx, &grant, course.as_deref()).await?
         }
+        Route::PageUsage if !grant.is_student() && grant.can_read() && grant.can_write() => {
+            let bytes = bounded_body(body, 512).await?;
+            let counters: std::collections::BTreeMap<String, u16> =
+                serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
+            let fields = [
+                "student", "teacher", "from", "to", "save", "other", "repeats", "deletes",
+                "errors", "seconds", "selected", "saved",
+            ];
+            if counters.len() != fields.len()
+                || fields.iter().any(|key| !counters.contains_key(*key))
+                || counters["saved"] > 1
+                || counters["selected"] > 1
+            {
+                return Err(Error::Invalid);
+            }
+            #[expect(clippy::print_stdout, reason = "Emit the structured usage log")]
+            {
+                println!("{}", json!({"event":"page_usage_v1","counts":counters}));
+            }
+            json!({"ok":true})
+        }
         Route::PointsOptions if !grant.is_student() && grant.can_read() => {
             memorization::points_options(&tx, &grant).await?
         }
-        Route::PointsRecords if !grant.is_student() && grant.can_read() => {
+        Route::PointsRecords if grant.can_read() => {
             points_records::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?
         }
         Route::CoursePoints if grant.is_admin() && grant.can_read() => {
@@ -787,6 +961,18 @@ async fn authorized(
                 return Err(Error::Invalid);
             }
             points_records::course_tally(&tx, &id).await?
+        }
+        Route::AdminStudentFlags if grant.is_admin() && grant.can_read() => {
+            let query = parts.uri.query().unwrap_or_default();
+            let mut params = url::form_urlencoded::parse(query.as_bytes());
+            let (key, id) = params.next().ok_or(Error::Invalid)?;
+            if key != "studentId" || !ledger::valid_uuid(&id) || params.next().is_some() {
+                return Err(Error::Invalid);
+            }
+            let Some(flags) = student_flags::for_student(&tx, &id).await? else {
+                return Ok(error(StatusCode::NOT_FOUND, "Not found"));
+            };
+            json!({"flags": flags})
         }
         Route::Memorization if !grant.is_student() && grant.can_read() => {
             memorization::read(&tx, &grant, parts.uri.query().unwrap_or("")).await?
@@ -815,8 +1001,15 @@ async fn authorized(
                 student_search::read(&tx, &grant).await?
             } else {
                 let bytes = bounded_body(body, 16_384).await?;
-                student_search::write(&tx, &grant, &subject, &bytes).await?
+                student_search::write(&tx, &grant, subject, &bytes).await?
             }
+        }
+        Route::RosterPhotos if grant.all_students() && grant.can_read() => {
+            roster_photos::read(&tx, &parts.uri, grant.is_admin()).await?
+        }
+        Route::AdminRosterPhotos if grant.is_admin() && grant.can_read() && grant.can_write() => {
+            let bytes = bounded_body(body, roster_photos::MAX_BODY_LENGTH).await?;
+            roster_photos::write(&tx, &bytes).await?
         }
         Route::AdminDawnJourney if grant.is_admin() && grant.can_read() => {
             use crate::public_attendance::AdminJourney;
@@ -830,8 +1023,12 @@ async fn authorized(
                         return Err(Error::Invalid);
                     }
                     match key.as_ref() {
+                        "milestones" if value == "1" => AdminJourney::Milestones,
                         "studentId" if ledger::valid_uuid(&value) => {
                             AdminJourney::Student(value.into_owned())
+                        }
+                        "missedDate" if ledger::date(&value) => {
+                            AdminJourney::Missed(value.into_owned())
                         }
                         "exportDays" if value.bytes().all(|byte| byte.is_ascii_digit()) => {
                             let days = value
@@ -849,12 +1046,45 @@ async fn authorized(
         }
         Route::Notebook if !grant.is_student() && grant.can_read() => {
             let gzip = accepts_gzip(headers);
-            let slice = notebook_slice(&tx, &grant, parts.uri.query().unwrap_or("")).await?;
-            let bytes = staff_reads::notebook(&tx, &grant, gzip, slice)
+            let query = parts.uri.query();
+            let requested_base = headers
+                .get(notebook_delta::BASE_HEADER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(notebook_delta::NotebookBase::parse);
+            let slice = notebook_slice(&tx, &grant, query.unwrap_or("")).await?;
+            let encode = || async {
+                let encoded = staff_reads::notebook_with_base(
+                    &tx,
+                    subject,
+                    &grant,
+                    gzip,
+                    slice,
+                    requested_base.as_ref(),
+                )
                 .await
                 .map_err(Error::Other)?;
+                Ok::<_, Error>(notebook_delta::EncodedNotebook {
+                    body: Bytes::from(encoded.bytes),
+                    base: encoded.base,
+                    delta: encoded.delta,
+                    gzip: encoded.gzip,
+                })
+            };
+            let encoded = if let (None, Some(tag)) = (query, validator.as_deref()) {
+                // Every caller has checked its own grant and read-only snapshot.
+                let flight_base = requested_base
+                    .as_ref()
+                    .map(notebook_delta::NotebookBase::format);
+                let active =
+                    state
+                        .notebook_reads
+                        .active(subject, tag, gzip, flight_base.as_deref());
+                active.get_or_try_init(encode).await?.clone()
+            } else {
+                encode().await?
+            };
             tx.commit().await?;
-            let mut response = Response::new(Body::from(bytes));
+            let mut response = Response::new(Body::from(encoded.body));
             let headers = response.headers_mut();
             headers.insert(
                 header::CONTENT_TYPE,
@@ -864,8 +1094,18 @@ async fn authorized(
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("private, no-store"),
             );
-            headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
-            if gzip {
+            headers.insert(
+                header::VARY,
+                HeaderValue::from_static("accept-encoding, x-notebook-base"),
+            );
+            headers.insert(
+                notebook_delta::BASE_HEADER,
+                HeaderValue::from_str(&encoded.base).map_err(|error| Error::Other(error.into()))?,
+            );
+            if encoded.delta {
+                headers.insert(notebook_delta::DELTA_HEADER, HeaderValue::from_static("1"));
+            }
+            if encoded.gzip {
                 headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
             }
             if let Some(tag) = validator {
@@ -877,34 +1117,60 @@ async fn authorized(
             return Ok(response);
         }
         Route::Admin if grant.is_admin() && grant.can_read() && grant.can_write() => {
-            staff_reads::admin_board(&tx).await.map_err(Error::Other)?
+            staff_reads::admin_board(&tx, true)
+                .await
+                .map_err(Error::Other)?
+        }
+        Route::StudentTrash if grant.is_admin() && grant.can_read() && grant.can_write() => {
+            if parts.method == Method::GET {
+                student_trash::list(&tx).await?
+            } else {
+                student_trash::apply(&tx, &bounded_body(body, 2 * 1024 * 1024).await?).await?
+            }
+        }
+        Route::StudentAchievements if grant.is_student() => {
+            memorization::achievements(&tx, grant.id()).await?
         }
         Route::StudentAttendance => {
             let Some((name, group)) = grant.student_name_and_group() else {
                 return Err(Error::Forbidden);
             };
-            let mut attendance = ledger::student_attendance(&tx, grant.id(), name, group)
-                .await
-                .map_err(Error::Other)?;
-            let row = tx.query_one(
-                "SELECT COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') FROM students s WHERE s.id=$1::text::uuid",
-                &[&grant.id()],
-            ).await?;
-            attendance["student"]["groupName"] = json!(row.get::<_, String>(0));
-            attendance
+            let student = grant.id();
+            project_attendance(&tx, student, name, group).await?
         }
         Route::Write if path.starts_with("/api/admin/") => {
             if !grant.is_admin() || !grant.can_read() || !grant.can_write() {
                 return Err(Error::Forbidden);
             }
             let input = read_body(body).await?;
+            if path == "/api/admin/google-contact" {
+                let (contact, name) = crate::google_contacts::prepare(&tx, input).await?;
+                tx.commit().await?;
+                let result = crate::google_contacts::create(contact, name)
+                    .await
+                    .unwrap_or_else(|| json!({"saved":false}));
+                return Ok(json_reply(StatusCode::OK, result));
+            }
+            if path == "/api/admin/whatsapp" {
+                let result = crate::whatsapp::apply(&tx, subject, input).await?;
+                tx.commit().await?;
+                return Ok(json_reply(StatusCode::OK, result));
+            }
+            if let Some(replay) =
+                workspace_edits::replay(&tx, headers, subject, &grant, path, &input).await?
+            {
+                return Ok(json_reply(StatusCode::OK, replay));
+            }
+            if let Some(base) = base {
+                crate::writes::check_revisions(&tx, path, &input, base).await?;
+            }
             if path.starts_with("/api/admin/qr-cards/") {
                 qr_cards::apply(&tx, path, input).await?
             } else if admin_accounts::PATHS.contains(&path) {
                 admin_accounts::apply(
                     &tx,
                     path,
-                    &subject,
+                    subject,
                     input,
                     admin_accounts::InvitationDelivery::Browser(&state.secret),
                 )
@@ -916,23 +1182,54 @@ async fn authorized(
                 teacher_profiles::write(&tx, path, &input).await?
             } else if path == "/api/admin/students/attendance" {
                 roster_admin::apply_attendance(&tx, &grant, input).await?
+            } else if path == "/api/admin/attendance/enroll-present" {
+                roster_admin::enroll_present(&tx, &grant, input).await?
             } else if matches!(path, "/api/admin/students" | "/api/admin/students/enroll") {
-                roster_admin::apply(&tx, path, input).await?
+                let mut input = input;
+                let update_only = if path == "/api/admin/students" {
+                    match input
+                        .as_object_mut()
+                        .and_then(|student| student.remove("updateOnly"))
+                    {
+                        None => false,
+                        Some(Value::Bool(true)) => true,
+                        _ => return Err(Error::Invalid),
+                    }
+                } else {
+                    false
+                };
+                roster_admin::apply(&tx, &grant, path, input, update_only).await?
             } else if matches!(
                 path,
                 "/api/admin/enrollments"
                     | "/api/admin/enrollments/decision"
                     | "/api/admin/courses/status"
             ) {
-                catalog_legacy::apply(&tx, path, &subject, input).await?
+                catalog_legacy::apply(&tx, path, subject, input).await?
             } else if path == "/api/admin/enrollments/grades" {
-                if let Some(response) = grade_sync::apply(&tx, &subject, &grant, &input).await? {
+                if let Some(response) = grade_sync::apply(&tx, subject, &grant, &input).await? {
                     response
                 } else {
-                    catalog::apply(&tx, path, &subject, input).await?
+                    catalog::apply(&tx, path, subject, input).await?
                 }
+            } else if base.is_some()
+                && matches!(
+                    path,
+                    "/api/admin/enrollments/assignment" | "/api/admin/enrollments/materials"
+                )
+            {
+                let id = input["id"]
+                    .as_str()
+                    .or_else(|| input["ids"][0].as_str())
+                    .ok_or(Error::Invalid)?
+                    .to_owned();
+                let mut result = catalog::apply(&tx, path, subject, input).await?;
+                // Bulk assignments update every requested row in the same transaction.
+                let saved = tx.query_one("SELECT COALESCE(edit_xid,0)::text FROM course_enrollments WHERE id=$1::text::uuid", &[&id]).await?;
+                result["revision"] = json!(saved.get::<_, String>(0));
+                result
             } else {
-                catalog::apply(&tx, path, &subject, input).await?
+                catalog::apply(&tx, path, subject, input).await?
             }
         }
         Route::Write
@@ -942,18 +1239,27 @@ async fn authorized(
                     || grant.can_read()) =>
         {
             let input = read_body(body).await?;
+            if let Some(replay) =
+                workspace_edits::replay(&tx, headers, subject, &grant, path, &input).await?
+            {
+                return Ok(json_reply(StatusCode::OK, replay));
+            }
             match path {
-                "/api/groups/save" | "/api/groups/transfer" | "/api/groups/remove" => {
+                "/api/me/profile" => workspace_edits::rename(&tx, subject, &input).await?,
+                "/api/groups/save"
+                | "/api/groups/transfer"
+                | "/api/groups/enrollments"
+                | "/api/groups/remove" => {
                     if !grant.is_admin() || !grant.can_read() {
                         return Err(Error::Forbidden);
                     }
                     memorization::group_write(&tx, path, &input).await?
                 }
                 "/api/points/manual" | "/api/points/cst" if grant.can_read() => {
-                    memorization::points_write(&tx, path, &subject, &grant, &input).await?
+                    memorization::points_write(&tx, path, subject, &grant, &input).await?
                 }
                 "/api/memorization/record" | "/api/memorization/correct" if grant.can_read() => {
-                    memorization::write(&tx, path, &subject, &grant, &input).await?
+                    memorization::write(&tx, path, subject, &grant, &input).await?
                 }
                 "/api/events/correct" => ledger_writes::correct(&tx, &grant, input).await?,
                 "/api/student/update" => {
@@ -966,23 +1272,48 @@ async fn authorized(
                 "/api/student/sync" => {
                     let result = match input["operation"]["kind"].as_str() {
                         Some("note") => {
-                            student_writes::sync_note(&tx, &subject, &grant, &input).await?
+                            student_writes::sync_note(&tx, subject, &grant, &input).await?
                         }
                         Some("contact") => {
-                            student_writes::sync_contact(&tx, &subject, &grant, &input).await?
+                            student_writes::sync_contact(&tx, subject, &grant, &input).await?
                         }
                         Some("profile-v1") => {
-                            student_writes::sync_profile(&tx, &subject, &grant, &input).await?
+                            student_writes::sync_profile(&tx, subject, &grant, &input).await?
                         }
                         _ => return Err(Error::Invalid),
                     };
                     result.ok_or(Error::Invalid)?
                 }
-                _ => ledger_writes::apply(&tx, path, &subject, &grant, input).await?,
+                _ => ledger_writes::apply(&tx, path, subject, &grant, input).await?,
             }
         }
         _ => return Err(Error::Forbidden),
     };
+    if workspace_write {
+        response["workspaceSaved"] = json!(true);
+    }
+    // Send the revision to chain local edits made before this readback.
+    if workspace_write
+        && response.get("revision").is_none()
+        && matches!(
+            path,
+            "/api/admin/students"
+                | "/api/admin/students/enroll"
+                | "/api/admin/students/attendance"
+                | "/api/admin/courses"
+                | "/api/admin/courses/status"
+                | "/api/admin/enrollments/membership"
+                | "/api/groups/enrollments"
+                | "/api/admin/teachers/save"
+                | "/api/groups/save"
+        )
+    {
+        let revision: String = tx
+            .query_one("SELECT txid_current()::text", &[])
+            .await?
+            .get(0);
+        response["revision"] = json!(revision);
+    }
     tx.commit().await?;
     let mut response = json_reply(StatusCode::OK, response);
     if let Some(tag) = validator {
@@ -1021,5 +1352,15 @@ mod snapshot_encoding_tests {
         assert!(!accepts_gzip(&headers));
         headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("*;q=0.5"));
         assert!(accepts_gzip(&headers));
+        headers.append(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("GZIP;q=0"),
+        );
+        assert!(!accepts_gzip(&headers));
+        headers.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("gzip;q=1;q=0.5, *;q=1"),
+        );
+        assert!(!accepts_gzip(&headers));
     }
 }

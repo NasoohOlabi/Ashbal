@@ -1,3 +1,6 @@
+import { whatsAppPages } from './whatsAppPages'
+import { CopyViewLink } from './CopyViewLink'
+import { Community } from './Community'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { WorkspaceSectionLinks } from './WorkspaceSections'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
@@ -8,6 +11,7 @@ import { RowActions } from './RowActions'
 import { TableControls, TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Switch } from '@base-ui/react/switch'
 import { pointerIntersection } from '@dnd-kit/collision'
 import { Accessibility } from '@dnd-kit/dom'
 import {
@@ -22,10 +26,13 @@ import { useAdminBoardReplica } from './useRoleReplica'
 import {
   ArrowRightLeft,
   Check,
+  ChevronDown,
+  Search,
   Download,
   GripVertical,
   History,
   ListOrdered,
+  MessageCircle,
   Lock,
   LockOpen,
   Pencil,
@@ -34,17 +41,35 @@ import {
   UsersRound,
   UserRoundCog,
 } from 'lucide-react'
-import { neonAdminBoardSchema, type Course, type Enrollment } from '../shared/neon'
+import {
+  courseDefaultSchema,
+  neonAdminBoardSchema,
+  type Course,
+  type Enrollment,
+} from '../shared/neon'
 import type { CachedAccess } from './offlineAccess'
 import { CourseExportDialog } from './CourseExportDialog'
 import { projectEvents, type Attendance } from '../shared/ledger'
-import { newEditVersion } from './accountRequest'
-import { getNotebookView, request } from './neon'
-import { useLanguage } from './useLanguage'
+import { effectiveAttendance } from '../shared/effectiveAttendance'
+import { catalogEdit, CatalogRevisions } from './accountRequest'
+import { getNotebookView, request, type NotebookView } from './neon'
+import { useStaffReplica } from './staffReplicaContext'
 import {
+  getSavedViews,
+  getStoredNotebook,
+  listPendingAttendance,
+  snapshotKey,
+} from './offlineAttendanceStore'
+import { summaryAttendance } from './notebookSummary'
+import { projectWorkspaceEvents } from './workspaceProjection'
+import { useLanguage } from './useLanguage'
+import { useWorkspaceToast } from './useWorkspaceToast'
+import {
+  backToSettings,
   courseListBack,
   openChildView,
   queryHref,
+  replaceWorkspaceView,
   returnToParent,
   setQuery,
   useQueryState,
@@ -52,14 +77,19 @@ import {
 } from './queryState'
 import { CourseMemorization } from './Memorization'
 import { CoursePoints } from './CoursePoints'
-import { studentDisplayName, withNameQualifier } from './studentSearch'
+import { studentDisplayName, studentNameColumns } from './studentSearch'
+import { instructorLabels } from './instructorLabels'
 import { createStudentSearch } from './rankedStudentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { RosterGroups } from './RosterGroups'
+import { workspaceChangeSchema } from '../shared/workspaceEdits'
+import { useWorkspaceEdits } from './useWorkspaceEdits'
+import { useRecordDraft } from './useRecordDraft'
+import { useCourseGroups, groupEditOptions } from './useCourseGroups'
 
 type Board = ReturnType<typeof neonAdminBoardSchema.parse>
-
-type Draft = { id?: string; teacherId?: string }
+const courseDefaultPath = '/api/admin/courses/default'
+const unassignedGroup = 'unassigned'
 
 type GroupMoveMember = {
   name: string
@@ -199,9 +229,20 @@ function CourseGroups({
   }
 
   const unassigned = ar ? 'غير معيّن' : 'Unassigned'
+  // The roster list can omit administrators who have no assigned students.
+  const profiles = new Map(board.teachers.map(({ teacherId, name }) => [teacherId, name]))
+  for (const profile of board.teacherDirectory) {
+    if (profile.role === 'administrator') profiles.set(profile.teacherId, profile.name)
+  }
+  const staff = board.accounts.flatMap(({ teacherId, role }) => {
+    if (!teacherId || (role !== 'teacher' && role !== 'administrator')) return []
+    const name = profiles.get(teacherId)
+    return name ? [{ id: teacherId, name, role }] : []
+  })
+  const labels = instructorLabels(staff, ar)
   const groups = new Map<Enrollment['teacherId'], CourseGroup>()
-  for (const teacher of board.teachers)
-    groups.set(teacher.teacherId, { name: teacher.name, members: [] })
+  for (const [teacherId, name] of profiles)
+    groups.set(teacherId, { name: labels.get(teacherId) ?? name, members: [] })
   groups.set(null, { name: unassigned, members: [] })
   const activeByStudent = new Map(
     enrollments.filter((entry) => entry.active).map((entry) => [entry.studentId, entry]),
@@ -220,10 +261,9 @@ function CourseGroups({
     })
     groups.set(entry.teacherId, group)
   }
-  const destinations = [
-    ...board.teachers.map(({ teacherId, name }) => ({ teacherId, name })),
-    { teacherId: null, name: unassigned },
-  ]
+  const destinations = [...groups].flatMap(([teacherId, group]) =>
+    teacherId === null || labels.has(teacherId) ? [{ teacherId, name: group.name }] : [],
+  )
   const visibleGroups = [...groups].filter(
     ([teacherId, group]) => !teacherId || group.members.length,
   )
@@ -304,36 +344,46 @@ function CourseForm({
   course?: Course
   ar: boolean
   busy: boolean
-  submit: (id: string, name: string, requiresEnrollment: boolean) => Promise<void>
+  submit: (
+    values: Pick<Course, 'id' | 'name' | 'requiresEnrollment' | 'pointsEnabled'>,
+    revision?: string,
+  ) => Promise<void>
 }) {
   const [id] = useState(() => course?.id ?? crypto.randomUUID())
+  const [{ name, pointsEnabled, requiresEnrollment, revision }, change] = useRecordDraft({
+    name: course?.name ?? '',
+    pointsEnabled: course?.pointsEnabled !== false,
+    requiresEnrollment: course?.requiresEnrollment !== false,
+    revision: course?.revision,
+  })
+  const pointsLabel = ar ? 'إظهار النقاط والواجبات' : 'Show points and homework'
   return (
     <form
-      className="flex flex-wrap items-end gap-3"
+      className="course-form grid gap-5"
       onSubmit={(event) => {
         event.preventDefault()
-        const form = new FormData(event.currentTarget)
-        const name = form.get('name')
-        if (typeof name === 'string')
-          void submit(id, name, form.get('enrollmentMode') !== 'automatic')
+        void submit({ id, name, requiresEnrollment, pointsEnabled }, revision)
       }}
     >
       <label>
         {ar ? 'اسم الدورة' : 'Course name'}
         <input
+          placeholder={ar ? 'مثلاً شتاء ٢٠٢٦' : 'e.g. Winter 2026'}
           name="name"
           autoComplete="off"
           data-protonpass-ignore="true"
           required
           maxLength={200}
-          defaultValue={course?.name ?? ''}
+          value={name}
+          onChange={(event) => change({ name: event.target.value })}
         />
       </label>
-      <label>
+      <label className="min-w-0">
         {ar ? 'طريقة التسجيل' : 'Enrollment mode'}
         <select
           name="enrollmentMode"
-          defaultValue={course?.requiresEnrollment === false ? 'automatic' : 'manual'}
+          value={requiresEnrollment ? 'manual' : 'automatic'}
+          onChange={(event) => change({ requiresEnrollment: event.target.value !== 'automatic' })}
         >
           <option value="manual">{ar ? 'تسجيل يدوي' : 'Manual enrollment'}</option>
           <option value="automatic">
@@ -341,14 +391,32 @@ function CourseForm({
           </option>
         </select>
         <span className="muted block text-sm">
-          {ar
-            ? 'في الوضع التلقائي، يُسجّل الطالب عند حفظ أول سجل له في الدورة.'
-            : 'Automatically enroll a student when their first course record is saved.'}
+          {requiresEnrollment
+            ? ar
+              ? 'يجب أن يسجّل المسؤول الطالب في الدورة قبل إضافة أي سجل له.'
+              : 'An administrator must enroll the student before you can add course records.'
+            : ar
+              ? 'يُسجّل الطالب تلقائيًا عند حفظ أول سجل له في الدورة.'
+              : 'Saving the first course record automatically enrolls the student.'}
         </span>
       </label>
-      <button className="primary" disabled={busy}>
-        {ar ? 'حفظ الدورة' : 'Save course'}
-      </button>
+      <div className="col-span-full flex flex-wrap items-center justify-between gap-3 border-t border-[#e8e4d4] pt-4">
+        <Switch.Root
+          aria-label={pointsLabel}
+          checked={pointsEnabled}
+          onCheckedChange={(pointsEnabled) => change({ pointsEnabled })}
+          disabled={busy}
+          className="group inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-start focus-visible:outline-2 focus-visible:outline-offset-2 data-disabled:cursor-default data-disabled:opacity-50"
+        >
+          <span className="flex h-5 w-9 shrink-0 items-center justify-start rounded-full bg-[#868169] p-0.5 group-data-checked:justify-end group-data-checked:bg-[#625d30]">
+            <Switch.Thumb className="size-4 rounded-full bg-white" />
+          </span>
+          {pointsLabel}
+        </Switch.Root>
+        <button className="primary max-sm:w-full" disabled={busy}>
+          {ar ? 'حفظ الدورة' : 'Save course'}
+        </button>
+      </div>
     </form>
   )
 }
@@ -358,22 +426,33 @@ type CoursePageSection = CourseSection | 'group-assignments'
 export const dawnCourseName = 'رجال الفجر'
 
 function CourseSections({
-  courseId,
+  course,
   ar,
   current,
 }: {
-  courseId: string
+  course: Pick<Course, 'id' | 'pointsEnabled'>
   ar: boolean
   current: CoursePageSection
 }) {
+  const { rosterGroupView } = useQueryState()
+  const levels =
+    current === 'group-assignments'
+      ? 1
+      : current === 'groups' && rosterGroupView !== 'list'
+        ? ['teacher', 'transfer', 'remove'].includes(rosterGroupView)
+          ? 2
+          : 1
+        : 0
   const sections = [
     {
       id: 'students',
+      short: ar ? 'طلاب' : 'Roster',
       label: ar ? 'الطلاب' : 'Students',
       accessible: ar ? 'إدارة طلاب الدورة' : 'Manage course students',
     },
     {
       id: 'groups',
+      short: ar ? 'فرق' : 'Groups',
       label: ar ? '\u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0627\u062a' : 'Groups',
       accessible: ar
         ? '\u0625\u062f\u0627\u0631\u0629 \u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0627\u062a'
@@ -381,45 +460,69 @@ function CourseSections({
     },
     {
       id: 'points',
+      short: ar ? 'نقاط' : 'Points',
       label: ar ? 'النقاط' : 'Points',
       accessible: ar ? 'نقاط الدورة' : 'Course points',
     },
     {
+      id: 'homework',
+      short: ar ? 'واجبات' : 'Tasks',
+      label: ar ? 'الواجبات' : 'Homework',
+      accessible: ar ? 'واجبات الدورة' : 'Course homework',
+    },
+    {
       id: 'history',
+      short: ar ? 'سجل' : 'Log',
       label: ar ? 'السجل' : 'History',
       accessible: ar ? 'سجل الدورة' : 'Course history',
     },
     {
       id: 'memorization',
+      short: ar ? 'حفظ' : 'Pages',
       label: ar ? 'الحفظ' : 'Memorization',
       accessible: ar ? 'حفظ الدورة' : 'Course memorization',
     },
   ] as const
+  const visibleSections = sections.filter(
+    ({ id }) =>
+      course.pointsEnabled !== false ||
+      (id !== 'points' && id !== 'memorization' && id !== 'homework'),
+  )
   return (
     <WorkspaceSectionLinks
       ar={ar}
       label={ar ? 'أقسام الدورة' : 'Course sections'}
       className="course-sections"
       current={current === 'group-assignments' ? 'groups' : current}
-      sections={sections.map(({ id, label, accessible }) => ({
+      sections={visibleSections.map(({ id, label, accessible, short }) => ({
         id,
         accessible,
-        label:
-          id === 'memorization' && !ar ? (
-            <>
-              <span className="course-sections-full-label">{label}</span>
-              <span className="course-sections-short-label">Pages</span>
-            </>
-          ) : (
-            label
-          ),
-        href: `?${new URLSearchParams({ page: 'app', view: 'courses', course: courseId, courseView: id })}`,
+        label: (
+          <>
+            <span className="course-sections-full-label">{label}</span>
+            <span className="course-sections-short-label">{short}</span>
+          </>
+        ),
+        href: `?${new URLSearchParams(
+          id === 'homework'
+            ? { page: 'app', view: 'homework', course: course.id, homeworkView: 'summary' }
+            : { page: 'app', view: 'courses', course: course.id, courseView: id },
+        )}`,
         navigate: () => {
+          if (id === 'homework') {
+            openChildView({
+              view: 'homework',
+              course: course.id,
+              homeworkView: 'summary',
+              student: '',
+            })
+            return
+          }
           if (current !== id)
-            setQuery(
+            replaceWorkspaceView(
               {
                 view: 'courses',
-                course: courseId,
+                course: course.id,
                 courseView: id,
                 tab: '',
                 q: '',
@@ -428,7 +531,7 @@ function CourseSections({
                 rosterGroup: '',
                 rosterGroupView: '',
               },
-              true,
+              levels,
             )
         },
       }))}
@@ -442,7 +545,7 @@ export function CoursePageHeader({
   current,
   actions,
 }: {
-  course: Pick<Course, 'id' | 'name'>
+  course: Pick<Course, 'id' | 'name' | 'pointsEnabled'>
   ar: boolean
   current: CoursePageSection
   actions?: React.ReactNode
@@ -478,7 +581,7 @@ export function CoursePageHeader({
       }
       actions={actions}
     >
-      <CourseSections courseId={course.id} ar={ar} current={current} />
+      <CourseSections course={course} ar={ar} current={current} />
     </WorkspacePageHeader>
   )
   if (course.name !== dawnCourseName) return header
@@ -490,48 +593,110 @@ export function CoursePageHeader({
   )
 }
 
+const studentBatch = 32
+
+// A course can have hundreds of rows, each with several live form controls.
+// Keep the full sorted/filtered model for search, export and bulk actions.
+// Only mount more rows as scrolling or keyboard focus approaches them.
+function MembershipRows<T extends { studentId: string }>({
+  rows,
+  children,
+}: {
+  rows: T[]
+  children: (student: T) => React.ReactNode
+}) {
+  const body = useRef<HTMLTableSectionElement>(null)
+  const [limit, setLimit] = useState(studentBatch)
+  const more = rows.length > limit && typeof IntersectionObserver !== 'undefined'
+  const last = more ? rows[limit - 1].studentId : undefined
+  useEffect(() => {
+    const row = body.current?.lastElementChild
+    if (!last || !row) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setLimit(limit + studentBatch)
+      },
+      { rootMargin: '800px 0px' },
+    )
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [last, limit])
+  return (
+    <tbody
+      ref={body}
+      onFocusCapture={(event) => {
+        if (more && event.currentTarget.lastElementChild?.contains(event.target))
+          setLimit(limit + studentBatch)
+      }}
+    >
+      {(more ? rows.slice(0, limit) : rows).map(children)}
+    </tbody>
+  )
+}
+
 export function Courses({
+  canWrite,
   userId,
   courses,
   enrollments,
   refreshAfterWrite,
-  defaultCourse,
+  personalDefault,
   chooseDefault,
   cached,
 }: {
+  canWrite: boolean
   userId: string
   courses: Course[]
   enrollments: Enrollment[]
   refreshAfterWrite: () => Promise<boolean>
-  defaultCourse: string
+  personalDefault: string
   chooseDefault: (course: string) => void
   cached?: CachedAccess
 }) {
-  const { language } = useLanguage()
+  const { language, errorMessage } = useLanguage()
   const ar = language === 'ar'
   const addStudentLabel = ar ? 'إضافة طالب جديد إلى هذه الدورة' : 'Add new student to this course'
   const query = useQueryState()
   const course = courses.find((item) => item.id === query.course)
+  const globalDefault = courses.find((item) => item.globalDefault)?.id ?? ''
   const { data: board, error: boardError, refresh: refreshBoard } = useAdminBoardReplica()
   const offline = Boolean(cached)
+  const { delivery, entries: workspaceEdits } = useWorkspaceEdits()
+  const ledger = useStaffReplica()
+  const readOnly = !canWrite || (offline && !delivery)
   const offlineRef = useRef(offline)
   useEffect(() => {
     offlineRef.current = offline
   }, [offline])
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [draftIds, setDraftIds] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved] = useState<boolean | string>(false)
+  const savedEntry = workspaceEdits.find((entry) => entry.id === saved)
   const [busy, setBusy] = useState(false)
-  const [exporting, setExporting] = useState(false)
   const exportButton = useRef<HTMLButtonElement>(null)
   const [exportData, setExportData] = useState<{
     courseId: string
-    attendance: { value: Attendance }[]
+    attendance?: { value: Attendance }[]
+    unavailable?: boolean
   } | null>(null)
   const [selected, setSelected] = useState<Record<string, string[]>>({})
-  const [bulkTeacher, setBulkTeacher] = useState('unchanged')
+  const [expandedStudent, setExpandedStudent] = useState<string | null>(null)
+  const [bulkChoice, setBulkChoice] = useState<{ courseId: string; value: string } | null>(null)
+  const [groupDrafts, setGroupDrafts] = useState<Record<string, { groupId: string | null }>>({})
+  const [groupWritesPending, setGroupWritesPending] = useState(0)
+  const waPage = whatsAppPages(ar).find((item) => item.destination === query.courseView)
+  const catalogCourseId =
+    waPage || (query.courseView === 'students' && query.studentMode !== 'books')
+      ? course?.id
+      : undefined
+  const {
+    groups: courseGroups,
+    error: catalogError,
+    refresh: refreshGroups,
+  } = useCourseGroups(userId, catalogCourseId)
   const [failedSaves, setFailedSaves] = useState<Record<string, () => void>>({})
-  const [pendingMembership, setPendingMembership] = useState<Record<string, boolean>>({})
+  const [pendingChecks, setPendingChecks] = useState<Record<string, boolean>>({})
+  const revisions = useRef(new CatalogRevisions())
   const writeQueue = useRef<Promise<void>>(Promise.resolve())
   const readbackQueue = useRef<Promise<void>>(Promise.resolve())
   const pendingSaves = useRef(0)
@@ -547,25 +712,68 @@ export function Courses({
     saveKey?: string,
     options?: {
       refreshOnly?: boolean
-      membership?: { key: string; active: boolean }
-      edit?: ReturnType<typeof newEditVersion>
+      check?: { key: string; checked: boolean }
+      edit?: ReturnType<typeof catalogEdit>
+      feedback?: { start: () => void; written: () => void; settle: () => void }
     },
   ) {
-    const { refreshOnly = false, membership } = options ?? {}
-    if (offline) return Promise.resolve(false)
-    const edit = options?.edit ?? newEditVersion()
-    if (membership)
-      setPendingMembership((current) => ({ ...current, [membership.key]: membership.active }))
+    const { refreshOnly = false, check, feedback } = options ?? {}
+    const local = delivery && path !== courseDefaultPath
+    if (readOnly || (offline && !local)) return Promise.resolve(false)
+    let edit =
+      options?.edit ??
+      (typeof path === 'string'
+        ? catalogEdit(body, path.startsWith('/api/admin/courses') ? courses : enrollments)
+        : undefined)
+    if (check) setPendingChecks((current) => ({ ...current, [check.key]: check.checked }))
+    feedback?.start()
+    let writing = Boolean(feedback)
+    const finishWrite = () => {
+      if (!writing) return
+      writing = false
+      feedback?.written()
+    }
     pendingSaves.current += 1
     setBusy(true)
+    let pendingId: string | undefined
     const write = writeQueue.current.then(async () => {
-      if (offlineRef.current)
+      if (offlineRef.current && !local)
         throw new Error(
           ar
             ? `اتصل ب${courseNameAr} لحفظ تغييرات الدورة.`
             : `Connect to the ${courseNameEn} to save course changes.`,
         )
-      if (!refreshOnly) await request(path, userId, body, true, edit)
+      if (!refreshOnly) {
+        if (delivery && local) {
+          const change = workspaceChangeSchema.parse({ path, body })
+          const options =
+            change.path === '/api/groups/enrollments'
+              ? groupEditOptions(
+                  change.body.studentIds.flatMap((id) => courseEntriesByStudent.get(id) ?? []),
+                  courseGroups?.find((group) => group.id === change.body.groupId),
+                )
+              : {
+                  base: edit?.base,
+                  partialBase: edit?.partialBase,
+                  create:
+                    (change.path === '/api/admin/courses' &&
+                      !courses.some((row) => row.id === change.body.id)) ||
+                    (change.path === '/api/admin/enrollments/membership' &&
+                      !enrollments.some((row) => row.id === change.body.id)),
+                }
+          pendingId = await delivery.save(change, options)
+        } else if (edit) {
+          if (!options?.edit) edit = revisions.current.advance(edit)
+          const result = await request(path, userId, body, true, edit)
+          if (
+            path === '/api/admin/enrollments/assignment' ||
+            path === '/api/admin/enrollments/materials'
+          )
+            revisions.current.acknowledge(edit, result)
+          if (path === courseDefaultPath) courseDefaultSchema.parse(result)
+        }
+      }
+      finishWrite()
     })
     writeQueue.current = write.catch(() => undefined)
     const operation = readbackQueue.current.then(async () => {
@@ -581,13 +789,15 @@ export function Courses({
       try {
         await write
         writeSucceeded = true
-        if (path === '/api/admin/courses/status') {
+        if (!local && path === '/api/admin/courses/status') {
           await refreshBoard()
         }
-        if (!(await refreshAfterWrite()) && saveKey)
-          throw new Error('Could not refresh student changes')
+        if (!local && !(await refreshAfterWrite())) {
+          if (path === courseDefaultPath) throw new Error('Could not refresh the global default.')
+          if (saveKey) throw new Error('Could not refresh student changes')
+        }
         onSuccess?.()
-        setSaved(true)
+        setSaved(pendingId ?? true)
         return true
       } catch (cause) {
         if (saveKey)
@@ -595,18 +805,20 @@ export function Courses({
             ...current,
             [saveKey]: () =>
               void submit(path, body, onSuccess, saveKey, {
+                ...options,
                 refreshOnly: writeSucceeded,
-                membership,
                 edit,
               }),
           }))
-        else setError(cause instanceof Error ? cause.message : 'Save failed')
+        else setError(errorMessage(cause instanceof Error ? cause.message : 'Save failed'))
         return false
       } finally {
-        if (membership)
-          setPendingMembership((current) => {
+        finishWrite()
+        feedback?.settle()
+        if (check)
+          setPendingChecks((current) => {
             const next = { ...current }
-            delete next[membership.key]
+            delete next[check.key]
             return next
           })
         pendingSaves.current -= 1
@@ -616,14 +828,50 @@ export function Courses({
     readbackQueue.current = operation.then(() => undefined)
     return operation
   }
+  function assignCourseGroup(
+    courseId: string,
+    studentIds: string[],
+    groupId: string | null,
+    kind: 'single' | 'bulk',
+    onSuccess?: () => void,
+  ) {
+    const draft = { groupId }
+    const keys = studentIds.map((studentId) => `${courseId}:${studentId}`)
+    return submit(
+      '/api/groups/enrollments',
+      { courseId, studentIds, groupId },
+      onSuccess,
+      `course-group:${courseId}:${kind}`,
+      {
+        feedback: {
+          start: () => {
+            setGroupWritesPending((count) => count + 1)
+            setGroupDrafts((current) => ({
+              ...current,
+              ...Object.fromEntries(keys.map((key) => [key, draft])),
+            }))
+          },
+          written: () => setGroupWritesPending((count) => count - 1),
+          settle: () =>
+            setGroupDrafts((current) => {
+              const next = { ...current }
+              for (const key of keys) {
+                if (next[key] === draft) delete next[key]
+              }
+              return next
+            }),
+        },
+      },
+    )
+  }
   const go = (courseView: string, courseId = query.course) =>
-    setQuery({ courseView, course: courseId, q: '', group: '', student: '' }, true)
+    openChildView({ courseView, course: courseId, q: '', group: '', student: '' })
   function navigateGroups(mode: RosterGroupView, id = query.rosterGroup) {
     const values = {
       rosterGroupView: mode === 'list' ? '' : mode,
       rosterGroup: mode === 'list' || mode === 'new' ? '' : id,
     }
-    if (mode === 'list' && query.rosterGroupView === 'remove') setQuery(values)
+    if (mode === 'list' && query.rosterGroupView === 'remove') returnToParent(values, 2)
     else if (mode === 'list') returnToParent(values)
     else if (mode === 'group' && ['teacher', 'transfer', 'remove'].includes(query.rosterGroupView))
       returnToParent(values)
@@ -631,22 +879,52 @@ export function Courses({
     else openChildView(values)
   }
   const back = courseListBack(ar, { clearStudentFilters: true })
+  const notify = useWorkspaceToast()
   const courseEntries = enrollments.filter((item) => item.courseId === query.course)
+  const courseEntriesByStudent = new Map(courseEntries.map((entry) => [entry.studentId, entry]))
+  const courseGroupsById = new Map(courseGroups?.map((group) => [group.id, group.name]))
   const exportLabel = ar ? 'تصدير Excel' : 'Export Excel'
-  async function openExport(courseId: string) {
-    setExporting(true)
-    setError('')
+  async function loadExportAttendance(courseId: string) {
+    const key = snapshotKey(userId)
+    const scope = { kind: 'summary', course: courseId } as const
     try {
-      const snapshot = await getNotebookView(userId, { kind: 'summary', course: courseId })
-      const attendance =
-        snapshot.focus?.kind === 'summary'
-          ? snapshot.focus.summary.attendance
-          : projectEvents(snapshot.events).attendance
-      setExportData({ courseId, attendance })
+      let records
+      if (ledger.loaded && !ledger.focus) {
+        records = projectEvents(ledger.events).attendance
+      } else {
+        const saved = await getSavedViews(userId, key, scope).catch(() => null)
+        // A catalog-only restart still has the full notebook on disk.
+        // Load it only when the user requests the attendance sheet.
+        const snapshot: NotebookView =
+          saved?.view ??
+          (saved &&
+            (await getStoredNotebook(key, saved.largeNotebook).catch(() => null))?.notebook) ??
+          (await getNotebookView(userId, scope))
+        const pending = await listPendingAttendance(userId)
+        const events = projectWorkspaceEvents(
+          snapshot.events,
+          workspaceEdits,
+          snapshot.teacher.name,
+        )
+        const ids = new Set(events.map((event) => event.id))
+        const projected = projectEvents([
+          ...events,
+          ...pending.map((item) => item.event).filter((event) => !ids.has(event.id)),
+        ])
+        records =
+          snapshot.focus?.kind === 'summary'
+            ? summaryAttendance(snapshot.focus.summary, projected.attendanceVersions)
+            : projected.attendance
+      }
+      if (key !== snapshotKey(userId)) return
+      const attendance = effectiveAttendance(records, courseEntries, board?.students ?? [])
+      setExportData((current) =>
+        current?.courseId === courseId ? { courseId, attendance } : current,
+      )
     } catch {
-      setError(ar ? 'تعذر تحميل بيانات التصدير.' : 'Could not load export data.')
-    } finally {
-      setExporting(false)
+      setExportData((current) =>
+        current?.courseId === courseId ? { courseId, unavailable: true } : current,
+      )
     }
   }
   const searchStudents = useMemo(
@@ -680,28 +958,27 @@ export function Courses({
     {
       id: 'first',
       label: ar ? 'الاسم الأول' : 'First name',
-      value: (s) => s.firstName,
       filterMode: 'studentName',
+      value: (s) => studentNameColumns(s).first,
     },
     {
       id: 'last',
       filterMode: 'studentName',
       label: ar ? 'اسم العائلة' : 'Last name',
-      value: (s) => withNameQualifier(s.lastName, s.nameQualifier),
+      value: (s) => studentNameColumns(s).last,
     },
     {
       id: 'groupName',
-      label: ar ? 'اسم المجموعة' : 'Group name',
+      label: ar ? 'مجموعة سجل الطلاب' : 'Roster group',
       value: (s) => s.groupName ?? '',
     },
     {
-      id: 'teacher',
-      label: ar ? 'المعلم' : 'Teacher',
+      id: 'courseGroup',
+      label: ar ? 'مجموعة الدورة' : 'Course group',
       value: (s) => {
-        const teacherId =
-          drafts[`${course?.id}:${s.studentId}`]?.teacherId ??
-          courseEntries.find((entry) => entry.studentId === s.studentId)?.teacherId
-        return board?.teachers.find((teacher) => teacher.teacherId === teacherId)?.name ?? ''
+        const draft = groupDrafts[`${course?.id}:${s.studentId}`]
+        const id = draft ? draft.groupId : courseEntriesByStudent.get(s.studentId)?.groupId
+        return courseGroupsById.get(id ?? '') ?? ''
       },
     },
     {
@@ -709,20 +986,14 @@ export function Courses({
       choices: ar ? ['نعم', 'لا'] : ['Yes', 'No'],
       label: ar ? 'مسجل' : 'Enrolled',
       value: (s) =>
-        courseEntries.find((entry) => entry.studentId === s.studentId)?.active
-          ? ar
-            ? 'نعم'
-            : 'Yes'
-          : ar
-            ? 'لا'
-            : 'No',
+        courseEntriesByStudent.get(s.studentId)?.active ? (ar ? 'نعم' : 'Yes') : ar ? 'لا' : 'No',
     },
     ...materials.map(({ item, label, date }) => ({
       id: item,
       label,
       choices: ar ? ['نعم', 'لا'] : ['Yes', 'No'],
       value: (s: (typeof matching)[number]) => {
-        const received = courseEntries.find((entry) => entry.studentId === s.studentId)?.[date]
+        const received = courseEntriesByStudent.get(s.studentId)?.[date]
         return received ? (ar ? 'نعم' : 'Yes') : ar ? 'لا' : 'No'
       },
     })),
@@ -742,14 +1013,22 @@ export function Courses({
     if (membershipQuery.trim())
       membershipLearning.observe(membershipTable.rows.map(({ studentId }) => studentId))
   })
-  const selectedIds = selected[course?.id ?? ''] ?? []
-  const visibleIds = membershipTable.rows.flatMap((student) => {
-    const entry = courseEntries.find(
-      (item) => item.studentId === student.studentId && item.active && !item.provisional,
-    )
-    return entry ? [entry.id] : []
-  })
-  const retries = Object.values(failedSaves)
+  const canAssignGroup = (studentId: string) => {
+    const entry = courseEntriesByStudent.get(studentId)
+    return entry?.active && !entry.provisional
+  }
+  const selectedIds = (selected[course?.id ?? ''] ?? []).filter(canAssignGroup)
+  const visibleIds = membershipTable.rows.map(({ studentId }) => studentId).filter(canAssignGroup)
+  const bulkGroup = bulkChoice && bulkChoice.courseId === course?.id ? bulkChoice.value : ''
+  const bulkGroupAvailable = bulkGroup === unassignedGroup || courseGroupsById.has(bulkGroup)
+  const bulkGroupSaveKey = `course-group:${course?.id}:bulk`
+  const singleGroupSaveKey = `course-group:${course?.id}:single`
+  const retryGroupKey = failedSaves[singleGroupSaveKey] ? singleGroupSaveKey : bulkGroupSaveKey
+  const retryGroupSave = failedSaves[retryGroupKey]
+  const retries = Object.entries(failedSaves)
+    .filter(([key]) => !key.startsWith('course-group:'))
+    .map(([, retry]) => retry)
+  const noGroup = ar ? 'بلا مجموعة' : 'No group'
   const courseView = query.courseView
   const groupsList = courseView === 'groups' && query.rosterGroupView === 'list'
   const courseHeader =
@@ -767,14 +1046,15 @@ export function Courses({
           courseView === 'students' ? (
             <div className="table-toolbar-actions">
               <TableControls model={membershipTable} />
+              <CopyViewLink />
               <button
                 ref={exportButton}
                 type="button"
                 className="secondary icon-button"
                 aria-label={exportLabel}
                 title={exportLabel}
-                disabled={!board || offline || exporting}
-                onClick={() => void openExport(course.id)}
+                disabled={!board}
+                onClick={() => setExportData({ courseId: course.id })}
               >
                 <Download size={18} aria-hidden="true" />
               </button>
@@ -784,7 +1064,7 @@ export function Courses({
               type="button"
               className="primary icon-button"
               onClick={() => navigateGroups('new')}
-              disabled={!board || offline}
+              disabled={!board || readOnly}
               aria-label={ar ? 'إضافة مجموعة' : 'Add group'}
               title={ar ? 'إضافة مجموعة' : 'Add group'}
             >
@@ -796,28 +1076,43 @@ export function Courses({
     ) : null
   const dawnHeader = course?.name === dawnCourseName ? courseHeader : null
   const panel = (
-    <section className="panel space-y-5">
+    <section
+      className={`panel space-y-5 ${
+        query.courseView === 'create' || query.courseView === 'edit'
+          ? 'mx-auto w-full max-w-xl'
+          : ''
+      }`}
+    >
       <div className="course-save-status" role="status">
-        {saved && (
-          <span className="flex items-center gap-2 rounded-lg bg-[var(--dark-active,#004d57)] px-4 py-2.5 text-sm font-medium text-white shadow-lg">
+        {saved && savedEntry?.state !== 'review' && (
+          <span className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium text-white shadow-lg">
             <Check aria-hidden="true" size={18} />
-            {ar ? 'تم الحفظ' : 'Saved'}
+            {savedEntry?.state === 'pending'
+              ? ar
+                ? 'حُفظت على جهازك. المزامنة قيد الانتظار.'
+                : 'Saved on this device. Waiting to sync.'
+              : ar
+                ? 'تم الحفظ'
+                : 'Saved'}
           </span>
         )}
       </div>
       {!query.courseView && (
         <TableToolbar model={courses.length ? courseTable : undefined}>
-          <h1 className="title">{ar ? 'الدورات' : 'Courses'}</h1>
+          <div className="workspace-page-context">
+            <WorkspaceBackButton {...backToSettings(ar)} />
+            <h1 className="title">{ar ? 'الدورات' : 'Courses'}</h1>
+          </div>
         </TableToolbar>
       )}
-      {cached?.offline && (
+      {cached?.offline && query.courseView !== 'points' && !delivery && (
         <p role="status">
           {ar
-            ? `اتصل ب${courseNameAr} لعرض نقاط الدورة وحفظ التغييرات.`
-            : `Connect to the ${courseNameEn} to view course points and save changes.`}
+            ? `اتصل ب${courseNameAr} لحفظ تغييرات الدورة.`
+            : `Connect to the ${courseNameEn} to save course changes.`}
         </p>
       )}
-      {(error || boardError) && <p role="alert">{error || boardError}</p>}
+      {(error || (!board && boardError)) && <p role="alert">{error || boardError}</p>}
       {retries.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
           <p role="alert">
@@ -825,7 +1120,7 @@ export function Courses({
           </p>
           <button
             className="secondary"
-            disabled={busy || offline}
+            disabled={busy || readOnly}
             onClick={() => retries.forEach((retry) => retry())}
           >
             {ar ? 'إعادة المحاولة' : 'Retry'}
@@ -869,7 +1164,7 @@ export function Courses({
                         >
                           <bdi>{item.name}</bdi>
                         </a>
-                        {item.id === defaultCourse && (
+                        {item.id === personalDefault && (
                           <span className="course-current">
                             {ar ? 'الدورة الحالية' : 'Current course'}
                           </span>
@@ -885,7 +1180,7 @@ export function Courses({
                           ar={ar}
                           inlineIcons
                           actions={[
-                            ...(item.id === defaultCourse
+                            ...(item.id === personalDefault
                               ? []
                               : [
                                   {
@@ -907,11 +1202,15 @@ export function Courses({
                               icon: UserRoundCog,
                               onClick: () => go('groups', item.id),
                             },
-                            {
-                              label: ar ? 'النقاط' : 'Points',
-                              icon: ListOrdered,
-                              onClick: () => go('points', item.id),
-                            },
+                            ...(item.pointsEnabled === false
+                              ? []
+                              : [
+                                  {
+                                    label: ar ? 'النقاط' : 'Points',
+                                    icon: ListOrdered,
+                                    onClick: () => go('points', item.id),
+                                  },
+                                ]),
                             {
                               label: ar ? 'السجل' : 'History',
                               icon: History,
@@ -931,7 +1230,7 @@ export function Courses({
                                   ? 'إعادة فتح الدورة'
                                   : 'Reopen course',
                               icon: item.open ? Lock : LockOpen,
-                              disabled: busy || offline,
+                              disabled: busy || readOnly,
                               onClick: () =>
                                 void submit('/api/admin/courses/status', {
                                   id: item.id,
@@ -945,6 +1244,53 @@ export function Courses({
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {courses.length > 0 && (
+            <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
+              <div className="grid min-w-0 gap-1.5">
+                <label htmlFor="my-default-course">{ar ? 'دورتي الافتراضية' : 'My default'}</label>
+                <select
+                  id="my-default-course"
+                  className="w-full min-w-0"
+                  value={personalDefault}
+                  onChange={(event) => chooseDefault(event.target.value)}
+                >
+                  <option value="">
+                    {ar ? 'استخدام الدورة الافتراضية للجميع' : 'Use global default'}
+                  </option>
+                  {courses
+                    .filter((item) => item.open || item.id === personalDefault)
+                    .map((item) => (
+                      <option key={item.id} value={item.id} dir="auto">
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="grid min-w-0 gap-1.5">
+                <label htmlFor="global-default-course">
+                  {ar ? 'الدورة الافتراضية للجميع' : 'Global default'}
+                </label>
+                <select
+                  id="global-default-course"
+                  className="w-full min-w-0"
+                  value={globalDefault}
+                  disabled={busy || readOnly || offline}
+                  onChange={(event) =>
+                    void submit(courseDefaultPath, { courseId: event.target.value || null })
+                  }
+                >
+                  <option value="">{ar ? 'بلا دورة افتراضية للجميع' : 'No global default'}</option>
+                  {courses
+                    .filter((item) => item.open || item.id === globalDefault)
+                    .map((item) => (
+                      <option key={item.id} value={item.id} dir="auto" disabled={!item.open}>
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
             </div>
           )}
         </>
@@ -967,14 +1313,73 @@ export function Courses({
             key={query.courseView === 'create' ? 'create' : course?.id}
             course={query.courseView === 'edit' ? course : undefined}
             ar={ar}
-            busy={busy || offline}
-            submit={async (id, name, requiresEnrollment) => {
-              if (await submit('/api/admin/courses', { id, name, requiresEnrollment })) go('', '')
+            busy={busy || readOnly}
+            submit={async (values, revision) => {
+              const source = window.location.search
+              if (
+                !(await submit('/api/admin/courses', values, undefined, undefined, {
+                  edit: catalogEdit(values, [{ id: values.id, revision }]),
+                })) ||
+                window.location.search !== source
+              )
+                return
+              if (query.settingsSection === 'hub')
+                notify({ kind: 'success', message: ar ? 'تم الحفظ' : 'Saved' })
+              back.onClick()
             }}
           />
         </>
       )}
-      {query.courseView && query.courseView !== 'create' && !course && (
+      {waPage && (
+        <div className="wa-page">
+          <WorkspacePageHeader
+            title={(ar ? 'واتساب · ' : 'WhatsApp · ') + waPage.label}
+            parent={<WorkspaceBackButton {...back} />}
+          />
+          {offline || !canWrite ? (
+            <p role="status">
+              {ar
+                ? 'يلزم اتصال بالإنترنت وصلاحية الإدارة.'
+                : 'An online administrator is required.'}
+            </p>
+          ) : (
+            <>
+              <label className="wa-course">
+                {ar ? 'الدورة' : 'Course'}
+                <select
+                  value={course?.id ?? ''}
+                  onChange={(event) => setQuery({ course: event.target.value })}
+                >
+                  <option value="" disabled>
+                    {ar ? 'اختر الدورة' : 'Choose a course'}
+                  </option>
+                  {courses.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {course && board && (
+                <Community
+                  canSwitchCourse={courses.length > 1}
+                  page={waPage.destination}
+                  key={course.id}
+                  ar={ar}
+                  courseId={course.id}
+                  userId={userId}
+                  entries={courseEntries}
+                  students={board.students}
+                  refreshContacts={canWrite && !offline ? refreshBoard : undefined}
+                  catalog={courseGroupsById}
+                />
+              )}
+              {catalogError && <p role="alert">{catalogError}</p>}
+            </>
+          )}
+        </div>
+      )}
+      {query.courseView && query.courseView !== 'create' && !waPage && !course && (
         <WorkspacePageHeader
           title={
             ar
@@ -987,22 +1392,14 @@ export function Courses({
       {!dawnHeader && courseHeader}
       {course && query.courseView === 'memorization' && (
         <>
-          {offline ? (
-            <p role="status">
-              {ar
-                ? `اتصل ب${courseNameAr} لعرض حفظ الدورة.`
-                : `Connect to the ${courseNameEn} to view course memorization.`}
-            </p>
-          ) : (
-            <CourseMemorization
-              key={course.id}
-              courseId={course.id}
-              userId={userId}
-              onStudent={(student) =>
-                openChildView({ view: 'memorization', student, courseView: 'memorization' })
-              }
-            />
-          )}
+          <CourseMemorization
+            key={course.id}
+            courseId={course.id}
+            userId={userId}
+            onStudent={(student) =>
+              openChildView({ view: 'memorization', student, courseView: 'memorization' })
+            }
+          />
         </>
       )}
       {course && query.courseView === 'groups' && (
@@ -1020,35 +1417,31 @@ export function Courses({
               {ar ? 'تعيينات معلمي الدورة' : 'Course teacher assignments'}
             </a>
           )}
-          {offline ? (
-            <p>
-              {ar
-                ? `اتصل ب${courseNameAr} لعرض مجموعات الدورة.`
-                : `Connect to the ${courseNameEn} to view course groups.`}
-            </p>
-          ) : (
-            board && (
-              <RosterGroups
-                key={course.id}
-                userId={userId}
-                course={course}
-                groupId={query.rosterGroup}
-                mode={query.rosterGroupView}
-                onNavigate={navigateGroups}
-                onChanged={() => {
-                  void refreshBoard()
-                  void refreshAfterWrite()
-                }}
-                teachers={board.teacherDirectory.map(
-                  ({ teacherId: id, name, approvedAccess, rosterOnly }) => ({
-                    id,
-                    name,
-                    eligible: rosterOnly || approvedAccess,
-                  }),
-                )}
-                students={board.students}
-              />
-            )
+          {board && (
+            <RosterGroups
+              offline={offline}
+              readOnly={readOnly}
+              key={course.id}
+              userId={userId}
+              course={course}
+              groupId={query.rosterGroup}
+              mode={query.rosterGroupView}
+              onNavigate={navigateGroups}
+              onChanged={() => {
+                void refreshBoard()
+                void refreshAfterWrite()
+              }}
+              onEnrollmentChanged={refreshAfterWrite}
+              teachers={board.teacherDirectory.map(
+                ({ teacherId: id, name, approvedAccess, rosterOnly }) => ({
+                  id,
+                  name,
+                  eligible: rosterOnly || approvedAccess,
+                }),
+              )}
+              students={board.students}
+              enrollments={courseEntries}
+            />
           )}
         </>
       )}
@@ -1060,7 +1453,7 @@ export function Courses({
               ar={ar}
               board={board}
               enrollments={courseEntries}
-              disabled={busy || offline}
+              disabled={busy || readOnly}
               move={(id, teacherId) =>
                 void submit(
                   '/api/admin/enrollments/assignment',
@@ -1076,18 +1469,15 @@ export function Courses({
       {course && (query.courseView === 'students' || query.courseView === 'points') && (
         <>
           {query.courseView === 'points' ? (
-            <>
-              {!offline && (
-                <CoursePoints
-                  key={course.id}
-                  courseId={course.id}
-                  userId={userId}
-                  onStudent={(student) =>
-                    openChildView({ view: 'student', student, courseView: 'points' })
-                  }
-                />
-              )}
-            </>
+            <CoursePoints
+              key={`${userId}:${course.id}`}
+              courseId={course.id}
+              userId={userId}
+              offline={offline}
+              onStudent={(student) =>
+                openChildView({ view: 'student', student, courseView: 'points' })
+              }
+            />
           ) : (
             <>
               {board && exportData?.courseId === course.id && (
@@ -1095,7 +1485,10 @@ export function Courses({
                   course={course}
                   entries={courseEntries}
                   students={board.students}
-                  attendance={exportData.attendance}
+                  attendance={exportData.attendance ?? []}
+                  attendanceReady={!!exportData.attendance}
+                  unavailable={exportData.unavailable}
+                  loadAttendance={() => void loadExportAttendance(course.id)}
                   ar={ar}
                   onClose={() => {
                     setExportData(null)
@@ -1104,22 +1497,17 @@ export function Courses({
                 />
               )}
               <div className="course-student-tools flex flex-wrap items-end gap-3">
-                <label>
-                  {ar ? 'طريقة العرض' : 'View'}
-                  <select
-                    aria-label={ar ? 'عرض الطلاب' : 'Student view'}
-                    value={query.studentMode}
-                    onChange={(event) => setQuery({ studentMode: event.target.value })}
-                  >
-                    <option value="all">{ar ? 'كل الأعمدة' : 'All columns'}</option>
-                    <option value="groups">{ar ? 'المجموعات' : 'Groups'}</option>
-                    <option value="books">{ar ? 'المستلزمات' : 'Materials'}</option>
-                  </select>
-                </label>
-                <div className="flex min-w-0 flex-[1_0_10rem] items-end gap-2">
-                  <label className="min-w-0 flex-1">
-                    {ar ? 'البحث عن طالب' : 'Find a student'}
+                <div className="membership-search flex min-w-0 flex-[1_1_10rem] items-end gap-2">
+                  <label className="relative min-w-0 flex-1">
+                    <span className="sr-only">{ar ? 'البحث عن طالب' : 'Find a student'}</span>
+                    <Search
+                      className="absolute start-3 top-3.5 pointer-events-none"
+                      size={18}
+                      aria-hidden
+                    />
                     <input
+                      className="ps-10"
+                      placeholder={ar ? 'ابحث بالاسم' : 'Search by name'}
                       type="search"
                       value={query.q}
                       onChange={(event) => setQuery({ q: event.target.value })}
@@ -1128,7 +1516,7 @@ export function Courses({
                   </label>
                   <button
                     type="button"
-                    className="icon-button shrink-0"
+                    className="primary icon-button shrink-0 px-0"
                     aria-label={addStudentLabel}
                     title={addStudentLabel}
                     onClick={() => openChildView({ view: 'add-student', courseView: 'students' })}
@@ -1136,13 +1524,85 @@ export function Courses({
                     <Plus size={22} aria-hidden="true" />
                   </button>
                 </div>
+                {board && canWrite && !offline && (
+                  <button
+                    className="icon-button"
+                    aria-label={ar ? 'واتساب' : 'WhatsApp'}
+                    title={ar ? 'واتساب' : 'WhatsApp'}
+                    type="button"
+                    onClick={() => go('whatsapp-diff')}
+                  >
+                    <MessageCircle size={20} aria-hidden="true" />
+                  </button>
+                )}
+                <label>
+                  <span className="sr-only">{ar ? 'طريقة العرض' : 'View'}</span>
+                  <select
+                    aria-label={ar ? 'عرض الطلاب' : 'Student view'}
+                    value={query.studentMode}
+                    onChange={(event) => setQuery({ studentMode: event.target.value })}
+                  >
+                    <option value="all">{ar ? 'القائمة' : 'Roster'}</option>
+                    <option value="groups">{ar ? 'المجموعات' : 'Groups'}</option>
+                    <option value="books">{ar ? 'المستلزمات' : 'Materials'}</option>
+                  </select>
+                </label>
+                {query.studentMode === 'all' && (
+                  <span className="membership-heading" aria-hidden="true">
+                    {ar ? 'مسجل' : 'Enrolled'}
+                  </span>
+                )}
               </div>
+              {catalogCourseId && !courseGroups && !catalogError && (
+                <p role="status">{ar ? 'جارٍ تحميل مجموعات الدورة…' : 'Loading course groups…'}</p>
+              )}
+              {catalogCourseId && catalogError && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p role="alert">
+                    {ar ? 'تعذر تحميل مجموعات الدورة.' : 'Could not load course groups.'}
+                  </p>
+                  <button type="button" className="secondary" onClick={() => void refreshGroups()}>
+                    {ar ? 'إعادة تحميل المجموعات' : 'Reload groups'}
+                  </button>
+                </div>
+              )}
+              {retryGroupSave && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p role="alert">
+                    {ar
+                      ? 'تعذر تأكيد حفظ مجموعة الدورة.'
+                      : 'Could not confirm the course group change.'}
+                  </p>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy || readOnly}
+                    onClick={retryGroupSave}
+                  >
+                    {ar ? 'إعادة المحاولة' : 'Retry'}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      setFailedSaves((current) => {
+                        const next = { ...current }
+                        delete next[retryGroupKey]
+                        return next
+                      })
+                    }
+                  >
+                    {ar ? 'تجاهل رسالة الخطأ' : 'Dismiss error'}
+                  </button>
+                </div>
+              )}
               {query.studentMode === 'groups' && (
                 <div className="flex flex-wrap items-end gap-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       className="secondary"
-                      disabled={busy || !visibleIds.length}
+                      disabled={busy || !!retryGroupSave || !visibleIds.length}
                       onClick={() =>
                         setSelected((current) => ({
                           ...current,
@@ -1150,7 +1610,13 @@ export function Courses({
                         }))
                       }
                     >
-                      {ar ? 'تحديد الظاهرين' : 'Select visible'}
+                      {membershipTable.rows.length > studentBatch
+                        ? ar
+                          ? `تحديد كل المطابقين (${visibleIds.length})`
+                          : `Select all matches (${visibleIds.length})`
+                        : ar
+                          ? 'تحديد الظاهرين'
+                          : 'Select visible'}
                     </button>
                     <span role="status">
                       {ar ? `المحدد: ${selectedIds.length}` : `Selected: ${selectedIds.length}`}
@@ -1160,22 +1626,30 @@ export function Courses({
                     <>
                       <button
                         className="secondary"
-                        disabled={busy || !selectedIds.length}
+                        disabled={busy || !!retryGroupSave}
                         onClick={() => setSelected((current) => ({ ...current, [course.id]: [] }))}
                       >
                         {ar ? 'مسح التحديد' : 'Clear selection'}
                       </button>
-                      <label>
-                        {ar ? 'المعلم للمحدد' : 'Teacher for selected'}
+                      <label className="min-w-0 max-w-full">
+                        {ar
+                          ? 'مجموعة الدورة للطلاب المحددين'
+                          : 'Course group for selected students'}
                         <select
-                          value={bulkTeacher}
-                          onChange={(event) => setBulkTeacher(event.target.value)}
+                          className="course-student-group-select"
+                          value={bulkGroupAvailable ? bulkGroup : ''}
+                          disabled={busy || !courseGroups || !!retryGroupSave}
+                          onChange={(event) =>
+                            setBulkChoice({ courseId: course.id, value: event.target.value })
+                          }
                         >
-                          <option value="unchanged">{ar ? 'بدون تغيير' : 'Keep unchanged'}</option>
-                          <option value="none">{ar ? 'بلا معلم' : 'No teacher'}</option>
-                          {board?.teachers.map((teacher) => (
-                            <option key={teacher.teacherId} value={teacher.teacherId}>
-                              {teacher.name}
+                          <option value="">
+                            {ar ? 'اختر مجموعة الدورة' : 'Choose course group'}
+                          </option>
+                          <option value={unassignedGroup}>{noGroup}</option>
+                          {courseGroups?.map((group) => (
+                            <option key={group.id} value={group.id} dir="auto">
+                              {group.name}
                             </option>
                           ))}
                         </select>
@@ -1183,47 +1657,32 @@ export function Courses({
                       <button
                         className="primary"
                         disabled={
-                          busy || offline || !selectedIds.length || bulkTeacher === 'unchanged'
+                          busy ||
+                          !courseGroups ||
+                          !bulkGroupAvailable ||
+                          !!failedSaves[singleGroupSaveKey]
                         }
                         onClick={() => {
+                          const retryBulk = failedSaves[bulkGroupSaveKey]
+                          if (retryBulk) {
+                            retryBulk()
+                            return
+                          }
                           const ids = selectedIds
-                          const snapshot = drafts
-                          const draftKeys = courseEntries
-                            .filter((entry) => ids.includes(entry.id))
-                            .map((entry) => `${course.id}:${entry.studentId}`)
-                          void submit(
-                            '/api/admin/enrollments/assignment',
-                            {
-                              kind: 'group',
-                              courseId: course.id,
-                              ids,
-                              ...(bulkTeacher !== 'unchanged'
-                                ? { teacherId: bulkTeacher === 'none' ? null : bulkTeacher }
-                                : {}),
-                            },
+                          void assignCourseGroup(
+                            course.id,
+                            ids,
+                            bulkGroup === unassignedGroup ? null : bulkGroup,
+                            'bulk',
                             () => {
-                              setDrafts((current) =>
-                                Object.fromEntries(
-                                  Object.entries(current).map(([key, draft]) => {
-                                    if (!draftKeys.includes(key)) return [key, draft]
-                                    const next = { ...draft }
-                                    if (
-                                      bulkTeacher !== 'unchanged' &&
-                                      next.teacherId === snapshot[key]?.teacherId
-                                    )
-                                      delete next.teacherId
-                                    return [key, next]
-                                  }),
-                                ),
-                              )
                               setSelected((current) => ({
                                 ...current,
                                 [course.id]: (current[course.id] ?? []).filter(
                                   (id) => !ids.includes(id),
                                 ),
                               }))
+                              setBulkChoice((current) => (current === bulkChoice ? null : current))
                             },
-                            `group:${course.id}`,
                           )
                         }}
                       >
@@ -1240,40 +1699,23 @@ export function Courses({
                 tabIndex={0}
               >
                 <table
+                  aria-rowcount={membershipTable.rows.length + 1}
                   className={`mobile-record-table role-table course-students-table course-students-${query.studentMode}`}
                 >
                   <TableHeader model={membershipTable} />
-                  <tbody>
-                    {membershipTable.rows.map((student) => {
-                      const entry = courseEntries.find(
-                        (item) => item.studentId === student.studentId,
-                      )
+                  <MembershipRows key={course.id} rows={membershipTable.rows}>
+                    {(student) => {
+                      const entry = courseEntriesByStudent.get(student.studentId)
                       const draftKey = `${course.id}:${student.studentId}`
-                      const storedDraft = drafts[draftKey]
-                      const draft = {
-                        id: storedDraft?.id ?? entry?.id ?? '',
-                        teacherId: storedDraft?.teacherId ?? entry?.teacherId ?? '',
-                      }
-                      const clearTeacherDraft = (value: string) => {
-                        setDrafts((current) => {
-                          const stored = current[draftKey]
-                          if (!stored || stored.teacherId !== value) return current
-                          const next = { ...stored }
-                          delete next.teacherId
-                          return { ...current, [draftKey]: next }
-                        })
-                      }
+                      const groupDraft = groupDrafts[draftKey]
+                      const groupId = (groupDraft ? groupDraft.groupId : entry?.groupId) ?? ''
+                      const groupEligible = canAssignGroup(student.studentId)
                       const saveMembership = (active: boolean) => {
-                        if (!active && entry)
-                          setSelected((current) => ({
-                            ...current,
-                            [course.id]: (current[course.id] ?? []).filter((id) => id !== entry.id),
-                          }))
-                        const id = draft.id || crypto.randomUUID()
+                        const id = entry?.id ?? draftIds[draftKey] ?? crypto.randomUUID()
                         if (!entry)
-                          setDrafts((current) => ({
+                          setDraftIds((current) => ({
                             ...current,
-                            [draftKey]: { ...current[draftKey], id },
+                            [draftKey]: id,
                           }))
                         void submit(
                           entry && !entry.provisional
@@ -1285,27 +1727,58 @@ export function Courses({
                                 id,
                                 courseId: course.id,
                                 studentId: student.studentId,
-                                teacherId: draft.teacherId || null,
                                 active,
                               },
-                          entry && !entry.provisional
+                          active
                             ? undefined
-                            : () => clearTeacherDraft(draft.teacherId),
+                            : () =>
+                                setSelected((current) => ({
+                                  ...current,
+                                  [course.id]: (current[course.id] ?? []).filter(
+                                    (id) => id !== student.studentId,
+                                  ),
+                                })),
                           `membership:${draftKey}`,
-                          { membership: { key: draftKey, active } },
+                          { check: { key: draftKey, checked: active } },
                         )
                       }
+                      const expanded = expandedStudent === draftKey
+                      const detailsLabel =
+                        (ar ? 'المجموعة والمستلزمات' : 'Group and materials') +
+                        ' · ' +
+                        studentDisplayName(student)
+                      const studentLink = (
+                        <a
+                          className="course-name-link"
+                          aria-label={
+                            student.nameQualifier ? studentDisplayName(student) : undefined
+                          }
+                          href={`?${new URLSearchParams({ page: 'app', view: 'student', student: student.studentId, course: course.id, courseView: 'students' })}`}
+                          onClick={(event) => {
+                            event.preventDefault()
+                            membershipLearning.select(student.studentId)
+                            openChildView({ view: 'student', student: student.studentId })
+                          }}
+                        >
+                          <bdi>{studentNameColumns(student).first}</bdi>
+                          {query.studentMode === 'all' && (
+                            <span className="membership-compact">
+                              {' '}
+                              <bdi>{studentNameColumns(student).last}</bdi>
+                            </span>
+                          )}
+                        </a>
+                      )
                       return (
-                        <tr key={student.studentId}>
+                        <tr key={student.studentId} data-expanded={expanded}>
                           <td data-label={ar ? 'الاسم الأول' : 'First name'}>
-                            {query.studentMode === 'groups' &&
-                            entry?.active &&
-                            !entry.provisional ? (
+                            {query.studentMode === 'groups' && groupEligible ? (
                               <div className="course-student-check course-student-name">
                                 <input
                                   type="checkbox"
                                   aria-label={`${ar ? 'تحديد' : 'Select'}: ${studentDisplayName(student)}`}
-                                  checked={selectedIds.includes(entry.id)}
+                                  checked={selectedIds.includes(student.studentId)}
+                                  disabled={!!retryGroupSave}
                                   onChange={(event) => {
                                     const checked = event.target.checked
                                     if (checked) membershipLearning.select(student.studentId)
@@ -1314,88 +1787,92 @@ export function Courses({
                                       return {
                                         ...current,
                                         [course.id]: checked
-                                          ? [...ids, entry.id]
-                                          : ids.filter((id) => id !== entry.id),
+                                          ? [...new Set([...ids, student.studentId])]
+                                          : ids.filter((id) => id !== student.studentId),
                                       }
                                     })
                                   }}
                                 />
-                                <a
-                                  className="course-name-link"
-                                  aria-label={
-                                    student.nameQualifier ? studentDisplayName(student) : undefined
-                                  }
-                                  href={`?${new URLSearchParams({ page: 'app', view: 'student', student: student.studentId, course: course.id, courseView: 'students' })}`}
-                                  onClick={(event) => {
-                                    event.preventDefault()
-                                    membershipLearning.select(student.studentId)
-                                    openChildView({ view: 'student', student: student.studentId })
-                                  }}
-                                >
-                                  <bdi>{student.firstName}</bdi>
-                                </a>
+                                {studentLink}
                               </div>
                             ) : (
-                              <a
-                                className="course-name-link"
-                                aria-label={
-                                  student.nameQualifier ? studentDisplayName(student) : undefined
-                                }
-                                href={`?${new URLSearchParams({ page: 'app', view: 'student', student: student.studentId, course: course.id, courseView: 'students' })}`}
-                                onClick={(event) => {
-                                  event.preventDefault()
-                                  membershipLearning.select(student.studentId)
-                                  openChildView({ view: 'student', student: student.studentId })
-                                }}
-                              >
-                                <bdi>{student.firstName}</bdi>
-                              </a>
+                              studentLink
                             )}
                           </td>
                           <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                            {withNameQualifier(student.lastName || '—', student.nameQualifier)}
+                            {studentNameColumns(student).last || '—'}
                           </td>
                           {query.studentMode !== 'books' && (
-                            <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
-                              <bdi>{student.groupName || '—'}</bdi>
+                            <td data-label={ar ? 'مجموعة سجل الطلاب' : 'Roster group'}>
+                              <bdi className={student.groupName ? 'table-pill' : undefined}>
+                                {student.groupName || '—'}
+                              </bdi>
+                              {query.studentMode === 'all' && entry?.active && (
+                                <span className="membership-compact">
+                                  {' '}
+                                  ·{' '}
+                                  <bdi>
+                                    {groupId
+                                      ? (courseGroupsById.get(groupId) ?? entry.groupName ?? '—')
+                                      : noGroup}
+                                  </bdi>
+                                </span>
+                              )}
                             </td>
                           )}
                           {query.studentMode !== 'books' && (
                             <td
-                              className="course-student-teacher"
-                              data-label={ar ? 'المعلم' : 'Teacher'}
+                              className="course-student-group"
+                              data-label={ar ? 'مجموعة الدورة' : 'Course group'}
                             >
-                              <select
-                                aria-label={`${ar ? 'المعلم' : 'Teacher'}: ${studentDisplayName(student)}`}
-                                value={draft.teacherId}
-                                disabled={offline || entry?.provisional || (busy && !entry)}
-                                onChange={(event) => {
-                                  const teacherId = event.target.value
-                                  setDrafts((current) => ({
-                                    ...current,
-                                    [draftKey]: { ...current[draftKey], teacherId },
-                                  }))
-                                  if (entry && !entry.provisional)
-                                    void submit(
-                                      '/api/admin/enrollments/assignment',
-                                      {
-                                        kind: 'edit',
-                                        courseId: course.id,
-                                        id: entry.id,
-                                        teacherId: teacherId || null,
-                                      },
-                                      () => clearTeacherDraft(teacherId),
-                                      `teacher:${draftKey}`,
+                              {query.studentMode === 'all' && (
+                                <span className="membership-compact">
+                                  {ar ? 'مجموعة الدورة' : 'Course group'}
+                                </span>
+                              )}
+                              {groupEligible && courseGroups ? (
+                                <select
+                                  className="course-student-group-select"
+                                  dir="auto"
+                                  aria-label={`${ar ? 'مجموعة الدورة' : 'Course group'}: ${studentDisplayName(student)}`}
+                                  value={groupId}
+                                  disabled={
+                                    groupWritesPending > 0 ||
+                                    !!retryGroupSave ||
+                                    pendingChecks[draftKey] !== undefined
+                                  }
+                                  onChange={(event) =>
+                                    void assignCourseGroup(
+                                      course.id,
+                                      [student.studentId],
+                                      event.target.value || null,
+                                      'single',
                                     )
-                                }}
-                              >
-                                <option value="">{ar ? 'بلا معلم' : 'No teacher'}</option>
-                                {board?.teachers.map((teacher) => (
-                                  <option key={teacher.teacherId} value={teacher.teacherId}>
-                                    {teacher.name}
-                                  </option>
-                                ))}
-                              </select>
+                                  }
+                                >
+                                  <option value="">{noGroup}</option>
+                                  {groupId && !courseGroupsById.has(groupId) && (
+                                    <option value={groupId} disabled>
+                                      {ar ? 'مجموعة غير متاحة' : 'Unavailable group'}
+                                    </option>
+                                  )}
+                                  {courseGroups.map((group) => (
+                                    <option key={group.id} value={group.id} dir="auto">
+                                      {group.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <bdi>
+                                  {courseGroupsById.get(groupId) ??
+                                    entry?.groupName ??
+                                    (!entry?.active
+                                      ? ar
+                                        ? 'سجّل الطالب أولاً'
+                                        : 'Enroll first'
+                                      : '—')}
+                                </bdi>
+                              )}
                             </td>
                           )}
                           <td data-label={ar ? 'مسجل' : 'Enrolled'}>
@@ -1403,13 +1880,26 @@ export function Courses({
                               type="checkbox"
                               role="switch"
                               aria-label={`${ar ? 'مسجل' : 'Enrolled'}: ${studentDisplayName(student)}`}
-                              checked={pendingMembership[draftKey] ?? entry?.active ?? false}
-                              disabled={busy || offline}
+                              aria-checked={pendingChecks[draftKey] ?? entry?.active ?? false}
+                              checked={pendingChecks[draftKey] ?? entry?.active ?? false}
+                              disabled={busy || readOnly}
                               onChange={(event) => {
                                 membershipLearning.select(student.studentId)
                                 saveMembership(event.target.checked)
                               }}
                             />
+                            {query.studentMode === 'all' && (
+                              <button
+                                type="button"
+                                className="membership-expand icon-button"
+                                aria-expanded={expanded}
+                                aria-label={detailsLabel}
+                                title={detailsLabel}
+                                onClick={() => setExpandedStudent(expanded ? null : draftKey)}
+                              >
+                                <ChevronDown size={18} aria-hidden />
+                              </button>
+                            )}
                             {entry?.provisional && (
                               <span className="muted block text-sm">
                                 {ar
@@ -1426,8 +1916,10 @@ export function Courses({
                                     <input
                                       type="checkbox"
                                       aria-label={`${label}: ${studentDisplayName(student)}`}
-                                      checked={!!entry?.[date]}
-                                      disabled={busy || offline || !entry}
+                                      checked={
+                                        pendingChecks[`${item}:${draftKey}`] ?? !!entry?.[date]
+                                      }
+                                      disabled={busy || readOnly || !entry}
                                       onChange={(event) =>
                                         entry &&
                                         void submit(
@@ -1442,17 +1934,26 @@ export function Courses({
                                           },
                                           undefined,
                                           `${item}:${draftKey}`,
+                                          {
+                                            check: {
+                                              key: `${item}:${draftKey}`,
+                                              checked: event.target.checked,
+                                            },
+                                          },
                                         )
                                       }
                                     />
+                                    {query.studentMode === 'all' && (
+                                      <span className="membership-compact">{label}</span>
+                                    )}
                                   </label>
                                 </td>
                               )
                             })}
                         </tr>
                       )
-                    })}
-                  </tbody>
+                    }}
+                  </MembershipRows>
                 </table>
               </div>
             </>

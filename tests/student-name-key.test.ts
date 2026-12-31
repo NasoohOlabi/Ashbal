@@ -79,7 +79,7 @@ test('finds spelling variants in both roster and attendance search', () => {
 })
 
 test('keeps the Postgres migration generated from the shared rules', async () => {
-  expect(await readFile('neon/038-normalized-student-names.sql', 'utf8')).toContain(
+  expect(await readFile('neon/069-normalized-student-names.sql', 'utf8')).toContain(
     studentNameSql(),
   )
 })
@@ -112,6 +112,8 @@ test.skipIf(!databaseUrl)(
       const originalVersion = (await version()).rows
       await client.query('UPDATE students SET qr_revision = qr_revision + 1 WHERE id = $1', [id])
       expect((await version()).rows).toEqual(originalVersion)
+      await client.query("UPDATE students SET roster_photo = 'synthetic' WHERE id = $1", [id])
+      expect((await version()).rows).toEqual(originalVersion)
       await client.query(
         'UPDATE students SET name = $2, first_name = NULL, last_name = NULL WHERE id = $1',
         [id, 'إبراهيم الاختباري'],
@@ -120,6 +122,15 @@ test.skipIf(!databaseUrl)(
         { name: 'إبراهيم الاختباري', name_key: 'ابراهيمالاختباري', split_name_key: null },
       ])
       expect((await version()).rows).not.toEqual(originalVersion)
+      const matches = () =>
+        client.query(
+          'SELECT student_id FROM ashbal_matching_student_names($1, NULL, NULL) WHERE student_id = $2',
+          ['ابراهيم الاختباري', id],
+        )
+      await client.query('UPDATE students SET active = false WHERE id = $1', [id])
+      expect((await matches()).rowCount).toBe(1)
+      await client.query('UPDATE students SET deleted_at = now() WHERE id = $1', [id])
+      expect((await matches()).rowCount).toBe(0)
     } finally {
       await client.query('ROLLBACK')
       client.release()

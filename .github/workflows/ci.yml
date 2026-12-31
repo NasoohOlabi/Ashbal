@@ -33,36 +33,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check Telegram inputs
-        id: telegram
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          # On PRs, HEAD is the tested merge commit. On pushes, compare the whole push.
-          # Manual runs and unavailable comparisons keep the full checks enabled.
-          image=true
-          tests=true
-          if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
-            rust-telegram rust-common telegram/Dockerfile telegram/Dockerfile.dockerignore \
-            .dockerignore .github/workflows/ci.yml; then
-            image=false
-            if git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
-              rust-sync/src/mcp_tool_catalog.json telegram/storage.ts package.json bun.lock patches \
-              'tsconfig*.json' bunfig.toml .npmrc .cargo Cargo.toml Cargo.lock 'rust-toolchain*'; then
-              tests=false
-            fi
-          fi
-          printf 'image=%s\ntests=%s\n' "$image" "$tests" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - name: Test visual review requirements
+        run: bash scripts/test-ui-review.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.3.0
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run setup:security
       - run: bun run security:history
       - run: bun run security:audit
+      - name: Check metadata-only assistant review and cursor recovery
+        run: node --test scripts/assistant-quality.test.mjs
       - name: Prepare disposable databases
         env:
           DATABASE_URL_UNPOOLED: postgres://postgres@127.0.0.1:5432/notebook_test
@@ -84,6 +68,63 @@ jobs:
           "$RUNNER_TEMP/workbook-tests/bin/ruff" format --check .
           "$RUNNER_TEMP/workbook-tests/bin/python" -m unittest discover -s tests -p 'test_*.py'
       - run: bun run security:files
+      - name: Install Chromium for the real-server test
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          bun x --no-install playwright install --with-deps --only-shell chromium
+      - name: Verify offline writes and live delivery between independent browsers
+        env:
+          TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
+        run: bun x --no-install playwright test e2e/workspace-sync.spec.ts --project=chromium --trace=off
+
+      - name: Check alternate masjid branding and installation assets
+        run: |
+          for site in sites/*/site.json; do
+            export ASHBAL_SITE=$(basename "$(dirname "$site")")
+            if [ "$ASHBAL_SITE" = al-bouti ]; then continue; fi
+            bun run verify:ui e2e/site.spec.ts
+            bun run check:artifact
+          done
+
+  telegram:
+    name: Telegram worker checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Telegram inputs
+        id: telegram
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # On PRs, HEAD is the tested merge commit. On pushes, compare the whole push.
+          # Manual runs and unavailable comparisons keep the full checks enabled.
+          image=true
+          tests=true
+          if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
+            rust-telegram rust-common rust-agent sites telegram/Dockerfile telegram/Dockerfile.dockerignore \
+            .dockerignore .github/workflows/ci.yml; then
+            image=false
+            if git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
+              rust-sync/src/mcp_tool_catalog.json telegram/storage.ts package.json bun.lock patches \
+              'tsconfig*.json' bunfig.toml .npmrc .cargo Cargo.toml Cargo.lock 'rust-toolchain*'; then
+              tests=false
+            fi
+          fi
+          printf 'image=%s\ntests=%s\n' "$image" "$tests" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.telegram.outputs.tests == 'true'
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: steps.telegram.outputs.tests == 'true'
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        if: steps.telegram.outputs.tests == 'true'
       - name: Verify native Telegram polling, encrypted state and assistant
         if: steps.telegram.outputs.tests == 'true'
         run: cargo test --locked --manifest-path rust-telegram/Cargo.toml
@@ -91,16 +132,148 @@ jobs:
         if: steps.telegram.outputs.image == 'true'
         run: docker build -f telegram/Dockerfile .
 
-      - name: Install Chromium for the real-server test
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-          bun x --no-install playwright install --with-deps chromium
-      - name: Verify offline writes and live delivery between independent browsers
+  whatsapp:
+    name: WhatsApp worker checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check standalone WhatsApp worker inputs
+        id: whatsapp
         env:
-          TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
-        run: bun x --no-install playwright test e2e/workspace-sync.spec.ts --project=chromium --trace=off
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Keep the required job green on unrelated changes. Fail open to full tests.
+          if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
+            rust-whatsapp .cargo Cargo.toml Cargo.lock 'rust-toolchain*' 'rustfmt.toml' '.rustfmt.toml' \
+            .gitattributes .github/workflows/ci.yml; then
+            echo 'unchanged=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Test WhatsApp cache and read limits without pairing
+        if: steps.whatsapp.outputs.unchanged != 'true'
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt
+          cargo +1.95.0 fmt --manifest-path rust-whatsapp/Cargo.toml -- --check
+          cargo +1.95.0 test --locked --manifest-path rust-whatsapp/Cargo.toml
+
+  rust-lint:
+    name: Rust audit, formatting and Clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Match native-checks. Each runner reuses its own compatible artifacts.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the web image's Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal --component rustfmt --component clippy
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2
+        with:
+          tool: cargo-audit@0.23.0
+      - name: Check each Rust lockfile against RustSec
+        run: |
+          for lockfile in rust-*/Cargo.lock; do
+            cargo audit --file "$lockfile"
+          done
+      - name: Check Rust formatting and Clippy lints across all crates
+        run: |
+          for manifest in rust-common/Cargo.toml rust-agent/Cargo.toml rust-sync/Cargo.toml rust-telegram/Cargo.toml; do
+            cargo +1.95.0 fmt --manifest-path "$manifest" -- --check
+          done
+          cargo +1.95.0 clippy --locked --all-targets --manifest-path rust-agent/Cargo.toml -- -D warnings
+          cargo +1.95.0 clippy --locked --all-targets --manifest-path rust-sync/Cargo.toml -- -D warnings
+          cargo +1.95.0 clippy --locked --all-targets -p ashbal-common --manifest-path rust-sync/Cargo.toml -- -D warnings
+          cargo +1.95.0 clippy --locked --all-targets --manifest-path rust-telegram/Cargo.toml -- -D warnings
+
+  native-checks:
+    name: Native web and ledger checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: notebook_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d notebook_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      # Match rust-lint for the web and agent test builds.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      # Disposable CI builds have no subsequent editing cycle.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      TEST_RAILWAY_DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
+      TEST_SESSION_OUTAGE_DATABASE_URL: postgres://postgres@127.0.0.1:5432/session_outage_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the web image's Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Apply Auth and application migrations
+        run: |
+          for migration in railway/*.sql neon/*.sql; do psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$migration"; done
+          for migration in neon/05[3-6]-*.sql; do psql "$TEST_RAILWAY_DATABASE_URL" -X -1 -v ON_ERROR_STOP=1 -q -f "$migration"; done
+          psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE session_outage_test TEMPLATE notebook_test'
+      - name: Test the Rust web crate on migrated PostgreSQL
+        run: cargo +1.95.0 test --locked --manifest-path rust-sync/Cargo.toml -- --include-ignored
+      - name: Test the shared Rust crate using the web lockfile
+        run: cargo +1.95.0 test --locked --lib -p ashbal-common --manifest-path rust-sync/Cargo.toml
+      - name: Verify the bilingual assistant with synthetic providers
+        run: cargo +1.95.0 test --locked --manifest-path rust-agent/Cargo.toml
+      - name: Rehearse attendance packing and rollback from legacy storage
+        run: |
+          psql "$TEST_RAILWAY_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE compact_attendance_test'
+          psql -X -v ON_ERROR_STOP=1 -d postgres://postgres@127.0.0.1:5432/compact_attendance_test -f tests/compact-attendance.sql
+
+  build-web:
+    name: Build production web image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      image: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          context: .
+          tags: ashbal-web:latest
+          outputs: type=docker,dest=${{ runner.temp }}/web.tar
+          cache-from: type=gha,scope=ashbal-web
+          # Only trusted main pushes refresh intermediate Cargo and Bun layers.
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=ashbal-web,mode=max,ignore-error=true' || '' }}
+      - run: zstd -T0 -1 --rm "$RUNNER_TEMP/web.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: web-image-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
 
   web-image:
+    needs: build-web
     name: Production web image
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -118,7 +291,12 @@ jobs:
           --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build -t ashbal-web .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-web.outputs.image }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/image
+      - run: docker load --input "$RUNNER_TEMP/image/web.tar.zst"
       - name: Serve React, notebook APIs and OAuth from the Rust executable
         env:
           DATABASE_URL: postgres://postgres@127.0.0.1:5432/notebook_test
@@ -140,12 +318,12 @@ jobs:
           done
           curl -fsS "$BETTER_AUTH_URL/api/auth/get-session" | jq -e '. == null'
           curl -fsS "$BETTER_AUTH_URL/.well-known/oauth-protected-resource/mcp" | jq -e --arg resource "$BETTER_AUTH_URL/mcp" '.resource == $resource'
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.3.0
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - name: Check Node and Rust contracts and offline delivery with the shipped executable
         env:
@@ -153,12 +331,16 @@ jobs:
         run: |
           docker cp ashbal-web:/usr/local/bin/ashbal-web "$RUNNER_TEMP/ashbal-web"
           docker cp ashbal-web:/app/dist ./dist
+          docker cp ashbal-web:/app/qr-card-pdf.js "$RUNNER_TEMP/qr-card-pdf.js"
           docker stop ashbal-web
-          export TEST_RUST_SYNC_BINARY="$RUNNER_TEMP/ashbal-web" TEST_RUST_BROWSER_BINARY="$RUNNER_TEMP/ashbal-web"
-          bun run test tests/rust-backend-parity.test.ts tests/sync-transport.test.ts
-          TEST_RUST_WEB_BINARY="$RUNNER_TEMP/ashbal-web" bun run test tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           bun x --no-install playwright install --with-deps chromium
+          export TEST_RUST_SYNC_BINARY="$RUNNER_TEMP/ashbal-web" TEST_RUST_BROWSER_BINARY="$RUNNER_TEMP/ashbal-web"
+          export ASHBAL_QR_PDF_RENDERER="$RUNNER_TEMP/qr-card-pdf.js"
+          export ASHBAL_QR_PDF_CHROMIUM="$(node -p "require('playwright').chromium.executablePath()")"
+          export TEST_MCP_QR_PDF=1
+          bun run test tests/rust-backend-parity.test.ts tests/sync-transport.test.ts
+          TEST_RUST_WEB_BINARY="$RUNNER_TEMP/ashbal-web" bun run test tests/oauth-runtime-parity.test.ts tests/mcp-integration.test.ts tests/telegram-integration.test.ts tests/telegram-phone-integration.test.ts tests/telegram-agent-integration.test.ts tests/invitations-integration.test.ts tests/device-accounts-integration.test.ts tests/admin-password-reset.test.ts
           bun x --no-install playwright test e2e/workspace-sync.spec.ts e2e/attendance-oauth.spec.ts --project=chromium --trace=off
 
   browser:
@@ -168,34 +350,49 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        include:
+          - shard: 2
+            recovery: firefox
+          - shard: 3
+            recovery: webkit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.3.0
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - name: Install Chromium and its Ubuntu dependencies
+      - name: Install the browsers for this shard
+        env:
+          RECOVERY_ENGINE: ${{ matrix.recovery }}
         run: |
-          # Chromium uses Ubuntu packages. Keep the unrelated runner feed out of apt update.
+          # Keep the unrelated runner feed out of apt update.
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-          bun x --no-install playwright install --with-deps chromium
+          bun x --no-install playwright install --with-deps --only-shell chromium ${RECOVERY_ENGINE:+"$RECOVERY_ENGINE"}
       - run: bun run verify:offline:coverage
         if: matrix.shard == 1
+      - name: Build browser preview
+        id: preview
+        run: bun x --no-install vite build --mode verification
       - name: Run Playwright shard
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: bun run verify:ui --shard="$SHARD" --trace=retain-on-failure
+        run: bun x --no-install playwright test --shard="$SHARD" --trace=retain-on-failure
       - name: Run offline Playwright shard
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.preview.outcome == 'success' }}
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: bun x --no-install playwright test --config playwright.offline.config.ts --shard="$SHARD"
+      - name: Check socket loss and recovery on ${{ matrix.recovery }}
+        if: ${{ !cancelled() && steps.preview.outcome == 'success' && matrix.recovery }}
+        env:
+          RECOVERY_ENGINE: ${{ matrix.recovery }}
+        run: bun x --no-install playwright test --config playwright.recovery.config.ts --project="${RECOVERY_ENGINE}*"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -205,21 +402,116 @@ jobs:
             .artifacts/offline-playwright-report/
             .artifacts/offline-playwright.json
             .artifacts/offline-coverage.md
+            .artifacts/recovery-test-results/
+          retention-days: 7
+
+  strict-offline:
+    name: Offline capability audit
+    needs: build-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Install Chromium and its Ubuntu dependencies
+        run: |
+          # Chromium uses Ubuntu packages. Keep the unrelated runner feed out of apt update.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          bun x --no-install playwright install --with-deps --only-shell chromium
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-web.outputs.image }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/image
+      - run: docker load --input "$RUNNER_TEMP/image/web.tar.zst"
+      - run: docker tag ashbal-web ashbal-offline
+      - shell: pwsh
+        run: ./scripts/performance/prepare.ps1
+      - name: Audit offline shard ${{ matrix.shard }}
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: node scripts/performance/offline-parallel.mjs ashbal-offline ci 3 ashbal-perf 48617 gate-shard "$SHARD"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: strict-offline-${{ matrix.shard }}
+          if-no-files-found: error
+          path: .artifacts/performance/ci-*.json
           retention-days: 7
 
   verify:
     name: Verify
+    permissions:
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    needs: [core, browser, web-image]
+    needs: [core, telegram, whatsapp, browser, web-image, rust-lint, native-checks, strict-offline]
     if: ${{ always() }}
     steps:
-      - name: Require core and browser results
+      - name: Require all verification jobs
         env:
+          OFFLINE_RESULT: ${{ needs['strict-offline'].result }}
+          TELEGRAM_RESULT: ${{ needs.telegram.result }}
+          WHATSAPP_RESULT: ${{ needs.whatsapp.result }}
           CORE_RESULT: ${{ needs.core.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
           WEB_IMAGE_RESULT: ${{ needs['web-image'].result }}
+          RUST_LINT_RESULT: ${{ needs['rust-lint'].result }}
+          NATIVE_CHECKS_RESULT: ${{ needs['native-checks'].result }}
         run: |
-          printf 'Core checks: %s\nBrowser tests: %s\n' "$CORE_RESULT" "$BROWSER_RESULT"
-          test "$CORE_RESULT" = success && test "$BROWSER_RESULT" = success
+          printf 'Offline capability audit: %s\n' "$OFFLINE_RESULT"
+          printf 'Rust audit, formatting and Clippy: %s\n' "$RUST_LINT_RESULT"
+          printf 'Core checks: %s\nBrowser tests: %s\nProduction web image: %s\nNative web and ledger checks: %s\n' "$CORE_RESULT" "$BROWSER_RESULT" "$WEB_IMAGE_RESULT" "$NATIVE_CHECKS_RESULT"
+          test "$OFFLINE_RESULT" = success
+          printf 'Telegram: %s\nWhatsApp: %s\n' "$TELEGRAM_RESULT" "$WHATSAPP_RESULT"
+          test "$TELEGRAM_RESULT" = success
+          test "$WHATSAPP_RESULT" = success
+          test "$CORE_RESULT" = success
+          test "$BROWSER_RESULT" = success
           test "$WEB_IMAGE_RESULT" = success
+          test "$RUST_LINT_RESULT" = success
+          test "$NATIVE_CHECKS_RESULT" = success
+      - name: Report job wait and run times
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --max-time 10 -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+          python3 -c '
+          import datetime, json, sys
+          def time(value):
+              return datetime.datetime.fromisoformat(value)
+          def duration(job):
+              if not job.get("completed_at") or not job.get("started_at"):
+                  return "-"
+              return int((time(job["completed_at"]) - time(job["started_at"])).total_seconds())
+          jobs = json.load(sys.stdin)["jobs"]
+          ready = max((time(j["completed_at"]) for j in jobs if j.get("completed_at")), default=None)
+          print("### Job timing (seconds)")
+          print("Wait includes dependencies. Verify wait begins after the last prerequisite finished.\n")
+          print("| Job | Wait | Run | Preview build |")
+          print("| --- | ---: | ---: | ---: |")
+          for job in jobs:
+              if not job.get("started_at"):
+                  continue
+              start = time(job["started_at"])
+              created = ready if job["name"] == "Verify" and ready else time(job["created_at"])
+              wait = max(0, int((start - created).total_seconds()))
+              build = next((duration(step) for step in job["steps"] if step["name"] == "Build browser preview"), "-")
+              print("|", job["name"], "|", wait, "|", duration(job), "|", build, "|")
+          ' >> "$GITHUB_STEP_SUMMARY"

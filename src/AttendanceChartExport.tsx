@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { ChartNoAxesColumn, Download, Share2 } from 'lucide-react'
+import { Button } from '@base-ui/react/button'
+import { ChartNoAxesColumn, Download, Share2, X } from 'lucide-react'
 import type { Attendance } from '../shared/ledger'
 import type { NeonRosterStudent } from '../shared/neon'
 import {
@@ -21,21 +22,44 @@ export function AttendanceChartExport(source: ChartSource) {
   const { language } = useLanguage()
   const [open, setOpen] = useState(false)
   const ar = language === 'ar'
+  const label = open
+    ? ar
+      ? 'إغلاق'
+      : 'Close'
+    : ar
+      ? 'تصدير مخطط الحضور'
+      : 'Export attendance chart'
+  const Icon = open ? X : ChartNoAxesColumn
   return (
-    <div className="mb-5">
-      <button
-        type="button"
-        className="secondary inline-flex items-center gap-2"
+    <div className="mb-4">
+      <Button
+        className="secondary inline-flex size-11 items-center justify-center p-0"
+        aria-label={label}
+        title={label}
         aria-expanded={open && !!source.attendance.length}
         disabled={!source.attendance.length}
-        onClick={() => setOpen(!open)}
+        onClick={() => setOpen((previous) => !previous)}
       >
-        <ChartNoAxesColumn size={18} aria-hidden="true" />
-        {open ? (ar ? 'إغلاق' : 'Close') : ar ? 'تصدير مخطط الحضور' : 'Export attendance chart'}
-      </button>
+        <Icon size={18} aria-hidden="true" />
+      </Button>
       {open && source.attendance.length > 0 && <ChartPreview {...source} />}
     </div>
   )
+}
+
+function shareableImage(url: string, filename: string) {
+  // A restricted share sheet must not disable the local preview or download.
+  try {
+    if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function')
+      return null
+    const binary = atob(url.slice(url.indexOf(',') + 1))
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i)
+    const file = new File([bytes], filename, { type: 'image/png' })
+    return navigator.canShare({ files: [file] }) ? file : null
+  } catch {
+    return null
+  }
 }
 
 function ChartPreview({ students, attendance, scope }: ChartSource) {
@@ -67,23 +91,22 @@ function ChartPreview({ students, attendance, scope }: ChartSource) {
         (currentPage - 1) * studentsPerChart,
         currentPage * studentsPerChart,
       )
-      const url = drawAttendanceChart({
+      const canvas = drawAttendanceChart({
         rows: visible,
         scope,
         page: currentPage,
         pages,
         language,
-      }).toDataURL('image/png')
+      })
+      const url = canvas.toDataURL('image/png')
       const filename = `attendance-${currentPage}-of-${pages}.png`
-      let file: File | null = null
-      if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
-        const bytes = Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (char) =>
-          char.charCodeAt(0),
-        )
-        const png = new File([bytes], filename, { type: 'image/png' })
-        if (navigator.canShare({ files: [png] })) file = png
+      return {
+        url,
+        filename,
+        file: shareableImage(url, filename),
+        width: canvas.width,
+        height: canvas.height,
       }
-      return { url, filename, file }
     } catch {
       return null
     }
@@ -172,22 +195,6 @@ function ChartPreview({ students, attendance, scope }: ChartSource) {
       )}
       {preview ? (
         <>
-          <img
-            className="block h-auto w-full max-w-xl rounded border border-slate-200"
-            src={preview.url}
-            alt={
-              ar
-                ? `مخطط الحضور، صفحة ${currentPage} من ${pages}`
-                : `Attendance chart, page ${currentPage} of ${pages}`
-            }
-          />
-          <ol className="sr-only" aria-label={ar ? 'بيانات المخطط' : 'Chart data'}>
-            {pageRows(currentPage).map((row) => (
-              <li key={row.id}>
-                {row.label} · {row.evidence}
-              </li>
-            ))}
-          </ol>
           <div className="flex flex-wrap items-center gap-2">
             <a
               className="primary inline-flex min-h-11 items-center gap-2"
@@ -230,6 +237,24 @@ function ChartPreview({ students, attendance, scope }: ChartSource) {
               </button>
             )}
           </div>
+          <img
+            className="block h-auto w-full max-w-xl rounded border border-slate-200"
+            src={preview.url}
+            width={preview.width}
+            height={preview.height}
+            alt={
+              ar
+                ? `مخطط الحضور، صفحة ${currentPage} من ${pages}`
+                : `Attendance chart, page ${currentPage} of ${pages}`
+            }
+          />
+          <ol className="sr-only" aria-label={ar ? 'بيانات المخطط' : 'Chart data'}>
+            {pageRows(currentPage).map((row) => (
+              <li key={row.id}>
+                {row.label} · {row.evidence}
+              </li>
+            ))}
+          </ol>
         </>
       ) : (
         <p role="alert">{ar ? 'تعذر إنشاء الصورة.' : 'Could not create the image.'}</p>

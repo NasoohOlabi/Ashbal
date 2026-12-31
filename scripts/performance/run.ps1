@@ -1,24 +1,28 @@
 param(
     [Parameter(Mandatory)][string]$Image,
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]+$')][string]$Label,
-    [Parameter(Mandatory)][ValidateSet('hplus', 'hplus-warm', 'hplus-admin', 'hplus-dashboard', 'lan', 'lan-preparation', 'stress', 'audit', 'offline')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('hplus', 'hplus-warm', 'hplus-admin', 'hplus-dashboard', 'lan', 'lan-preparation', 'stress', 'audit', 'staff-tabs', 'offline', 'qr-stations')][string]$Mode,
     [ValidateSet('small', 'large')][string]$Fixture = 'small',
     [string[]]$Migrations = @(),
     [switch]$ReclaimEvents,
     [switch]$IsolateDatabase,
+    [ValidatePattern('^[a-z0-9-]+$')][string]$Worker,
     [int]$AppPort = 48617,
     [int]$ProxyPort = 48618,
     [ValidatePattern('^ashbal-perf(?:-[a-z0-9-]+)?$')][string]$ResourcePrefix = 'ashbal-perf',
     [string]$PasswordPath = '.artifacts/performance/fixture-password.local',
-    [string]$SourceRoot = (Resolve-Path "$PSScriptRoot/../..").Path
+    [string]$SourceRoot
 )
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path "$PSScriptRoot/../..").Path
-if ($Mode -in @('audit', 'offline')) { $IsolateDatabase = $true }
+if (!$SourceRoot) { $SourceRoot = (Get-Location).Path }
+if ($Mode -in @('audit', 'staff-tabs', 'offline', 'qr-stations')) { $IsolateDatabase = $true }
+if ($Mode -eq 'qr-stations') { $Fixture = 'large' }
 $templateDatabase = "$ResourcePrefix-db"
-$labDatabase = if ($IsolateDatabase) { "$ResourcePrefix-run-db" } else { $templateDatabase }
-$labWeb = "$ResourcePrefix-web"
+$instance = if ($Worker) { "$ResourcePrefix-$Worker" } else { $ResourcePrefix }
+$labDatabase = if ($IsolateDatabase) { "$instance-run-db" } else { $templateDatabase }
+$labWeb = "$instance-web"
 $copy = 'ashbal_run_' + [guid]::NewGuid().ToString('N')
 $template = if ($Fixture -eq 'small') { 'ashbal_perf_small' } else { 'ashbal_perf' }
 
@@ -82,7 +86,8 @@ try {
     )
     Invoke-LabDocker @runArgs
     $ownsWeb = $true
-    curl.exe --retry 10 --retry-delay 1 --retry-all-errors -fsS "http://127.0.0.1:$AppPort/health"
+    $curlCommand = if ($env:OS -eq 'Windows_NT') { 'curl.exe' } else { 'curl' }
+    & $curlCommand --retry 10 --retry-delay 1 --retry-all-errors -fsS "http://127.0.0.1:$AppPort/health"
     if ($LASTEXITCODE) { throw 'The application failed its local Docker health check.' }
     $env:ASHBAL_PERF_PASSWORD = (Get-Content -Raw -LiteralPath $PasswordPath).Trim()
     $env:ASHBAL_PERF_WEB = $labWeb
@@ -91,8 +96,12 @@ try {
         node (Join-Path $SourceRoot 'scripts/performance/stress.mjs') $Label $ProxyPort $AppPort
     } elseif ($Mode -eq 'audit') {
         node (Join-Path $SourceRoot 'scripts/performance/audit.mjs') $Label $ProxyPort $AppPort
+    } elseif ($Mode -eq 'staff-tabs') {
+        node (Join-Path $SourceRoot 'scripts/performance/staff-tabs.mjs') $Label $ProxyPort $AppPort $Fixture
     } elseif ($Mode -eq 'offline') {
         node (Join-Path $SourceRoot 'scripts/performance/offline.mjs') $Label $ProxyPort $AppPort $Fixture
+    } elseif ($Mode -eq 'qr-stations') {
+        node (Join-Path $SourceRoot 'scripts/performance/qr-stations.mjs') $Label $ProxyPort $AppPort $copy
     } else {
         node (Join-Path $SourceRoot 'scripts/performance/journey.mjs') $Label $Mode $ProxyPort $AppPort
     }

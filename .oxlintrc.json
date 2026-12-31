@@ -1,8 +1,38 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
+  "plugins": ["react", "typescript", "oxc", "jsx-a11y"],
+  "jsPlugins": ["./scripts/oxlint-ashbal.mjs"],
   "rules": {
+    "ashbal/control-labels": "error",
+    "ashbal/no-direct-url-state": "error",
+    "ashbal/no-dir-auto": "error",
+    "ashbal/no-legacy-backend-imports": "error",
+    "ashbal/no-number-input": "error",
+    "ashbal/no-raw-fetch": "error",
+    "ashbal/no-raw-json-parse": "error",
+    "ashbal/no-redundant-destination-buttons": "error",
+    "ashbal/no-unsafe-type-assertion": "error",
+    "typescript/no-explicit-any": "error",
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/no-redundant-roles": "off",
+    "jsx-a11y/no-noninteractive-tabindex": "off",
+    "jsx-a11y/control-has-associated-label": [
+      "error",
+      {
+        "ignoreElements": ["td", "th", "tr", "input", "textarea", "video"],
+        "controlComponents": ["Button", "Toggle"],
+        "labelAttributes": ["label"]
+      }
+    ],
+    "jsx-a11y/heading-has-content": "off",
+    "jsx-a11y/label-has-associated-control": ["error", { "depth": 3 }],
+    "jsx-a11y/role-supports-aria-props": "off",
+    "jsx-a11y/no-interactive-element-to-noninteractive-role": "off",
+    "jsx-a11y/no-noninteractive-element-to-interactive-role": "off",
+    "jsx-a11y/no-noninteractive-element-interactions": "off",
+    "jsx-a11y/no-static-element-interactions": "off",
+    "jsx-a11y/click-events-have-key-events": "off"
   }
 }

@@ -10,8 +10,11 @@ import { normalizeNameKey, studentNameKeys } from '../shared/studentNameKey'
 type SearchStudent = Parameters<typeof studentDisplayName>[0] & {
   groupName?: string
   whatsapp?: string | null
-  firstName?: string | null
-  lastName?: string | null
+  personalPhone?: string | null
+  fatherPhone?: string | null
+  motherPhone?: string | null
+  otherPhone?: string | null
+  unspecifiedPhone?: string | null
 } & ({ studentId: string } | { id: string })
 
 type Ranking = {
@@ -21,6 +24,44 @@ type Ranking = {
 
 const wordsIn = (text: string) => text.match(/[\p{L}\p{N}]+/gu) ?? []
 const matchPriority = { exact: 0, name: 1, group: 2 }
+
+// Arabic (101) letters at the corresponding US QWERTY key positions.
+const arabicKeys: Partial<Record<string, string>> = {
+  '`': 'ذ',
+  q: 'ض',
+  w: 'ص',
+  e: 'ث',
+  r: 'ق',
+  t: 'ف',
+  y: 'غ',
+  u: 'ع',
+  i: 'ه',
+  o: 'خ',
+  p: 'ح',
+  '[': 'ج',
+  ']': 'د',
+  a: 'ش',
+  s: 'س',
+  d: 'ي',
+  f: 'ب',
+  g: 'ل',
+  h: 'ا',
+  j: 'ت',
+  k: 'ن',
+  l: 'م',
+  ';': 'ك',
+  "'": 'ط',
+  z: 'ئ',
+  x: 'ء',
+  c: 'ؤ',
+  v: 'ر',
+  b: 'لا',
+  n: 'ى',
+  m: 'ة',
+  ',': 'و',
+  '.': 'ز',
+  '/': 'ظ',
+}
 
 function transposedPrefix(word: string, term: string) {
   if (term.length < 4 || word.length < term.length) return false
@@ -90,7 +131,11 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
 
   const entries = students.map((student, order) => {
     const name = normalizeSearchText(student.name)
-    const label = student.nameQualifier ? normalizeSearchText(studentDisplayName(student)) : name
+    // Saved searches may still contain the old parenthesized label.
+    const previousLabel = student.nameQualifier
+      ? normalizeSearchText(`${student.name} (${student.nameQualifier})`)
+      : name
+    const label = normalizeSearchText(studentDisplayName(student))
     const group = roster && student.groupName ? normalizeSearchText(student.groupName) : ''
     return {
       student,
@@ -98,19 +143,32 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
       order,
       name,
       label,
+      previousLabel,
       nameKeys: studentNameKeys(student.name, student.firstName, student.lastName),
       labelKey: normalizeNameKey(studentDisplayName(student)),
       words: wordsIn(label),
       labelIndex: indexOf(label),
       group,
       groupIndex: group ? indexOf(group) : -1,
-      phone: roster && student.whatsapp ? phoneDigits(student.whatsapp) : '',
+      phones: roster
+        ? [
+            student.whatsapp,
+            student.personalPhone,
+            student.fatherPhone,
+            student.motherPhone,
+            student.otherPhone,
+            student.unspecifiedPhone,
+          ].map((phone) => phoneDigits(phone ?? ''))
+        : [],
     }
   })
   let fuse: Fuse<string> | undefined
 
   type Match = { entry: (typeof entries)[number]; kind: keyof typeof matchPriority; cost: number }
-  function textMatches(term: string, terms: string[], key: string) {
+  function textMatches(term: string) {
+    const key = normalizeNameKey(term)
+    const terms = wordsIn(term)
+    if (!key || !terms.length) return []
     const shortest = term.length < 3
     const longestFirst = [...terms].sort((a, b) => b.length - a.length)
     const numericTerms = terms.filter((word) => /^\p{N}+$/u.test(word))
@@ -130,8 +188,23 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
 
     const matches: Match[] = []
     for (const entry of entries) {
-      const { name, label, nameKeys, labelKey, words, labelIndex, group, groupIndex } = entry
-      const exact = nameKeys.includes(key) || labelKey === key || name === term || label === term
+      const {
+        name,
+        label,
+        previousLabel,
+        nameKeys,
+        labelKey,
+        words,
+        labelIndex,
+        group,
+        groupIndex,
+      } = entry
+      const exact =
+        nameKeys.includes(key) ||
+        labelKey === key ||
+        name === term ||
+        label === term ||
+        previousLabel === term
       const position = label.indexOf(term)
       let cost: number | undefined
       if (exact) cost = 0
@@ -155,19 +228,24 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
   }
 
   // Reuse text matches when an attendance mark or a selection changes the ranking signals.
-  let last: { term: string; key: string; matches: ReturnType<typeof textMatches> } | undefined
+  let last: { term: string; matches: ReturnType<typeof textMatches> } | undefined
   return (query: string, { preference, attendance }: Ranking = {}): T[] => {
     if (roster) {
       const number = phoneDigits(query)
       if (number)
-        return entries.filter(({ phone }) => phone.includes(number)).map(({ student }) => student)
+        return entries
+          .filter(({ phones }) => phones.some((phone) => phone.includes(number)))
+          .map(({ student }) => student)
     }
     const term = normalizeSearchText(query)
-    const terms = wordsIn(term)
-    const key = normalizeNameKey(query)
-    if (!key || !terms.length) return []
-    if (last?.term !== term || last.key !== key)
-      last = { term, key, matches: textMatches(term, terms, key) }
+    if (last?.term !== term) {
+      let matches = textMatches(term)
+      if (!matches.length && /[a-z]/.test(term)) {
+        const arabicTerm = normalizeSearchText(term.replace(/./gu, (key) => arabicKeys[key] ?? key))
+        matches = textMatches(arabicTerm)
+      }
+      last = { term, matches }
+    }
     const ranked = last.matches.map(({ entry, kind, cost }) => ({
       entry,
       kind,
