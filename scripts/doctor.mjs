@@ -126,6 +126,7 @@ function main() {
     return
   }
   const results = inspect({ args })
+  if (!findCommand('rg')) console.warn('ripgrep unavailable. Use git grep for tracked files.')
   for (const result of results)
     console.log(
       `${result.ok ? 'OK' : 'MISSING'} ${result.label}${result.advice ? `: ${result.advice}` : ''}`,
