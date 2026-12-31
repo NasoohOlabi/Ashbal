@@ -470,7 +470,14 @@ test(
             group: 'Group 2',
             notes: ['synthetic-private-note'],
           },
-          courses: [{ id: courseId, name: 'Synthetic course', open: true }],
+          courses: [
+            {
+              id: courseId,
+              name: 'Synthetic course',
+              open: true,
+              ...(id === otherStudentId ? { pointsEnabled: false } : {}),
+            },
+          ],
           attendance: [{ date, status: 'present', courseId }],
           invitationMessage: 'synthetic-private-invitation',
         },
@@ -493,10 +500,10 @@ test(
       )
 
     await page.evaluate(() => navigator.serviceWorker.ready)
+    // Fail the reload itself so a queued focus read cannot recover before Try again.
+    attendanceUnavailable = true
     await page.reload()
     await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
-    attendanceUnavailable = true
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(
       page.getByRole('status').filter({ hasText: 'Showing attendance saved' }),
     ).toBeVisible()
@@ -514,6 +521,20 @@ test(
     await page.reload()
     await expect(page.getByText('Offline', { exact: true })).toBeVisible()
     await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toBeVisible()
+    const nav = page.locator('nav[data-student="true"]')
+    const points = nav.getByRole('button', { name: 'My points', exact: true })
+    const homework = nav.getByRole('button', { name: 'My homework', exact: true })
+    await expect(points).toBeVisible()
+    await expect(homework).toBeVisible()
+    await expect(nav.getByRole('button', { name: 'Profile settings', exact: true })).toBeDisabled()
+    await nav.getByRole('link', { name: 'Messages', exact: true }).click()
+    await expect(points).toBeVisible()
+    await expect(homework).toBeVisible()
+    await page.goto('/?page=app&view=profile&course=' + courseId)
+    await expect(page.getByRole('heading', { name: 'Profile settings', exact: true })).toBeVisible()
+    await expect(points).toBeVisible()
+    await expect(homework).toBeVisible()
+    await nav.getByRole('button', { name: 'My attendance', exact: true }).click()
 
     hold = new Promise<void>((resolve) => (release = resolve))
     connected = true
@@ -534,8 +555,13 @@ test(
     await expect(page.getByText('Loading records…')).toBeVisible()
     await expect(page.getByText('Cached Student', { exact: true })).toHaveCount(0)
     await expect(page.locator(`.student-calendar-grid time[datetime="${date}"]`)).toHaveCount(0)
+    await expect(points).toHaveCount(0)
+    await expect(homework).toHaveCount(0)
     finishAttendance()
     await expect(page.getByText('New Student', { exact: true })).toBeVisible()
+    await nav.getByRole('button', { name: 'Profile settings', exact: true }).click()
+    await expect(points).toHaveCount(0)
+    await expect(homework).toHaveCount(0)
   },
 )
 

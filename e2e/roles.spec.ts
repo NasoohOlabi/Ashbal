@@ -1726,6 +1726,15 @@ for (const language of ['en', 'ar']) {
           },
         }),
       )
+      await page.route('**/api/student/attendance', (route) =>
+        route.fulfill({
+          json: {
+            student: { studentId, name: 'Synthetic Student', group: '' },
+            courses: [{ id: courseId, name: 'Synthetic course', open: true, pointsEnabled: false }],
+            attendance: [],
+          },
+        }),
+      )
       await page.route('**/api/student/achievements', (r) =>
         r.fulfill({
           json: {

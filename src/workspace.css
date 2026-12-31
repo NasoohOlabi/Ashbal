@@ -85,6 +85,9 @@
   background: var(--site-active);
   color: white;
   box-shadow: inset 4px 0 #d5b85f;
+}
+/* Keep student tab labels on the same lines as the selection moves. */
+.workspace-rail nav:not([data-student='true'][data-guardian='false']) :is(button, a).active {
   font-weight: 700;
 }
 [dir='rtl'] .workspace-rail nav :is(button, a).active {
@@ -1884,9 +1887,9 @@
     font-size: 10.5px;
   }
 }
-/* Keep staff destinations at the same height with or without a course picker. */
+/* Keep workspace destinations at the same height with or without a course picker. */
 @media (width > 700px) and (height >= 480px) {
-  .workspace-rail:has(nav[data-student='false']) .workspace-brand {
+  .workspace-rail:has(nav[data-guardian='false']) .workspace-brand {
     min-height: calc(4rem + 52px);
     align-content: start;
   }

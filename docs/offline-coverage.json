@@ -605,6 +605,17 @@
     ]
   },
   {
+    "reason": "Live enrollment updates and assignment reads need a connection. After an offline restart, the saved enrollment keeps Homework and Points visible together for an enabled course on Attendance, Messages and Profile. Changing accounts clears both tabs until the new enrollment resolves.",
+    "tests": [
+      "role-replica.spec.ts :: warm attendance is scoped to the last grant and disappears on confirmed withdrawal"
+    ],
+    "cases": [
+      "course-points-visibility.spec.ts :: student Points navigation in en",
+      "course-points-visibility.spec.ts :: student Points navigation in ar",
+      "course-points-visibility.spec.ts :: student Points navigation waits for an enrolled course"
+    ]
+  },
+  {
     "reason": "A prepared student can read their own cached attendance. Opening points from a cold start requires a connection. Loaded lists remain in memory during a disconnect and are cleared on course or account change. The access replica removes the visible data following confirmed withdrawal.",
     "tests": [
       "table-pages.spec.ts :: student portal calendar shows read-only attendance by month and day",
