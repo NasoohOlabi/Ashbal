@@ -85,7 +85,6 @@ export const mineSchema = z.object({
       courseId: z.uuid(),
       courseName: z.string(),
       pointsEnabled: z.boolean(),
-      standings: z.boolean().default(false),
       label: labelSchema,
       due: z.boolean(),
       calendar: calendarSchema.optional(),
