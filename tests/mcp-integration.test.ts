@@ -912,9 +912,14 @@ integration(
           },
         })
         expect(update.isError).toBe(true)
+        // The QR test created an inactive, space-free spelling of the same name.
+        const duplicateCandidates = [
+          expect.objectContaining({ studentId, name: 'MCP Updated', active: true }),
+          expect.objectContaining({ studentId: peerId, name: 'MCPUpdated', active: false }),
+        ]
         expect(update.structuredContent).toMatchObject({
           error: 'student_name_duplicate',
-          duplicateCandidates: [expect.objectContaining({ studentId, name: 'MCP Updated' })],
+          duplicateCandidates,
         })
 
         const operation = {
@@ -930,9 +935,7 @@ integration(
             name: 'sync_student',
             arguments: { operation: { ...operation, allowDuplicate } },
           })
-        expect((await sync()).structuredContent).toMatchObject({
-          duplicateCandidates: [expect.objectContaining({ studentId, name: 'MCP Updated' })],
-        })
+        expect((await sync()).structuredContent).toMatchObject({ duplicateCandidates })
         expect(
           (await pool.query('SELECT id FROM events WHERE id = $1', [operation.id])).rowCount,
         ).toBe(0)
