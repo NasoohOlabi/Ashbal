@@ -31,7 +31,7 @@ export function createSyntheticNotebook({
   names?: string[]
   role?: 'administrator' | 'teacher'
   includeGroupNames?: boolean
-  courses?: (typeof course & { pointsEnabled?: boolean })[]
+  courses?: (typeof course & { pointsEnabled?: boolean; visibleToParents?: boolean })[]
   seedDefaultCourse?: boolean
   userId?: string
   supportsPeers?: boolean

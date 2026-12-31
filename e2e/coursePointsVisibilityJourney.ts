@@ -29,6 +29,8 @@ export async function verifyCoursePointsVisibility(
     const savedCourse = courses.find(({ id }) => id === courseId)
     if (!savedCourse) throw new Error('Missing course fixture')
     savedCourse.pointsEnabled = body.pointsEnabled
+    expect(body.visibleToParents).toBe(writes.length > 0)
+    savedCourse.visibleToParents = body.visibleToParents
     writes.push(body.pointsEnabled)
     await route.fulfill({ json: { ok: true } })
   })
@@ -90,6 +92,11 @@ export async function verifyCoursePointsVisibility(
   ).toEqual([])
   await openCourseSettings(page, ar)
   await edit()
+  const parents = page.getByRole('switch', {
+    name: ar ? 'إظهار الدورة لأولياء الأمور' : 'Show course to parents',
+  })
+  await expect(parents).toBeChecked()
+  await parents.click()
   await expect(toggle).toBeChecked()
   await toggle.click()
   await expect(toggle).not.toBeChecked()
@@ -176,6 +183,8 @@ export async function verifyCoursePointsVisibility(
   await expect(points).toHaveAttribute('aria-current', 'page')
 
   await page.goto(`${settingsLink}&courseView=edit`)
+  await expect(parents).not.toBeChecked()
+  await parents.click()
   await expect(toggle).not.toBeChecked()
   await toggle.click()
   await save.click()

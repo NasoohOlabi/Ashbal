@@ -501,7 +501,7 @@ export function registerMcpTools(
     'save_course',
     'Create, rename or change enrollment for a course. Use the current name and revision (edit.base) from list_courses. Set requiresEnrollment to false for automatic enrollment on the first eligible record, true for manual, or omit to preserve the mode. Withdrawn students still require manual re-enrollment.',
     '/api/admin/courses',
-    courseInputSchema.omit({ pointsEnabled: true }),
+    courseInputSchema.omit({ pointsEnabled: true, visibleToParents: true }),
   )
   post(
     'set_course_status',

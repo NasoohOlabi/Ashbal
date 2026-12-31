@@ -122,13 +122,18 @@ pub(crate) async fn apply(
                 Some(value) => Some(value.as_bool().ok_or(Error::Invalid)?),
                 None => None,
             };
+            let visible_to_parents = match body.get("visibleToParents") {
+                Some(value) => Some(value.as_bool().ok_or(Error::Invalid)?),
+                None => None,
+            };
             tx.execute(
-                "INSERT INTO courses (id, name, requires_enrollment, points_enabled)
-                 VALUES ($1::text::uuid, $2, COALESCE($3, true), COALESCE($4, true))
+                "INSERT INTO courses (id, name, requires_enrollment, points_enabled, visible_to_parents)
+                 VALUES ($1::text::uuid, $2, COALESCE($3, true), COALESCE($4, true), COALESCE($5, true))
                  ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name,
                      requires_enrollment = COALESCE($3, courses.requires_enrollment),
-                     points_enabled = COALESCE($4, courses.points_enabled)",
-                &[&id, &name, &requires_enrollment, &points_enabled],
+                     points_enabled = COALESCE($4, courses.points_enabled),
+                     visible_to_parents = COALESCE($5, courses.visible_to_parents)",
+                &[&id, &name, &requires_enrollment, &points_enabled, &visible_to_parents],
             )
             .await?;
         }

@@ -51,7 +51,7 @@ async fn course_points_visibility_survives_legacy_edits_and_reaches_staff_snapsh
             &tx,
             path,
             admin,
-            json!({"id": course, "name": "Course", "pointsEnabled": points_enabled}),
+            json!({"id": course, "name": "Course", "pointsEnabled": points_enabled, "visibleToParents": points_enabled}),
         )
         .await
         .unwrap();
@@ -88,6 +88,9 @@ async fn course_points_visibility_survives_legacy_edits_and_reaches_staff_snapsh
                 .unwrap();
             assert_eq!(saved["name"], "Renamed course");
             assert_eq!(saved["pointsEnabled"], points_enabled);
+            if subject == admin {
+                assert_eq!(saved["visibleToParents"], points_enabled);
+            }
         }
     }
     tx.rollback().await.unwrap();

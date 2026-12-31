@@ -587,11 +587,13 @@ integration(
         await target.query('TRUNCATE neon_auth."user", public.teachers, public.courses CASCADE')
       const pointsVisibility = '050-course-points-visibility.sql'
       const rosterPhotos = '051-roster-photos.sql'
+      const parentVisibility = '070-parent-course-visibility.sql'
       const primaryPhone = '068-primary-phone.sql'
       const migrations = (await readdir('neon'))
         .filter(
           (name) =>
-            name.endsWith('.sql') && ![pointsVisibility, rosterPhotos, primaryPhone].includes(name),
+            name.endsWith('.sql') &&
+            ![pointsVisibility, rosterPhotos, primaryPhone, parentVisibility].includes(name),
         )
         .sort()
       for (const pool of current) {
@@ -656,11 +658,13 @@ integration(
       run('compare', beforePhones, urls[0])
       await source.query("UPDATE students SET unspecified_phone = '01005' WHERE id = $1", [student])
       run('compare', beforePhones, urls[0], false)
-      const currentFile = resolve(directory, 'v29.json')
+      for (const pool of current) await migrate(pool, 'neon/' + parentVisibility)
+      await source.query('UPDATE courses SET visible_to_parents = false WHERE id = $1', [courseB])
+      const currentFile = resolve(directory, 'v30.json')
       run('export', currentFile, urls[0])
       const currentBackup = z
         .object({
-          version: z.literal(29),
+          version: z.literal(30),
           tables: z.array(
             z.object({ name: z.string(), rows: z.array(z.record(z.string(), z.json())) }),
           ),
@@ -673,7 +677,9 @@ integration(
       )
       expect(
         currentBackup.tables.find(({ name }) => name === 'public.courses')?.rows,
-      ).toContainEqual(expect.objectContaining({ id: courseB, points_enabled: false }))
+      ).toContainEqual(
+        expect.objectContaining({ id: courseB, points_enabled: false, visible_to_parents: false }),
+      )
       expect(
         currentBackup.tables.find(({ name }) => name === 'public.app_accounts')?.rows,
       ).toContainEqual(

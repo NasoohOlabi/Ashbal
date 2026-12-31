@@ -108,6 +108,7 @@ export const courseInputSchema = z.object({
   name: z.string().trim().min(1).max(200),
   requiresEnrollment: z.boolean().optional(),
   pointsEnabled: z.boolean().optional(),
+  visibleToParents: z.boolean().optional(),
 })
 const percentage = z.number().min(0).max(100)
 export const courseSettingsSchema = z.strictObject({
