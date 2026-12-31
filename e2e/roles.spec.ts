@@ -448,14 +448,16 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
     .click()
   await expect(page.getByRole('heading', { name: 'History & corrections' })).toHaveCount(0)
   await expect(page.getByText('Synthetic Student')).toBeVisible()
-  await expect(page.locator('dl')).toContainText('Group name')
-  await expect(page.locator('dl dd')).toHaveText(['Synthetic Student', 'Synthetic Group'])
+  await expect(page.locator('.student-welcome p')).toHaveText('Group Synthetic Group')
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 })
-    const fields = await page
-      .locator('dl > div')
-      .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top))
-    expect(new Set(fields).size).toBe(1)
+    const welcome = page.locator('.student-welcome')
+    await expect(welcome.locator('h1')).toContainText('Welcome, Synthetic Student')
+    expect(
+      await welcome
+        .locator('h1, p')
+        .evaluateAll((fields) => fields.every((el) => el.scrollWidth <= el.clientWidth)),
+    ).toBe(true)
     expect(
       await page.locator('table').evaluate((table) => table.scrollWidth <= table.clientWidth),
     ).toBe(true)
@@ -621,10 +623,13 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await checkPoints(true)
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 })
-    const fields = await page
-      .locator('dl > div')
-      .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top))
-    expect(new Set(fields).size).toBe(1)
+    const welcome = page.locator('.student-welcome')
+    await expect(welcome.locator('h1')).toContainText('أهلًا يا Synthetic Student')
+    expect(
+      await welcome
+        .locator('h1, p')
+        .evaluateAll((fields) => fields.every((el) => el.scrollWidth <= el.clientWidth)),
+    ).toBe(true)
   }
   await expect(
     page.locator('.student-calendar-legend').getByText('حاضر', { exact: true }),
@@ -671,7 +676,7 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await page.getByRole('button', { name: previous.name, exact: true }).click()
   await expect(page.locator('button time[datetime="2026-11-14"]')).toBeVisible()
   denied = true
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(page.locator('button time[datetime="2026-11-12"]')).toHaveCount(0)
   await expect(page.getByText('Synthetic Student')).toHaveCount(0)

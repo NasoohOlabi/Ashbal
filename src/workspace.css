@@ -2195,6 +2195,74 @@ button.student-calendar-day {
   height: 20px;
   min-height: 0;
 }
+.student-welcome {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 14px 18px;
+  padding-inline-end: 56px;
+  margin-bottom: 16px;
+  border-radius: 16px;
+  background: var(--dark-navigation, var(--site-nav));
+  color: white;
+}
+.student-welcome::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-inline-end: -52px;
+  inset-block-start: 16px;
+  width: 82px;
+  height: 82px;
+  transform: rotate(22.5deg);
+  border: 2px solid #dfbf6545;
+  outline: 2px solid #dfbf6533;
+  outline-offset: 9px;
+}
+.student-welcome:dir(rtl)::after {
+  transform: rotate(-22.5deg);
+}
+.student-welcome h1 {
+  margin: 0;
+  color: inherit;
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.student-welcome p {
+  margin: 2px 0 0;
+  color: #f4df9f;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.student-retry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+@media (max-width: 700px) and (height >= 480px), (width < 500px) {
+  .student-welcome {
+    margin: -16px calc(-1 * max(16px, env(safe-area-inset-right))) 12px
+      calc(-1 * max(16px, env(safe-area-inset-left)));
+    padding-inline-start: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+    border-top: 1px solid #ffffff30;
+    border-radius: 0;
+  }
+}
+@media (orientation: landscape) and (height < 480px) and (width >= 500px) {
+  .student-welcome {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 16px;
+    margin-bottom: 8px;
+    padding-block: 6px;
+  }
+}
+
 .student-identity,
 .student-overview {
   margin-block-end: 1rem;
