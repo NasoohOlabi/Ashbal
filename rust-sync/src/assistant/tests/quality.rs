@@ -106,14 +106,14 @@ async fn migrated_quality_records_safe_metadata_and_enforces_scope_and_expiry() 
     let first = send(&route, request(&ask("Hello", 0), teacher, teacher), ok).await;
     let first_id = first["feedbackId"].as_str().unwrap();
     assert!(ledger::valid_uuid(first_id));
-    let second = send(&route, request(&ask("HELLO", 1), teacher, teacher), ok).await;
+    let second = send(&route, request(&ask("HELLO", 2), teacher, teacher), ok).await;
     let second_id = second["feedbackId"].as_str().unwrap();
     assert!(ledger::valid_uuid(second_id));
     assert_ne!(first_id, second_id);
     let private = send(
         &route,
         request(
-            &ask("My password is synthetic-fixture", 2),
+            &ask("My password is synthetic-fixture", 4),
             teacher,
             teacher,
         ),
@@ -241,8 +241,8 @@ async fn migrated_quality_records_safe_metadata_and_enforces_scope_and_expiry() 
     )
     .await
     .unwrap();
-    let saved = send(&route, request(&ask("Help", 2), teacher, teacher), ok).await;
-    assert_eq!(saved["chat"]["revision"], 3);
+    let saved = send(&route, request(&ask("Help", 4), teacher, teacher), ok).await;
+    assert_eq!(saved["chat"]["revision"], 6);
     assert!(saved.get("feedbackId").is_none());
     assert_eq!(
         history(&route, open(), teacher, teacher, ok).await["messages"]
@@ -283,7 +283,7 @@ async fn migrated_quality_records_safe_metadata_and_enforces_scope_and_expiry() 
     assert_eq!(remaining(chat).await, 1);
     history(
         &route,
-        json!({"action":"delete","conversationId":chat,"revision":3}),
+        json!({"action":"delete","conversationId":chat,"revision":6}),
         teacher,
         teacher,
         ok,

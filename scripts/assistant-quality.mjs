@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import { buildReview, reviewWindow, stateSchema } from './assistant-quality-review.mjs'
-import { DAY, parseTelegram, parseWebsite, readSources } from './assistant-quality-sources.mjs'
+import { DAY, parseWebsite, readWebsite } from './assistant-quality-sources.mjs'
 
 const stateLimit = 32 * 1024 * 1024
 const errors = new Set([
@@ -15,17 +15,10 @@ const errors = new Set([
   'state_clock_invalid',
   'railway_cli_unavailable',
   'ssh_unavailable',
-  'logs_unavailable',
-  'deployment_unavailable',
   'website_incomplete',
   'website_limit',
   'website_metadata_invalid',
   'railway_rate_limited',
-  'telegram_request_budget',
-  'telegram_page_overflow',
-  'telegram_interval_saturated',
-  'telegram_record_limit',
-  'telegram_metadata_invalid',
   'report_unavailable',
 ])
 
@@ -116,26 +109,9 @@ function demo(now) {
     turn_number: 2,
     features: ['language_en', 'relative_date', 'followup'],
   }
-  const telegram = parseTelegram(
-    JSON.stringify({
-      timestamp: new Date(now - (36 * DAY) / 24).toISOString(),
-      message: JSON.stringify({
-        ...observation,
-        message: 'ashbal_assistant_quality',
-        channel: 'telegram',
-        provider: 'openai',
-        model: 'gpt-4.1-mini',
-        route: 'inference',
-        signal: 'provider_failure',
-      }),
-    }),
+  return parseWebsite(
+    [web, followup, { complete: true }].map((row) => JSON.stringify(row)).join('\n'),
   )
-  return [
-    ...parseWebsite(
-      [web, followup, { complete: true }].map((row) => JSON.stringify(row)).join('\n'),
-    ),
-    telegram,
-  ]
 }
 
 export async function runQuality(
@@ -166,7 +142,7 @@ export async function runQuality(
   const review = async () => {
     const previous = await loadState(file)
     const window = reviewWindow(clock(), previous)
-    const { report, next } = buildReview(readSources(window, run), window, previous)
+    const { report, next } = buildReview(readWebsite(run), window, previous)
     if (mode === '--check-live') return emit({ mode: 'check_live', ...report })
     const result = { mode: 'collect', ...report }
     await saveState(file, next, () => emit(result))
