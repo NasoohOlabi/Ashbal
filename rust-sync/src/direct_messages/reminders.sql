@@ -13,7 +13,8 @@ WITH next AS (
       JOIN course_enrollments e ON e.id=d.enrollment_id AND e.student_id=u.student_id
       JOIN homework_assignments a ON a.id=d.assignment_id AND a.course_id=e.course_id
       JOIN courses c ON c.id=e.course_id
-      WHERE d.report_on=homework_today() AND e.active AND c.open AND c.points_enabled AND NOT a.paused AND NOT a.retired
+      WHERE d.report_on=homework_today() AND e.active AND c.open AND c.points_enabled AND c.visible_to_parents
+        AND NOT a.paused AND NOT a.retired
         AND homework_scheduled(a,e.id,d.report_on)
         AND NOT EXISTS (SELECT FROM homework_occurrences o WHERE o.assignment_id=a.id
                         AND o.enrollment_id=e.id AND o.report_on=d.report_on)

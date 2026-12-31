@@ -837,7 +837,7 @@ async function studentAttendance(
           `SELECT ce.id AS enrollment_id, c.id, c.name, c.open, COALESCE(ce.active,false) AS enrolled,
             (c.global_default AND c.open) AS flagged, c.points_enabled
        FROM courses c LEFT JOIN course_enrollments ce ON ce.course_id=c.id AND ce.student_id=$1
-      WHERE ce.id IS NOT NULL OR ($2 AND c.global_default AND c.open)
+      WHERE c.visible_to_parents AND (ce.id IS NOT NULL OR ($2 AND c.global_default AND c.open))
       ORDER BY c.name, c.id`,
           [student.id, browserPortal],
         )
@@ -845,8 +845,9 @@ async function studentAttendance(
     )
   const byEnrollment = new Map(courseRows.map((row) => [row.enrollment_id, row]))
   const projected = projectEvents(events)
-  const attendance: z.infer<typeof neonStudentAttendanceSchema>['attendance'] =
-    projected.attendance.map(({ value }) => ({
+  const attendance: z.infer<typeof neonStudentAttendanceSchema>['attendance'] = projected.attendance
+    .filter(({ value }) => !value.enrollmentId || byEnrollment.has(value.enrollmentId))
+    .map(({ value }) => ({
       date: value.date,
       status: value.status,
       ...(value.enrollmentId

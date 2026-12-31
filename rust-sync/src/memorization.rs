@@ -79,19 +79,48 @@ const EFFECTIVE: &str = r#"
     WHERE student_id=$1::text::uuid AND payload->>'kind' IN ('memorization','memorization_correction')
     ORDER BY (payload->>'page')::int, sequence DESC"#;
 
-pub(crate) async fn achievements(tx: &Transaction<'_>, student: &str) -> Result<Value, Error> {
-    let pages: Vec<i32> = tx
-        .query(EFFECTIVE, &[&student])
+// Select the latest correction before checking visibility. Moving a page to an
+// internal course must not resurrect its earlier credit in another course.
+pub(crate) async fn student_completed_pages(
+    tx: &Transaction<'_>,
+    student: &str,
+) -> Result<Vec<i32>, Error> {
+    Ok(tx
+        .query(
+            "WITH effective AS (
+                SELECT DISTINCT ON ((payload->>'page')::int)
+                  (payload->>'page')::int AS page, payload, sequence, enrollment_id
+                FROM events WHERE student_id=$1::text::uuid
+                  AND payload->>'kind' IN ('memorization','memorization_correction')
+                ORDER BY (payload->>'page')::int, sequence DESC
+              )
+              SELECT page FROM effective
+              WHERE page BETWEEN 1 AND 604
+                AND payload->>'removed' IS DISTINCT FROM 'true'
+                AND payload->>'partial' IS DISTINCT FROM 'true'
+                AND (enrollment_id IS NULL OR EXISTS (
+                  SELECT FROM course_enrollments e JOIN courses c ON c.id=e.course_id
+                  WHERE e.id=effective.enrollment_id AND c.visible_to_parents))
+              ORDER BY payload->>'memorizedOn' DESC NULLS LAST, sequence DESC",
+            &[&student],
+        )
         .await?
         .iter()
-        .filter(|row| !row.get::<_, bool>(4) && !row.get::<_, bool>(6))
-        .map(|row| row.get(1))
-        .collect();
+        .map(|row| row.get(0))
+        .collect())
+}
+
+pub(crate) async fn achievements(tx: &Transaction<'_>, student: &str) -> Result<Value, Error> {
+    let mut pages = student_completed_pages(tx, student).await?;
+    pages.sort_unstable();
     let assessments: Vec<Value> = tx
         .query(
             "SELECT jsonb_build_object('date', payload->>'date', 'sabr', payload->>'sabr',
                                    'mark', COALESCE(payload->>'mark', ''))
          FROM events WHERE student_id=$1::text::uuid AND payload->>'kind'='cst'
+           AND (enrollment_id IS NULL OR EXISTS (
+             SELECT FROM course_enrollments e JOIN courses c ON c.id=e.course_id
+             WHERE e.id=events.enrollment_id AND c.visible_to_parents))
          ORDER BY payload->>'date' DESC, sequence DESC",
             &[&student],
         )

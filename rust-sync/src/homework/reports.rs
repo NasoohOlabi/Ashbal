@@ -12,7 +12,7 @@ use super::{
 use crate::{access::Grant, writes::Error};
 
 const STUDENT_SCOPE: &str = "
-  FROM homework_assignments a JOIN courses c ON c.id=a.course_id AND c.points_enabled
+  FROM homework_assignments a JOIN courses c ON c.id=a.course_id AND c.points_enabled AND c.visible_to_parents
   JOIN course_enrollments e ON e.course_id=c.id AND e.student_id=$1::text::uuid";
 
 #[derive(Deserialize)]

@@ -340,7 +340,10 @@ pub(crate) fn project(events: &[Value], courses: &HashMap<String, String>) -> Ve
         };
         if !entry.is_null() && !key.1.is_empty() {
             entry["enrollmentId"] = key.1.into();
-            entry["course"] = courses.get(key.1).map_or(Value::Null, |name| json!(name));
+            let Some(name) = courses.get(key.1) else {
+                continue;
+            };
+            entry["course"] = json!(name);
         }
         if let Some(&index) = indices.get(&key) {
             versions[index] = entry
@@ -365,7 +368,7 @@ pub(crate) async fn student_attendance(
         .iter()
         .map(decode_event)
         .collect::<Result<Vec<_>, _>>()?;
-    let rows = tx.query("SELECT ce.id::text AS id, c.name FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.student_id = $1::text::uuid", &[&student_id]).await?;
+    let rows = tx.query("SELECT ce.id::text AS id, c.name FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE c.visible_to_parents AND ce.student_id = $1::text::uuid", &[&student_id]).await?;
     let mut courses = HashMap::new();
     for row in rows {
         courses.insert(row.try_get("id")?, row.try_get("name")?);
@@ -383,7 +386,7 @@ pub(crate) async fn attach_student_courses(
 ) -> Result<(), Error> {
     let rows = tx
         .query(
-            "SELECT course_id, name, open, flagged, enrollment_id, points_enabled, enrolled FROM (SELECT c.id::text AS course_id, c.name, c.open, c.points_enabled, (c.global_default AND c.open) AS flagged, ce.id::text AS enrollment_id, ce.active AS enrolled FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.student_id = $1::text::uuid UNION ALL SELECT c.id::text, c.name, c.open, c.points_enabled, true, NULL::text, false FROM courses c WHERE c.global_default AND c.open AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id = c.id AND ce.student_id = $1::text::uuid)) listed ORDER BY name, course_id",
+            "SELECT course_id, name, open, flagged, enrollment_id, points_enabled, enrolled FROM (SELECT c.id::text AS course_id, c.name, c.open, c.points_enabled, (c.global_default AND c.open) AS flagged, ce.id::text AS enrollment_id, ce.active AS enrolled FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE c.visible_to_parents AND ce.student_id = $1::text::uuid UNION ALL SELECT c.id::text, c.name, c.open, c.points_enabled, true, NULL::text, false FROM courses c WHERE c.visible_to_parents AND c.global_default AND c.open AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id = c.id AND ce.student_id = $1::text::uuid)) listed ORDER BY name, course_id",
             &[&student_id],
         )
         .await?;
@@ -531,6 +534,7 @@ mod tests {
             e("5", mark(Value::Null, Some("c"))),
             e("6", json!({"kind":"reversal","targetId":"5"})),
             e("7", json!({"kind":"note","text":"private"})),
+            e("8", mark(json!("absent"), Some("internal"))),
         ];
         assert_eq!(
             project(&events, &HashMap::from([("c".into(), "Course".into())])),
