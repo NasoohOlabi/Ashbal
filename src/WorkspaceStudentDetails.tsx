@@ -183,9 +183,20 @@ export function StudentDetails({
           parent={<WorkspaceBackButton label={backLabel} onClick={onBack} />}
           title={
             <span id="student-details-title">
-              {ar
-                ? '\u0645\u0639\u0644\u0648\u0645\u0627\u062a \u0627\u0644\u0637\u0627\u0644\u0628'
-                : 'Student information'}
+              {editing && (
+                <>
+                  <span className="student-initials" aria-hidden="true">
+                    {(student.firstName || student.name).trim().at(0)}{' '}
+                    {student.lastName?.trim().at(0)}
+                  </span>
+                  <bdi>{studentDisplayName(student)}</bdi>
+                </>
+              )}
+              <span>
+                {ar
+                  ? '\u0645\u0639\u0644\u0648\u0645\u0627\u062a \u0627\u0644\u0637\u0627\u0644\u0628'
+                  : 'Student information'}
+              </span>
             </span>
           }
           actions={
@@ -780,55 +791,59 @@ function TeacherStudentForm({
         submit()
       }}
     >
-      <div className="role-fields">
-        <label>
-          {ar ? '\u0627\u0644\u0627\u0633\u0645 \u0627\u0644\u0623\u0648\u0644' : 'First name'}
-          <input
+      <div className="student-personal-fields">
+        <h2>{ar ? 'البيانات الشخصية' : 'Personal details'}</h2>
+        <div className="role-fields">
+          <label>
+            {ar ? '\u0627\u0644\u0627\u0633\u0645 \u0627\u0644\u0623\u0648\u0644' : 'First name'}
+            <input
+              readOnly={busy}
+              placeholder={ar ? 'أدخل الاسم الأول' : 'Enter first name'}
+              required
+              maxLength={200}
+              dir="auto"
+              value={firstName}
+              ref={firstNameField}
+              onChange={(e) => setFirstName(e.target.value)}
+            />
+          </label>
+          <label>
+            {ar ? '\u0627\u0633\u0645 \u0627\u0644\u0639\u0627\u0626\u0644\u0629' : 'Last name'}
+            <input
+              readOnly={busy}
+              placeholder={ar ? 'أدخل اسم العائلة' : 'Enter last name'}
+              maxLength={200}
+              dir="auto"
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+            />
+          </label>
+          <label>
+            {ar ? '\u0627\u0644\u0645\u0646\u0637\u0642\u0629' : 'Location'}
+            <input
+              readOnly={busy}
+              placeholder={ar ? 'المدينة أو الحي' : 'City / area'}
+              maxLength={200}
+              dir="auto"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+            />
+          </label>
+          <NumericField
             readOnly={busy}
-            placeholder={ar ? 'أدخل الاسم الأول' : 'Enter first name'}
-            required
-            maxLength={200}
-            dir="auto"
-            value={firstName}
-            ref={firstNameField}
-            onChange={(e) => setFirstName(e.target.value)}
+            ref={birthYearInput}
+            label={bilingual(language, { en: 'Birth year', ar: 'سنة الميلاد' })}
+            placeholder="2012"
+            min={1900}
+            max={maximumBirthYear}
+            rangeError={birthYearRangeError}
+            value={birthYear}
+            onChange={(e) => setBirthYear(e.target.value)}
           />
-        </label>
-        <label>
-          {ar ? '\u0627\u0633\u0645 \u0627\u0644\u0639\u0627\u0626\u0644\u0629' : 'Last name'}
-          <input
-            readOnly={busy}
-            placeholder={ar ? 'أدخل اسم العائلة' : 'Enter last name'}
-            maxLength={200}
-            dir="auto"
-            value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
-          />
-        </label>
-        <label>
-          {ar ? '\u0627\u0644\u0645\u0646\u0637\u0642\u0629' : 'Location'}
-          <input
-            readOnly={busy}
-            placeholder={ar ? 'المدينة أو الحي' : 'City or neighborhood'}
-            maxLength={200}
-            dir="auto"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-          />
-        </label>
-        <NumericField
-          readOnly={busy}
-          ref={birthYearInput}
-          label={bilingual(language, { en: 'Birth year', ar: 'سنة الميلاد' })}
-          placeholder="2012"
-          min={1900}
-          max={maximumBirthYear}
-          rangeError={birthYearRangeError}
-          value={birthYear}
-          onChange={(e) => setBirthYear(e.target.value)}
-        />
+        </div>
       </div>
       <StudentContactPhones
+        quickEdit
         phones={contactPhones}
         preferred={primaryPhone}
         onPrimaryChange={setPrimaryPhone}
@@ -848,8 +863,8 @@ function TeacherStudentForm({
         rename
       />
       <button className="primary" disabled={disabled || busy}>
-        {ar ? '\u062d\u0641\u0638' : 'Save'}
-      </button>{' '}
+        {ar ? 'حفظ التغييرات' : 'Save changes'}
+      </button>
       <button className="secondary" type="button" disabled={busy} onClick={cancelEdit}>
         {ar ? '\u0625\u0644\u063a\u0627\u0621' : 'Cancel'}
       </button>

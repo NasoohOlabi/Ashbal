@@ -445,7 +445,9 @@ test('teacher rename holds a duplicate for explicit review after sync', async ({
   await form.getByLabel(ar ? 'الاسم الأول' : 'First name').fill('احمد')
   await form.getByLabel(ar ? 'اسم العائلة' : 'Last name').fill('علي')
   await expect(form.getByRole('region')).toHaveCount(0)
-  await form.getByRole('button', { name: ar ? 'حفظ' : 'Save', exact: true }).click()
+  await form
+    .getByRole('button', { name: ar ? 'حفظ التغييرات' : 'Save changes', exact: true })
+    .click()
   const confirm = form.getByRole('button', {
     name: ar ? 'حفظ الاسم رغم التطابق' : 'Save name anyway',
   })
@@ -461,7 +463,7 @@ test('teacher rename holds a duplicate for explicit review after sync', async ({
     await page.reload()
     await page.getByRole('button', { name: 'تعديل الطالب' }).click()
     await form.getByLabel('المنطقة').fill('Newer draft')
-    await form.getByRole('button', { name: 'حفظ', exact: true }).click()
+    await form.getByRole('button', { name: 'حفظ التغييرات', exact: true }).click()
     await expect(form).toHaveCount(0)
     expect(submitted).toHaveLength(1)
     await page.goto('/?page=app&view=changes')
@@ -604,7 +606,7 @@ for (const flow of ['add', 'edit', 'course', 'invitation', 'teacher'] as const) 
     const save = page.getByRole('button', {
       name:
         flow === 'teacher'
-          ? label('Save', 'حفظ')
+          ? label('Save changes', 'حفظ التغييرات')
           : flow === 'invitation'
             ? label('Create account', 'إنشاء حساب')
             : label('Save student', 'حفظ الطالب'),

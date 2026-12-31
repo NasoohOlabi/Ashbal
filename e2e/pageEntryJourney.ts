@@ -193,7 +193,7 @@ export async function verifyPageEntry(page: Page, testInfo: TestInfo, language: 
   await to.clear()
   await expect(summary).toHaveAttribute('data-state', 'valid')
   await activate(save)
-  const dialog = page.getByRole('dialog')
+  const dialog = page.getByRole('dialog', { name: students[0].name, exact: true })
   await expect(dialog).toBeVisible()
   await expect(page.locator('[data-workspace-toast]:visible')).toHaveCount(0, { timeout: 15000 })
   await capture('saved-direction')

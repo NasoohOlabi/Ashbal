@@ -461,10 +461,12 @@ export const scenarios = [
         await field(page, 'Location').fill(value)
         await page.getByRole('combobox', { name: 'Phone label' }).selectOption('motherPhone')
         await field(page, 'Phone number: Mother’s phone').fill('+12025550183')
-        await verify(page.getByRole('radio', { name: 'Primary: Mother’s phone' })).toBeChecked()
+        const phones = page.locator('.teacher-student-form .student-contact-phones')
+        await verify(phones.getByRole('combobox')).toHaveValue('motherPhone')
+        await verify(exact(phones.locator('legend'), 'Primary')).toBeVisible()
         await field(page, 'Birth year').fill('2005')
       },
-      submit: save,
+      submit: (page) => button(page.locator('.teacher-student-form'), 'Save changes').click(),
       local: recorded,
       async read(page, verify) {
         await open(page, url)

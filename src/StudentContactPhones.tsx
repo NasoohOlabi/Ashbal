@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { PhoneNumber } from './PhoneNumber'
 import {
@@ -14,6 +15,7 @@ const sectionLabel = { en: 'Additional phone numbers', ar: 'أرقام هاتف 
 
 export function StudentContactPhones({
   phones,
+  quickEdit = false,
   preferred,
   onChange,
   onPrimaryChange,
@@ -21,6 +23,7 @@ export function StudentContactPhones({
   readOnly,
 }: {
   phones: ContactPhoneDraft
+  quickEdit?: boolean
   preferred: PhoneField | null
   onChange: (phones: ContactPhoneDraft) => void
   onPrimaryChange: (field: PhoneField) => void
@@ -44,14 +47,23 @@ export function StudentContactPhones({
     ...fields.filter((field) => phones[field]?.trim() && !rows.includes(field)),
   ]
   const selected = studentPrimaryField(phones, preferred)
+  const removeLabel = ar ? 'حذف الرقم' : 'Remove number'
+  const hint = (
+    <p>
+      {ar
+        ? 'يُستخدم الرقم الأساسي لتسجيل الدخول والمراسلة.'
+        : 'The primary number is used for sign-in and messaging.'}
+    </p>
+  )
+  const singlePrimary =
+    quickEdit && visibleRows.length === 1 && selected && phones[selected]?.trim()
   return (
     <fieldset className="student-contact-phones">
-      <legend>{ar ? 'أرقام الهاتف' : 'Phone numbers'}</legend>
-      <p>
-        {ar
-          ? 'يُستخدم الرقم الأساسي لتسجيل الدخول والمراسلة.'
-          : 'The primary number is used for sign-in and messaging.'}
-      </p>
+      <legend>
+        {ar ? 'أرقام الهاتف' : 'Phone numbers'}
+        {singlePrimary && <span>{ar ? 'أساسي' : 'Primary'}</span>}
+      </legend>
+      {!quickEdit && hint}
       <div className="student-contact-phones-body">
         {visibleRows.map((field) => (
           <div className="student-contact-phone-row" key={field}>
@@ -119,7 +131,7 @@ export function StudentContactPhones({
                 />
               </label>
             )}
-            {phones[field]?.trim() && (
+            {!singlePrimary && phones[field]?.trim() && (
               <label className="student-contact-primary">
                 <input
                   type="radio"
@@ -133,7 +145,9 @@ export function StudentContactPhones({
               </label>
             )}
             <button
-              className="secondary"
+              className={quickEdit ? 'icon-button' : 'secondary'}
+              title={quickEdit ? removeLabel : undefined}
+              aria-label={quickEdit ? removeLabel : undefined}
               type="button"
               disabled={readOnly}
               onClick={() => {
@@ -148,10 +162,11 @@ export function StudentContactPhones({
                 setRows(visibleRows.filter((row) => row !== field))
               }}
             >
-              {ar ? 'حذف الرقم' : 'Remove number'}
+              {quickEdit ? <Trash2 size={18} aria-hidden /> : removeLabel}
             </button>
           </div>
         ))}
+        {quickEdit && hint}
         {visibleRows.length < fields.length && (
           <button
             className="secondary"
@@ -162,6 +177,7 @@ export function StudentContactPhones({
               if (next) setRows([...visibleRows, next])
             }}
           >
+            {quickEdit && <span aria-hidden="true">＋ </span>}
             {ar ? 'إضافة رقم' : 'Add number'}
           </button>
         )}
