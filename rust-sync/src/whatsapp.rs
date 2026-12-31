@@ -95,12 +95,12 @@ pub(crate) async fn apply(
         let directory:Value=tx.query_one(r#"
         SELECT jsonb_build_object('students',coalesce(jsonb_agg(jsonb_build_object(
             'studentId',s.id,'name',s.name,'nameQualifier',public.ashbal_student_name_qualifier(s.id,s.name,s.first_name,s.last_name,s.father_name,s.birth_year),
-            'groupName',coalesce(g.name,s.group_name,''),'whatsapp',s.whatsapp,'personalPhone',s.personal_phone,
+            'groupName',coalesce(g.name,''),'whatsapp',s.whatsapp,'personalPhone',s.personal_phone,
             'fatherPhone',s.father_phone,'motherPhone',s.mother_phone,'otherPhone',s.other_phone,'unspecifiedPhone',s.unspecified_phone,
             'enrollmentId',e.id,'enrolled',coalesce(e.active,false),'groupId',e.group_id
         ) ORDER BY s.name,s.id),'[]'),'groups',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name,id),'[]') FROM groups WHERE course_id=$1::text::uuid),
         'account',$2::text)
-        FROM students s LEFT JOIN groups g ON g.id=s.group_id LEFT JOIN course_enrollments e ON e.student_id=s.id AND e.course_id=$1::text::uuid
+        FROM students s LEFT JOIN course_enrollments e ON e.student_id=s.id AND e.course_id=$1::text::uuid LEFT JOIN groups g ON g.id=e.group_id AND e.active
         WHERE s.active AND s.deleted_at IS NULL"#,&[&course_id,&crate::google_contacts::account()]).await?.get(0);
         return Ok(directory);
     }

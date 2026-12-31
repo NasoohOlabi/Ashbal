@@ -166,7 +166,7 @@ export const Summary = memo(function Summary({
             <TableHeader model={summaryTable} />
             <tbody>
               {visibleRows.map((student) => {
-                const group = student.groupName || student.group
+                const group = student.groupName
                 const notes = count(student, 'notes')
                 return (
                   <tr key={student.studentId}>

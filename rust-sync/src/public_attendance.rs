@@ -285,7 +285,7 @@ SELECT jsonb_build_object('students', CASE WHEN EXISTS (SELECT 1 FROM days WHERE
 FROM missed m
 JOIN course_enrollments ce ON ce.id = m.enrollment_id
 JOIN students s ON s.id = ce.student_id
-LEFT JOIN groups g ON g.id = s.group_id"#
+LEFT JOIN groups g ON g.id = ce.group_id"#
                     ),
                     &[&JOURNEY_DAYS, &date],
                 )
@@ -300,13 +300,11 @@ LEFT JOIN groups g ON g.id = s.group_id"#
         let row = tx
             .query_opt(
                 &format!(
-                    "{ctes} SELECT s.name, g.name FROM students s
-                     LEFT JOIN groups g ON g.id = s.group_id
-                     WHERE s.id = $2::text::uuid AND EXISTS (
-                         SELECT 1 FROM selected_marks m
-                         JOIN course_enrollments ce ON ce.id = m.enrollment_id
-                         WHERE ce.student_id = s.id
-                     )"
+                    "{ctes} SELECT DISTINCT s.name, g.name FROM selected_marks m
+                     JOIN course_enrollments ce ON ce.id=m.enrollment_id
+                     JOIN students s ON s.id=ce.student_id
+                     LEFT JOIN groups g ON g.id=ce.group_id
+                     WHERE s.id=$2::text::uuid"
                 ),
                 &[&JOURNEY_DAYS, &student_id],
             )
@@ -547,7 +545,7 @@ mod tests {
             CREATE TEMP TABLE groups (id int, name text);
             CREATE TEMP TABLE students (id uuid, active boolean, name text, teacher_id int, group_id int,
               first_name text, last_name text, father_name text, birth_year integer, deleted_at timestamptz);
-            CREATE TEMP TABLE course_enrollments (id int, course_id int, student_id uuid, active boolean);
+            CREATE TEMP TABLE course_enrollments (id int, course_id int, student_id uuid, active boolean, group_id int);
             CREATE TEMP TABLE events (id text, sequence bigint GENERATED ALWAYS AS IDENTITY,
               enrollment_id int, student_id uuid, payload jsonb, payload_packed boolean,
               received_at timestamptz DEFAULT '2026-01-05 00:00:00+00');

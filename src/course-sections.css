@@ -299,6 +299,12 @@
   .course-students-all .membership-compact {
     display: inline;
   }
+  .course-students-all .membership-group-summary {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--muted);
+  }
   .course-students-all .membership-expand {
     display: inline-flex;
   }
@@ -312,17 +318,12 @@
     padding-block: 0.625rem;
     overflow-wrap: anywhere;
   }
-  .course-students-all tbody td:first-child,
-  .course-students-all tbody td:nth-child(3) {
+  .course-students-all tbody td:first-child {
     display: block;
     min-height: 0;
     grid-column: 1;
     text-align: start;
     padding: 0;
-  }
-  .course-students-all tbody td:nth-child(3) {
-    font-size: 0.8125rem;
-    color: var(--muted);
   }
   .course-students-all .table-pill {
     padding: 0;
@@ -331,10 +332,10 @@
     font: inherit;
   }
   .course-students-all tbody td:nth-child(2),
-  .course-students-all tbody tr[data-expanded='false'] :is(td:nth-child(4), td:nth-child(n + 6)) {
+  .course-students-all tbody tr[data-expanded='false'] :is(td:nth-child(3), td:nth-child(n + 5)) {
     display: none;
   }
-  .course-students-all tbody td:nth-child(5) {
+  .course-students-all tbody td:nth-child(4) {
     display: contents;
   }
   .course-students-all input[role='switch'],
@@ -346,7 +347,7 @@
   .course-students-all .membership-expand {
     grid-column: 3;
   }
-  .course-students-all tbody td:nth-child(5) span {
+  .course-students-all tbody td:nth-child(4) span {
     grid-column: 1/-1;
     grid-row: 3;
   }
@@ -361,7 +362,7 @@
     border-block-start: 1px solid var(--workspace-line);
     font-size: 0.875rem;
   }
-  .course-students-all tbody td:nth-child(n + 6) {
+  .course-students-all tbody td:nth-child(n + 5) {
     grid-column: 1/-1;
     display: block;
   }
@@ -383,7 +384,7 @@
     flex: 1 1 8rem;
     order: 2;
   }
-  .course-students-groups thead tr th:nth-child(4) {
+  .course-students-groups thead tr th:nth-child(3) {
     position: static;
     width: auto;
     height: auto;
@@ -391,7 +392,7 @@
     clip-path: none;
     white-space: normal;
   }
-  .course-students-groups thead tr th:nth-child(4) .table-sort {
+  .course-students-groups thead tr th:nth-child(3) .table-sort {
     visibility: visible;
   }
   .course-students-groups thead tr th:first-child {

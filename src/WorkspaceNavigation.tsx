@@ -331,6 +331,7 @@ export function WorkspaceNavigation({
                         onClick={() => {
                           setQuery({
                             course: course.id,
+                            group: '',
                             ...(points && query.pointsView === 'homework'
                               ? { homeworkOccurrence: '', homeworkGroup: '' }
                               : {}),
@@ -378,7 +379,7 @@ export function WorkspaceNavigation({
                     : 'Show general student information'
                 }
                 onClick={() => {
-                  setQuery({ course: 'none' })
+                  setQuery({ course: 'none', group: '' })
                   switcher.current?.querySelector('summary')?.focus()
                 }}
               >

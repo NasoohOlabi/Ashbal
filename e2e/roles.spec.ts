@@ -560,7 +560,7 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
     .click()
   await expect(page.getByRole('heading', { name: 'History & corrections' })).toHaveCount(0)
   await expect(page.getByText('Synthetic Student')).toBeVisible()
-  await expect(page.locator('.student-welcome p')).toHaveText('Group Synthetic Group')
+  await expect(page.locator('.student-welcome p')).toHaveCount(0)
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 })
     const welcome = page.locator('.student-welcome')
@@ -1285,14 +1285,7 @@ test('administrator assigns roles and manages student profiles', async ({ page }
     'thead th > button.table-sort, thead th:not(:has(button.table-sort))',
   )
   await expect(studentStatus).toHaveValue('active')
-  await expect(headers).toHaveText([
-    'First name',
-    'Last name',
-    'Group name',
-    'WhatsApp',
-    'Teacher',
-    'Actions',
-  ])
+  await expect(headers).toHaveText(['First name', 'Last name', 'WhatsApp', 'Teacher', 'Actions'])
   await expect(rows).toHaveCount(2)
   await expect(list.getByText('أحمد محمد')).toHaveCount(0)
   const search = page.getByRole('searchbox', { name: 'Find a student' })
@@ -1311,32 +1304,16 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('أحمد محمد')
   await search.clear()
-  await expect(headers).toHaveText([
-    'First name',
-    'Last name',
-    'Group name',
-    'WhatsApp',
-    'Teacher',
-    'Actions',
-  ])
+  await expect(headers).toHaveText(['First name', 'Last name', 'WhatsApp', 'Teacher', 'Actions'])
   await studentStatus.selectOption('all')
   await expect(rows).toHaveCount(3)
   await expect(
     list.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText([
-    'First name',
-    'Last name',
-    'Group name',
-    'WhatsApp',
-    'Teacher',
-    'Status',
-    'Actions',
-  ])
-  await expect(list.locator('th[scope="col"]')).toHaveCount(7)
+  ).toHaveText(['First name', 'Last name', 'WhatsApp', 'Teacher', 'Status', 'Actions'])
+  await expect(list.locator('th[scope="col"]')).toHaveCount(6)
   await expect(rows.nth(0).locator('td')).toHaveText([
     'Synthetic Student',
     '—',
-    'Group A',
     '—',
     'Synthetic Teacher',
     'Active',
@@ -1345,7 +1322,6 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await expect(rows.nth(1).locator('td')).toHaveText([
     'أحمد محمد',
     'علي',
-    'Assigned B',
     '—',
     'Synthetic Teacher',
     'Inactive',
@@ -1354,7 +1330,6 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await expect(rows.nth(2).locator('td')).toHaveText([
     'Mononym',
     '—',
-    'Assigned C',
     '—',
     'Unassigned',
     'Active',
@@ -1430,15 +1405,7 @@ test('administrator assigns roles and manages student profiles', async ({ page }
   await clickAccountAction(page, 'العربية')
   await expect(
     page.locator('thead th > button.table-sort, thead th:not(:has(button.table-sort))'),
-  ).toHaveText([
-    'الاسم الأول',
-    'اسم العائلة',
-    'اسم المجموعة',
-    'واتساب',
-    'المعلم',
-    'الحالة',
-    'الإجراءات',
-  ])
+  ).toHaveText(['الاسم الأول', 'اسم العائلة', 'واتساب', 'المعلم', 'الحالة', 'الإجراءات'])
   await page.setViewportSize({ width: 320, height: 844 })
   const arabicSearch = page.getByRole('searchbox', { name: 'ابحث عن طالب' })
   await expect(arabicSearch).toBeVisible()

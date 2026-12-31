@@ -6,11 +6,7 @@ import { useWorkspaceEdits } from './useWorkspaceEdits'
 import { useCourseGroups, groupEditOptions } from './useCourseGroups'
 import { accountFetch } from './accountRequest'
 import type { RosterGroupView } from './queryState'
-import {
-  readRosterGroupCatalog,
-  saveEnrollmentGroups,
-  type RosterGroup,
-} from './rosterGroupCatalog'
+import { saveEnrollmentGroups } from './rosterGroupCatalog'
 import { createStudentSearch } from './rankedStudentSearch'
 import { studentDisplayName } from './studentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
@@ -63,14 +59,7 @@ export function RosterGroups({
   const [search, setSearch] = useState('')
   const group = groups.find((item) => item.id === groupId)
   const showTransfer = mode === 'transfer' && !!group
-  const [rosterGroups, setRosterGroups] = useState<RosterGroup[] | null>(null)
-  const destinations = rosterGroups ?? groups
-  const rosterAssignments = useMemo(() => {
-    const assignments = new Map<string, string>()
-    for (const item of rosterGroups ?? [])
-      for (const id of item.studentIds) assignments.set(id, item.id)
-    return assignments
-  }, [rosterGroups])
+  const destinations = groups
   const activeEnrollments = useMemo(
     () =>
       new Map(
@@ -81,13 +70,8 @@ export function RosterGroups({
     [courseId, enrollments],
   )
   const searchStudents = useMemo(
-    () =>
-      createStudentSearch(
-        rosterGroups
-          ? students
-          : students.filter(({ studentId }) => activeEnrollments.has(studentId)),
-      ),
-    [activeEnrollments, rosterGroups, students],
+    () => createStudentSearch(students.filter(({ studentId }) => activeEnrollments.has(studentId))),
+    [activeEnrollments, students],
   )
   const groupCounts = new Map<string, number>()
   for (const entry of activeEnrollments.values()) {
@@ -117,7 +101,6 @@ export function RosterGroups({
   if (form !== currentForm) {
     setForm(currentForm)
     setDraftId(crypto.randomUUID())
-    setRosterGroups(null)
     setName(null)
     setTeacherId(null)
     setStudentId('')
@@ -148,11 +131,8 @@ export function RosterGroups({
       setBusy(false)
     }
   }
-  const selectedStudent = rosterGroups
-    ? students.some((s) => s.studentId === studentId)
-    : activeEnrollments.has(studentId)
-  const groupFor = (id: string) =>
-    rosterGroups ? rosterAssignments.get(id) : activeEnrollments.get(id)?.groupId
+  const selectedStudent = activeEnrollments.has(studentId)
+  const groupFor = (id: string) => activeEnrollments.get(id)?.groupId
   const selectedGroupId = groupFor(studentId) ?? null
   const selectedStudentGroup = destinations.find((item) => item.id === selectedGroupId)
   const destinationId = destination === 'unassigned' ? null : destination
@@ -160,23 +140,6 @@ export function RosterGroups({
     selectedStudent &&
     destinationId !== selectedGroupId &&
     (destinationId === null || destinations.some((item) => item.id === destinationId))
-  async function changeScope(permanent: boolean) {
-    setSearch('')
-    setStudentId('')
-    setDestination('')
-    setTransferError(null)
-    setError(false)
-    if (!permanent) return setRosterGroups(null)
-    setBusy(true)
-    try {
-      const catalog = await readRosterGroupCatalog(userId)
-      if (activeForm.current === draftId) setRosterGroups(catalog.groups)
-    } catch {
-      if (activeForm.current === draftId) setError(true)
-    } finally {
-      setBusy(false)
-    }
-  }
   async function transfer() {
     if (!group || busy || (!validTransfer && transferError !== 'refresh')) return
     setBusy(true)
@@ -184,14 +147,7 @@ export function RosterGroups({
     setTransferError(null)
     try {
       if (!written) {
-        if (rosterGroups) {
-          const response = await accountFetch('/api/groups/transfer', userId, {
-            studentId,
-            groupId: destinationId,
-          })
-          if (!response.ok) throw new Error('Roster transfer failed')
-          onChanged()
-        } else if (delivery) {
+        if (delivery) {
           const row = activeEnrollments.get(studentId)
           if (!row) throw new Error('Student unavailable')
           await delivery.save(
@@ -207,7 +163,7 @@ export function RosterGroups({
         } else await saveEnrollmentGroups(userId, courseId, [studentId], destinationId)
         written = true
       }
-      if (!rosterGroups && !delivery && !(await onEnrollmentChanged()))
+      if (!delivery && !(await onEnrollmentChanged()))
         throw new Error('Could not reload course groups')
       if (activeForm.current === draftId) onNavigate('group', group.id)
     } catch {
@@ -248,8 +204,7 @@ export function RosterGroups({
         {!error && <p>{t('Group not found.', 'المجموعة غير موجودة.')}</p>}
       </section>
     )
-  const transferControlsDisabled =
-    busy || transferError === 'refresh' || (!rosterGroups && !activeEnrollments.size)
+  const transferControlsDisabled = busy || transferError === 'refresh' || !activeEnrollments.size
   const unassignedLabel = t('No group', 'بلا مجموعة')
   const transferSaveLabel = transferError ? t('Retry', 'إعادة المحاولة') : t('Save', 'حفظ')
   return (
@@ -458,22 +413,8 @@ export function RosterGroups({
               void transfer()
             }}
           >
-            <label>
-              {t('Assignment', 'التعيين')}
-              <select
-                value={rosterGroups ? 'roster' : 'course'}
-                disabled={busy || offline || readOnly || transferError === 'refresh'}
-                onChange={(event) => void changeScope(event.target.value === 'roster')}
-              >
-                <option value="course">
-                  {t('Course group', 'مجموعة الدورة')} — {course.name}
-                </option>
-                <option value="roster">
-                  {t('Permanent roster group', 'مجموعة سجل الطلاب الدائمة')}
-                </option>
-              </select>
-            </label>
-            {!rosterGroups && !activeEnrollments.size && (
+            <bdi>{course.name}</bdi>
+            {!activeEnrollments.size && (
               <p>
                 {t(
                   'No active enrollments in this course.',
@@ -523,9 +464,7 @@ export function RosterGroups({
             </label>
             {selectedStudent && (
               <p>
-                {rosterGroups
-                  ? t('Current roster group', 'مجموعة السجل الحالية')
-                  : t('Current course group', 'مجموعة الدورة الحالية')}{' '}
+                {t('Current course group', 'مجموعة الدورة الحالية')}{' '}
                 <bdi>
                   {selectedStudentGroup?.name ??
                     (selectedGroupId
@@ -550,7 +489,6 @@ export function RosterGroups({
                   .filter((item) => item.id !== selectedGroupId)
                   .map((item) => (
                     <option value={item.id} key={item.id} dir="auto">
-                      {rosterGroups ? item.courseName + ' — ' : ''}
                       {item.name}
                     </option>
                   ))}
@@ -559,12 +497,7 @@ export function RosterGroups({
             <div className="roster-groups-actions">
               <button
                 className="primary icon-button"
-                disabled={
-                  busy ||
-                  readOnly ||
-                  (offline && !!rosterGroups) ||
-                  (!validTransfer && transferError !== 'refresh')
-                }
+                disabled={busy || readOnly || (!validTransfer && transferError !== 'refresh')}
                 aria-label={transferSaveLabel}
                 title={transferSaveLabel}
               >

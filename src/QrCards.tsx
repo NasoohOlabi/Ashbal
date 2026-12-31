@@ -59,9 +59,18 @@ export function QrCards({
     () => new Map(students.map((s) => [s.studentId, studentDisplayName(s)])),
     [students],
   )
+  const courseGroups = useMemo(
+    () =>
+      new Map(
+        enrollments
+          .filter((e) => e.courseId === course && e.active && !e.provisional && e.groupId)
+          .map((e) => [e.studentId, e]),
+      ),
+    [enrollments, course],
+  )
   const groupNames = useMemo(
-    () => new Map(students.map((s) => [s.studentId, s.groupName])),
-    [students],
+    () => new Map([...courseGroups].map(([id, e]) => [id, e.groupName ?? ''])),
+    [courseGroups],
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -104,9 +113,7 @@ export function QrCards({
   }, [ar, canLoadStatus, course, statusKey, students, userId])
   const currentStatus = canLoadStatus && status?.key === statusKey ? status : null
   const rosterReady = ledger.loaded && !ledger.offline && !ledger.invalidSnapshot
-  const ready = choosingStudents
-    ? currentStatus?.kind === 'loaded'
-    : scope === 'group' || rosterReady
+  const ready = choosingStudents ? currentStatus?.kind === 'loaded' : rosterReady
   const byAttendance = scope === 'all' || (scope === 'course' && qrCourseStudents === 'active')
   const eligible = useMemo(() => {
     const ids = new Set<string>()
@@ -156,7 +163,7 @@ export function QrCards({
               (student) =>
                 student.active &&
                 (scope === 'group'
-                  ? group !== '' && student.groupName === group
+                  ? group !== '' && courseGroups.get(student.studentId)?.groupId === group
                   : eligible.has(student.studentId)),
             )
             .map((student) => student.studentId),
@@ -167,12 +174,8 @@ export function QrCards({
     (student) => student.inactiveTwinHasCard && selectedIds.has(student.studentId),
   )
   const groups = [
-    ...new Set(
-      students
-        .map((student) => student.groupName)
-        .filter((value): value is string => Boolean(value)),
-    ),
-  ].sort()
+    ...new Map([...courseGroups.values()].map((e) => [e.groupId, e.groupName])).entries(),
+  ].sort((a, b) => (a[1] ?? '').localeCompare(b[1] ?? ''))
   const total = selected.reduce((sum, id) => sum + (copies.get(id) ?? 1), 0)
   const { pages, columns, rows } = qrCardLayout(print, total)
   function updateFilters(values: Record<string, string>) {
@@ -319,7 +322,7 @@ export function QrCards({
                 <option value="group">{ar ? 'طلاب مجموعة' : 'Students in a group'}</option>
               </select>
             </label>
-            {scope === 'group' && (
+            {scope === 'group' && course && (
               <label className="max-w-full flex-[1_1_11rem]">
                 {ar ? 'المجموعة' : 'Group'}
                 <select
@@ -327,20 +330,20 @@ export function QrCards({
                   onChange={(event) => setQuery({ qrGroup: event.target.value })}
                 >
                   <option value="">{ar ? 'اختر مجموعة' : 'Choose a group'}</option>
-                  {groups.map((item) => (
-                    <option key={item} value={item}>
+                  {groups.map(([id, item]) => (
+                    <option key={id} value={id ?? ''}>
                       {item}
                     </option>
                   ))}
                 </select>
               </label>
             )}
-            {(scope === 'course' || choosingStudents) && (
+            {(scope === 'course' || scope === 'group' || choosingStudents) && (
               <label className="max-w-full flex-[1_1_11rem]">
                 {ar ? 'الدورة' : 'Course'}
                 <select
                   value={course}
-                  onChange={(event) => updateFilters({ qrCourse: event.target.value })}
+                  onChange={(event) => updateFilters({ qrCourse: event.target.value, qrGroup: '' })}
                 >
                   <option value="">
                     {choosingStudents

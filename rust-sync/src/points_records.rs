@@ -291,11 +291,11 @@ pub(crate) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Resul
     };
     let rows = tx.query(&format!(r#"
         WITH members AS (
-          SELECT e.id, e.student_id, e.level, s.name, s.first_name, s.last_name, s.group_id, s.father_name, s.birth_year
+          SELECT e.id, e.student_id, e.level, s.name, s.first_name, s.last_name, e.group_id, s.father_name, s.birth_year
           FROM course_enrollments e JOIN students s ON s.id=e.student_id
           WHERE e.course_id=$1::text::uuid
           UNION ALL
-          SELECT ashbal_provisional_enrollment(c.id,s.id), s.id, ''::text, s.name, s.first_name, s.last_name, s.group_id, s.father_name, s.birth_year
+          SELECT ashbal_provisional_enrollment(c.id,s.id), s.id, ''::text, s.name, s.first_name, s.last_name, NULL::uuid, s.father_name, s.birth_year
           FROM students s JOIN courses c ON c.id=$1::text::uuid
           WHERE s.active AND c.open AND NOT c.requires_enrollment
             AND NOT EXISTS (SELECT 1 FROM course_enrollments e WHERE e.course_id=c.id AND e.student_id=s.id)
