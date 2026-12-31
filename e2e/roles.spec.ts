@@ -401,6 +401,17 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
         },
       })
     }
+    if (path === '/api/student/achievements' && !denied) {
+      expect(req.method()).toBe('GET')
+      expect(new URL(req.url()).search).toBe('')
+      return route.fulfill({
+        headers,
+        json: {
+          pages: [42],
+          assessments: [{ sabr: 'First assessment', mark: '95', date: '2026-11-14' }],
+        },
+      })
+    }
     if (path === '/api/student/attendance' && !denied)
       return route.fulfill({
         headers,
@@ -607,8 +618,13 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
     await studentNav.getByRole('button', { name: ar ? 'حضوري' : 'My attendance' }).click()
   }
   await checkPoints(false)
+  expect(paths).not.toContain('/api/student/achievements')
   await studentNav.getByRole('button', { name: 'Profile settings' }).click()
   await expect(page.getByRole('heading', { name: 'Profile settings' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'My achievements' }).locator('strong')).toHaveText([
+    '1',
+    '1',
+  ])
   await expect(studentNav.getByRole('button', { name: 'Profile settings' })).toHaveAttribute(
     'aria-current',
     'page',
@@ -683,6 +699,7 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
     new Set([
       '/api/me',
       '/api/points/records',
+      '/api/student/achievements',
       '/api/student/attendance',
       '/api/device-accounts',
       '/api/homework/mine',
