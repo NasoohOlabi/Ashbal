@@ -742,5 +742,58 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
         super::request(&mut tx, &pupil, &student_actor, notifications, "", &[]).await,
         Err(crate::writes::Error::Forbidden)
     ));
+    let pause_preview = super::assistant(
+        &tx,
+        "synthetic-admin",
+        "preview_homework_program",
+        json!({"candidate":{"operation":"pause","assignment":assignment,"expectedRevision":3}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        pause_preview["context"]["courseName"],
+        "Synthetic Homework Course"
+    );
+    assert_eq!(
+        pause_preview["context"]["programLabel"]["en"],
+        "Evening check-in"
+    );
+    let active_retire_preview = super::assistant(
+        &tx,
+        "synthetic-admin",
+        "preview_homework_program",
+        json!({"candidate":{"operation":"retire","program":active_program,"expectedRevision":4}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        active_retire_preview["context"]["courses"],
+        json!(["Synthetic Homework Course"])
+    );
+    let spare_draft = super::assistant(
+        &tx,
+        "synthetic-admin",
+        "preview_homework_program",
+        json!({"candidate":{"operation":"create","rubric":daily(),"template":"daily"}}),
+    )
+    .await
+    .unwrap();
+    let spare_saved = super::assistant(
+        &tx,
+        "synthetic-admin",
+        "confirm_homework_program",
+        json!({"proposal":spare_draft["proposal"]}),
+    )
+    .await
+    .unwrap();
+    let spare_retire_preview = super::assistant(
+        &tx,
+        "synthetic-admin",
+        "preview_homework_program",
+        json!({"candidate":{"operation":"retire","program":spare_saved["result"]["program"],"expectedRevision":1}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(spare_retire_preview["context"]["courses"], json!([]));
     tx.rollback().await.unwrap();
 }

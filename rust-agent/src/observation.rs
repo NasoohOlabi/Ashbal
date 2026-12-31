@@ -147,7 +147,7 @@ impl Recorder {
         let range = attendance && intent::range(&subject);
         let file = intent::file_requested(&subject) || matches(r"\bhtml\b", &subject);
         let course = matches(
-            r"\b(?:courses?|classes?)\b|\b(?:[بوف]?(?:ال)?دور[ةه]|دورات|دوراتي|[بوف]?(?:ال)?حلق[ةه]|حلقات)\b",
+            r"\b(?:courses?|classes?)\b|\b(?:[بوف]?(?:ال)?دور[ةه]|[بوف]?(?:ال)?دورات|دوراتي|[بوف]?(?:ال)?حلق[ةه]|[بوف]?(?:ال)?حلقات)\b",
             &subject,
         );
         let student = intent::about_individual(&subject)

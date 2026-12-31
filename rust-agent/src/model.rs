@@ -131,6 +131,9 @@ fn tool_guidance(available: &[&Allowed]) -> String {
     if has(SyncAttendance) && has(GetCourseAttendanceView) {
         rules.push_str("- Before calling sync_attendance, read the target session with get_course_attendance_view(view='session') so studentId, enrollmentId, and expectedEventId match live state.\n");
     }
+    if has(AppendEvents) {
+        rules.push_str("- To remove, clear, delete, or undo a saved attendance mark (or mistakenly recorded day's marks), read the session with get_course_attendance_view(view='session', date=...) or get_notebook_history to get each marked row's eventId, then call append_events with reversal payload {kind:'reversal', targetId:eventId, reason:...}. Do not use sync_attendance to delete a mark.\n");
+    }
     if has(SyncStudent) && has(FindStudents) && has(GetStudentDetails) {
         rules.push_str("- For a student name correction, resolve the existing name from the conversation with find_students, then get_student_details. Use sync_student with operation {kind:'profile-v1', studentId, changes:{firstName:...}}. Preserve the family name unless explicitly changed. A compound given name belongs in firstName. Never create a student or change the signed-in profile for this.\n");
     }
@@ -427,6 +430,7 @@ impl Model {
         for (id, label) in &context.labels {
             current_labels.insert(id.clone(), label.clone());
         }
+        let mut fresh_labels = Labels::new();
         let mut replay = Replay::new();
         let mut reads = 0usize;
         let mut tool_errors = 0usize;
@@ -592,8 +596,16 @@ impl Model {
                             sources.sessions.push(read.data.clone());
                         }
                         sources.remember(tool.name, &read.data);
-                        tools::collect_labels(&read.data, &mut current_labels, 0, "");
-                        tools::collect_labels(&read.data, &mut context.labels, 0, "");
+                        tools::collect_labels_bounded(
+                            &read.data,
+                            &mut current_labels,
+                            0,
+                            "",
+                            "",
+                            tools::MAX_TURN_LABELS,
+                        );
+                        tools::collect_labels(&read.data, &mut fresh_labels, 0, "");
+                        merge_context_labels(&mut context.labels, &fresh_labels);
                         if profile
                             && single_call
                             && tool.name == Name::GetStudentDetails
@@ -831,8 +843,15 @@ async fn process_call(
                 "Read the current session with get_course_attendance_view(view='session') first so studentId, enrollmentId, date, and expectedEventId match current state.".into(),
             ));
         }
-        let text =
-            tools::preview(tool.name, &prepared, lang, labels).map_err(|_| CallError::Fatal)?;
+        let text = tools::preview(tool.name, &prepared, lang, labels).map_err(|err| {
+            if err.to_string() == "unresolved agent target" {
+                CallError::Recoverable(
+                    "Read the target record first (for example get_course_attendance_view(view='session') or get_notebook_history) so every referenced ID is verified before proposing a write.".into(),
+                )
+            } else {
+                CallError::Fatal
+            }
+        })?;
         return Ok(CallResult::Reply(Reply::Approval {
             text,
             draft: Draft {
@@ -880,6 +899,7 @@ fn homework_preview(preview: &Value, lang: Language) -> Option<(String, String)>
     let title = match action {
         "publish" => lang.text("Publish homework", "نشر الواجب"),
         "schedule" => lang.text("Schedule the new version", "جدولة النسخة الجديدة"),
+        "updateGuidance" => lang.text("Update homework guidance", "تحديث إرشادات الواجب"),
         "moveOnce" => lang.text("Move the scheduled exercise", "تغيير موعد تمرين المراجعة"),
         "pause" => lang.text("Pause homework", "إيقاف الواجب مؤقتًا"),
         "resume" => lang.text("Resume homework", "استئناف الواجب"),
@@ -890,7 +910,12 @@ fn homework_preview(preview: &Value, lang: Language) -> Option<(String, String)>
     let form = &preview["form"];
     let context = &preview["context"];
     let mut lines = vec![title.to_owned()];
-    if let Some(name) = form["label"][language].as_str() {
+    if let Some(name) = form["label"][language]
+        .as_str()
+        .or_else(|| context["previous"]["label"][language].as_str())
+        .or_else(|| context["programLabel"][language].as_str())
+        .or_else(|| context["assignment"]["programLabel"][language].as_str())
+    {
         lines.push(name.to_owned());
     }
     if let Some(course) = context["courseName"]
@@ -899,7 +924,35 @@ fn homework_preview(preview: &Value, lang: Language) -> Option<(String, String)>
     {
         lines.push(course.to_owned());
     }
+    if action == "retire"
+        && let Some(courses) = context["courses"].as_array()
+    {
+        let names: Vec<_> = courses.iter().filter_map(Value::as_str).collect();
+        if names.is_empty() {
+            lines.push(
+                lang.text(
+                    "Draft only (not assigned to a course).",
+                    "مسودة فقط (غير مسندة لأي دورة).",
+                )
+                .to_owned(),
+            );
+        } else {
+            lines.push(format!(
+                "{} · {}",
+                lang.text("Active courses", "الدورات النشطة"),
+                names.join(lang.text(", ", "، "))
+            ));
+            lines.push(
+                lang.text(
+                    "Retiring this program also archives its active course assignments.",
+                    "أرشفة هذا البرنامج تؤرشف أيضًا الواجبات النشطة المرتبطة به.",
+                )
+                .to_owned(),
+            );
+        }
+    }
     for (field, label) in [
+        ("previousDate", lang.text("Previous date", "التاريخ السابق")),
         ("effectiveOn", lang.text("Effective date", "تاريخ السريان")),
         ("count", lang.text("Eligible students", "الطلاب المؤهلون")),
     ] {
@@ -1133,6 +1186,96 @@ mod homework_tests {
             assert_eq!(backend.0.load(Ordering::Relaxed), prior + 1);
         }
     }
+
+    #[test]
+    fn homework_previews_identify_retire_pause_move_and_guidance_targets() {
+        let draft_retire = json!({
+            "candidate": {"operation": "retire"},
+            "context": {
+                "previous": {"label": {"ar": "متابعة اليوم", "en": "Daily follow-up"}},
+                "courses": []
+            },
+            "form": null
+        });
+        for lang in [Language::En, Language::Ar] {
+            let (text, html) = homework_preview(&draft_retire, lang).unwrap();
+            assert!(text.contains(lang.text("Daily follow-up", "متابعة اليوم")));
+            assert!(text.contains(lang.text("Draft only", "مسودة فقط")));
+            assert!(html.contains(lang.text("Daily follow-up", "متابعة اليوم")));
+        }
+
+        let active_retire = json!({
+            "candidate": {"operation": "retire"},
+            "context": {
+                "previous": {"label": {"ar": "متابعة اليوم", "en": "Daily follow-up"}},
+                "courses": ["Synthetic Course"]
+            },
+            "form": null
+        });
+        for lang in [Language::En, Language::Ar] {
+            let (text, _) = homework_preview(&active_retire, lang).unwrap();
+            assert!(text.contains("Synthetic Course"));
+            assert!(text.contains(lang.text("Active courses", "الدورات النشطة")));
+            assert!(text.contains(lang.text("also archives", "تؤرشف أيضًا")));
+        }
+
+        let pause = json!({
+            "candidate": {"operation": "pause"},
+            "context": {
+                "courseName": "Synthetic Course",
+                "programLabel": {"ar": "متابعة اليوم", "en": "Daily follow-up"}
+            },
+            "form": null
+        });
+        let move_once = json!({
+            "candidate": {"operation": "moveOnce"},
+            "context": {
+                "courseName": "Synthetic Course",
+                "programLabel": {"ar": "تمرين مراجعة", "en": "Review exercise"},
+                "previousDate": "2026-12-30",
+                "effectiveOn": "2026-12-31"
+            },
+            "form": null
+        });
+        let guidance = json!({
+            "candidate": {"operation": "updateGuidance"},
+            "context": {},
+            "form": {"label": {"ar": "متابعة اليوم", "en": "Daily follow-up"}, "cap": 10}
+        });
+        for lang in [Language::En, Language::Ar] {
+            let (pause_text, _) = homework_preview(&pause, lang).unwrap();
+            assert!(pause_text.contains(lang.text("Daily follow-up", "متابعة اليوم")));
+            assert!(pause_text.contains("Synthetic Course"));
+
+            let (move_text, _) = homework_preview(&move_once, lang).unwrap();
+            assert!(move_text.contains(lang.text("Review exercise", "تمرين مراجعة")));
+            assert!(move_text.contains("2026-12-30"));
+            assert!(move_text.contains("2026-12-31"));
+
+            let (guidance_text, _) = homework_preview(&guidance, lang).unwrap();
+            assert!(
+                guidance_text
+                    .contains(lang.text("Update homework guidance", "تحديث إرشادات الواجب"))
+            );
+        }
+    }
+}
+
+fn merge_context_labels(target: &mut Labels, fresh: &Labels) {
+    if fresh.is_empty() {
+        return;
+    }
+    let mut merged = Labels::new();
+    for (id, label) in fresh.iter().take(super::MAX_LABELS) {
+        merged.insert(id.clone(), label.clone());
+    }
+    for (id, label) in target.iter() {
+        if merged.len() >= super::MAX_LABELS {
+            break;
+        }
+        merged.entry(id.clone()).or_insert_with(|| label.clone());
+    }
+    *target = merged;
 }
 
 fn verify_read(name: Name, args: &Value, mut raw: Value) -> Result<Value> {

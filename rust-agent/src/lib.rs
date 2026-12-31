@@ -32,7 +32,7 @@ const MAX_HISTORY: usize = 12;
 const MAX_HISTORY_TEXT: usize = 1200;
 const MAX_LABELS: usize = 100;
 const MAX_QUESTION: usize = 1000;
-const WRITE_INTENT: &str = r"(?i)\b(merge|clear|flag|mark|record|add|create|save|change|edit|update|remove|delete|enroll|correct|set)\b|ادمج|دمج|سجّل|سجل|حط|أضف|اضف|أنشئ|انشئ|عدل|عدّل|صحح|غيّر|غير|احذف";
+const WRITE_INTENT: &str = r"(?i)\b(merge|clear|flag|mark|record|add|create|save|change|edit|update|remove|delete|enroll|correct|set|undo|revert|retire|archive|pause|resume|rename)\b|ادمج|دمج|سجّل|سجل|حط|أضف|اضف|أنشئ|انشئ|عدل|عدّل|صحح|غيّر|غير|\b(?:[اإأ]?حذف(?:ه|ها|هم)?|أزل(?:ه|ها|هم)?|ازل(?:ه|ها|هم)?|إزالة|ازالة|ا?مسح(?:ه|ها|هم)?|إلغاء|الغاء|تراجع|أرشف(?:ة|ه|ها)?|ارشف(?:ة|ه|ها)?)\b";
 
 fn requests_write(question: &str) -> bool {
     // “Record” and “سجل” also occur as nouns in attendance lookups.
