@@ -5,7 +5,12 @@ import { stripVTControlCharacters } from 'node:util'
 import { chromium, firefox, webkit, devices, expect } from '@playwright/test'
 import { startOfflineMeter } from './meter.mjs'
 import { scenarios, studentCalendarDay } from './offline-scenarios.mjs'
-import { finishOfflineWorker, partitionCases, readShard } from './offline-matrix.ts'
+import {
+  awaitOfflineWorkers,
+  finishOfflineWorker,
+  partitionCases,
+  readShard,
+} from './offline-matrix.ts'
 
 const [label, proxyArg, appArg, fixture] = process.argv.slice(2)
 const proxyPort = Number(proxyArg)
@@ -346,6 +351,14 @@ async function checkpoint() {
 }
 try {
   await mkdir(output, { recursive: true })
+  const readyDirectory = process.env.ASHBAL_PERF_READY_DIR
+  if (readyDirectory) {
+    await awaitOfflineWorkers(
+      readyDirectory,
+      shard,
+      parallel.filter((cases) => cases.length).length,
+    )
+  }
   browser = await launcher.launch()
   if (process.env.ASHBAL_PERF_RUN) {
     const old = await readFile(report, 'utf8')

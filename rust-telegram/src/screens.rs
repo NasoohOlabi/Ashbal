@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use ashbal_common::{normalize_name, rank_by_name};
+use ashbal_common::{rank_by_name, rank_students_by_name, student_name_keys};
 use chrono::{FixedOffset, NaiveDate, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::json;
@@ -196,6 +196,16 @@ struct Student {
     last_name: Option<String>,
     location: Option<String>,
     birth_year: Option<i32>,
+}
+
+impl Student {
+    fn name_keys(&self) -> Vec<String> {
+        student_name_keys(
+            &self.name,
+            self.first_name.as_deref(),
+            self.last_name.as_deref(),
+        )
+    }
 }
 
 #[derive(Deserialize)]
@@ -748,7 +758,12 @@ fn roster(
         );
     }
     let query = short(input.unwrap_or_else(|| action.value("query")).trim(), 200);
-    let students = rank_by_name(&students, &query, |student| &student.name);
+    let students = rank_students_by_name(
+        &students,
+        &query,
+        |student| &student.name,
+        |student| student.name_keys(),
+    );
     let index = page(action);
     let mut rows: Vec<_> = students
         .iter()
@@ -1192,14 +1207,19 @@ async fn attendance(
         )
         .prompt(base("nb.attendance")));
     }
-    let query = normalize_name(query);
+    let query = query.trim();
     let eligible: HashSet<_> = entries.map(|entry| entry.student_id.as_str()).collect();
     let students: Vec<_> = active
         .filter(|student| eligible.contains(student.student_id.as_str()))
         .collect();
     let mut rows = Vec::new();
     if !query.is_empty() {
-        let matches = rank_by_name(&students, &short(&query, 200), |student| &student.name);
+        let matches = rank_students_by_name(
+            &students,
+            &short(query, 200),
+            |student| &student.name,
+            |student| student.name_keys(),
+        );
         rows.extend(matches.iter().take(PAGE).map(|student| {
             vec![choice(
                 &student.name,

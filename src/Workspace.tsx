@@ -1,6 +1,6 @@
 import { courseNameAr, courseNameEn } from './brand/names'
 import { WorkspaceSections } from './WorkspaceSections'
-import { matchesText, studentDisplayName } from './studentSearch'
+import { matchesStudentName, studentDisplayName } from './studentSearch'
 import { RefreshCw } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import {
@@ -894,7 +894,13 @@ function Notebook({
           (includeInactive || query.all || student.active) &&
           (!listStudent || student.studentId === listStudent) &&
           (!listGroup || student.groupName === listGroup) &&
-          (!listText || matchesText(studentDisplayName(student), listText)),
+          (!listText ||
+            matchesStudentName(
+              studentDisplayName(student),
+              listText,
+              student.firstName,
+              student.lastName,
+            )),
       ),
     [projectedStudents, includeInactive, query.all, listStudent, listGroup, listText],
   )
@@ -1452,6 +1458,7 @@ function Notebook({
         )}
         {query.view === 'student' && (
           <StudentDetails
+            key={query.student}
             student={ledger.roster.find((student) => student.studentId === query.student)}
             projected={baseProjection}
             allAttendance={attendance}

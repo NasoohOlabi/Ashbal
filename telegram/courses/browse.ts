@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { courses } from '../courses'
 import { numeric } from './numeric'
-import { rankStudents } from '../../shared/studentSearch'
+import { rankByText } from '../../shared/studentSearch'
 import type { CourseContext } from './context'
 import type { Screen, Button } from '../types'
 
@@ -10,7 +10,7 @@ export async function browse(state: CourseContext): Promise<Screen> {
     state
   if (ctx.route === 'co.list') {
     const query = ctx.args.q ?? ''
-    const list = rankStudents(
+    const list = rankByText(
       snapshot.courses.map((item) => ({ ...item, name: item.name })),
       query,
     )

@@ -250,6 +250,10 @@ test.describe('Local workspace delivery', { tag: '@offline' }, () => {
     await page.reload()
     await expect(link(page, 'Morning group')).toBeVisible()
     await expect(link(page, 'Evening group')).toBeVisible()
+    // Navigating after the mock receives a write can interrupt its acknowledgement
+    // and legitimately replay the same edit. Observe the queue before reconnecting.
+    await page.goto(changes)
+    await expect(queue(page).locator('time')).toHaveCount(2)
     const ids: string[] = []
     await page.route('**/api/admin/courses', (route) => {
       const course = courseSchema.parse(route.request().postDataJSON())
@@ -258,8 +262,6 @@ test.describe('Local workspace delivery', { tag: '@offline' }, () => {
       return route.fulfill({ json: { workspaceSaved: true, revision: String(4 + ids.length) } })
     })
     await reconnect(page)
-    await expect.poll(() => courses.length).toBe(3)
-    await page.goto(changes)
     await expect(page.getByText('No changes waiting to sync.')).toBeVisible()
     expect(new Set(ids).size).toBe(2)
     expect(ids).toHaveLength(2)

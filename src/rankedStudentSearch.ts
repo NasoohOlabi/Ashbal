@@ -5,6 +5,7 @@ import {
   studentDisplayName,
   studentSearchOptions,
 } from '../shared/studentSearch'
+import { normalizeNameKey, studentNameKeys } from '../shared/studentNameKey'
 
 type SearchStudent = Parameters<typeof studentDisplayName>[0] & {
   groupName?: string
@@ -143,6 +144,8 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
       name,
       label,
       previousLabel,
+      nameKeys: studentNameKeys(student.name, student.firstName, student.lastName),
+      labelKey: normalizeNameKey(studentDisplayName(student)),
       words: wordsIn(label),
       labelIndex: indexOf(label),
       group,
@@ -163,8 +166,9 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
 
   type Match = { entry: (typeof entries)[number]; kind: keyof typeof matchPriority; cost: number }
   function textMatches(term: string) {
+    const key = normalizeNameKey(term)
     const terms = wordsIn(term)
-    if (!terms.length) return []
+    if (!key || !terms.length) return []
     const shortest = term.length < 3
     const longestFirst = [...terms].sort((a, b) => b.length - a.length)
     const numericTerms = terms.filter((word) => /^\p{N}+$/u.test(word))
@@ -184,13 +188,30 @@ function indexStudents<T extends SearchStudent>(students: T[], roster: boolean) 
 
     const matches: Match[] = []
     for (const entry of entries) {
-      const { name, label, previousLabel, words, labelIndex, group, groupIndex } = entry
-      const exact = name === term || label === term || previousLabel === term
+      const {
+        name,
+        label,
+        previousLabel,
+        nameKeys,
+        labelKey,
+        words,
+        labelIndex,
+        group,
+        groupIndex,
+      } = entry
+      const exact =
+        nameKeys.includes(key) ||
+        labelKey === key ||
+        name === term ||
+        label === term ||
+        previousLabel === term
       const position = label.indexOf(term)
       let cost: number | undefined
       if (exact) cost = 0
       else if (position === 0) cost = 0.025
       else if (position > 0) cost = label[position - 1] === ' ' ? 0.06 : 0.12
+      else if (nameKeys.some((name) => name.startsWith(key))) cost = 0.025
+      else if (nameKeys.some((name) => name.includes(key)) || labelKey.includes(key)) cost = 0.12
       else if (
         !shortest &&
         numericTerms.every((number) => words.some((word) => word.includes(number)))

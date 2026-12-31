@@ -6,7 +6,7 @@ import {
   type ColumnDef,
 } from '@tanstack/react-table'
 import { useDeferredValue, useMemo } from 'react'
-import { matchesText } from './studentSearch'
+import { matchesText, matchesStudentName } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import { setTableQuery, useTableQuery } from './queryState'
 
@@ -16,7 +16,7 @@ export type TableColumn<T> = {
   label: string
   value: (row: T) => Value
   choices?: string[]
-  filterMode?: 'literal'
+  filterMode?: 'literal' | 'studentName'
   filterText?: (row: T) => string
 }
 
@@ -79,7 +79,9 @@ export function useDataTable<T>(
         ? text === (column.choices[Number(value) - 1] ?? '').toLocaleLowerCase()
         : typeof row.getValue<Value>(columnId) === 'number' || column.filterMode === 'literal'
           ? text.includes(value.toLocaleLowerCase())
-          : matchesText(text, value)
+          : column.filterMode === 'studentName'
+            ? matchesStudentName(text, value)
+            : matchesText(text, value)
     },
   }))
   // The table exposes mutable getters. Keep them outside compiler memoization.

@@ -223,7 +223,12 @@ fn list_screen(
     if query.is_empty() {
         eligible.sort_by_key(|(_, present, recorded)| (*recorded, !*present));
     }
-    let results = rank_by_name(&eligible, &query, |(student, _, _)| &student.name);
+    let results = rank_students_by_name(
+        &eligible,
+        &query,
+        |(student, _, _)| &student.name,
+        |(student, _, _)| student.name_keys(),
+    );
     let index = if input.is_some() { 0 } else { page(action) };
     let list = list_action(course, all);
     let mut rows = results

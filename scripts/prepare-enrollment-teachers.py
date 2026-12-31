@@ -2,9 +2,26 @@
 
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 from openpyxl import load_workbook
+
+rules = json.loads(
+    (Path(__file__).resolve().parents[1] / 'rust-common' / 'student-name-rules.json').read_text(
+        encoding='utf-8'
+    )
+)
+translation = str.maketrans(rules['replace'] | dict.fromkeys(rules['remove']))
+
+
+def normalize_name_key(name):
+    letters = unicodedata.normalize('NFKC', name).translate(translation)
+    return ''.join(
+        letter
+        for letter in letters
+        if letter != '\ufeff' and (not letter.isspace() or '\x1c' <= letter <= '\x1f')
+    ).lower()
 
 
 def prepare(workbook, plan, snapshot):
@@ -25,16 +42,16 @@ def prepare(workbook, plan, snapshot):
             continue
         if not isinstance(name, str) or not isinstance(teacher, str):
             raise ValueError('Invalid workbook row')
-        name, teacher = name.strip(), teacher.strip()
+        name, teacher = normalize_name_key(name), teacher.strip()
         if not name or name in source or teacher not in by_teacher:
             raise ValueError('Unknown or ambiguous workbook row')
         source[name] = by_teacher[teacher]
     rows = plan['rows']
-    names = [row['student']['name'] for row in rows]
+    names = [normalize_name_key(row['student']['name']) for row in rows]
     if not source or len(names) != len(set(names)) or set(names) != set(source):
         raise ValueError('Workbook and plan students differ')
-    for row in rows:
-        if source[row['student']['name']] != row['student']['teacherId']:
+    for row, name in zip(rows, names, strict=True):
+        if source[name] != row['student']['teacherId']:
             raise ValueError('Workbook and plan teachers differ')
     return {
         'courseId': plan['courseId'],

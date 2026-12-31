@@ -1005,6 +1005,8 @@ test('administrator assigns roles and manages student profiles', async ({ page }
           ],
         },
       })
+    if (path === '/api/student/name-suggestions')
+      return route.fulfill({ headers, json: { suggestions: [] } })
     if (req.method() === 'POST') {
       const body = req.postDataJSON()
       posts.push({ path, body })

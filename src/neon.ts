@@ -15,8 +15,8 @@ import {
   neonAccountSchema,
   neonBatchSchema,
   neonSnapshotSchema,
-  studentNameErrorSchema,
-  type StudentNameError,
+  studentNameIssueSchema,
+  type StudentNameIssue,
 } from '../shared/neon'
 import type { Attendance, LedgerEvent } from '../shared/ledger'
 import {
@@ -60,7 +60,7 @@ export function resetWorkspace() {
 export class NeonRequestError extends Error {
   constructor(
     public status: number,
-    public readonly studentNameError?: StudentNameError,
+    public readonly studentNameIssue?: StudentNameIssue,
   ) {
     super(
       status === 403
@@ -107,10 +107,12 @@ function httpError(path: string, status: number, raw?: unknown) {
       '/api/admin/students/enroll',
       '/api/admin/students/attendance',
       '/api/admin/accounts/invite',
+      '/api/student/sync',
+      '/api/student/update',
     ].includes(path.split('?', 1)[0])
   ) {
-    const parsed = z.object({ error: studentNameErrorSchema }).safeParse(raw)
-    if (parsed.success) return new NeonRequestError(status, parsed.data.error)
+    const parsed = studentNameIssueSchema.safeParse(raw)
+    if (parsed.success) return new NeonRequestError(status, parsed.data)
   }
   return new NeonRequestError(status)
 }

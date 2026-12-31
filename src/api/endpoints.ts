@@ -233,6 +233,11 @@ export const postEndpoints = {
     saved,
   ),
   updateStudent: definePostEndpoint('/api/student/update', neon.teacherStudentUpdateSchema, saved),
+  studentNameSuggestions: definePostEndpoint(
+    neon.studentNameSuggestionsPath,
+    neon.studentNameSuggestionsRequest,
+    neon.studentNameSuggestionsResponse,
+  ),
   syncStudent: definePostEndpoint(
     '/api/student/sync',
     offlineStudentSyncSchema,

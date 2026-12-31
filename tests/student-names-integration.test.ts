@@ -85,10 +85,17 @@ integration(title, { timeout: 30_000 }, async () => {
           [teacher, admin],
         ])
       }
-      if (version === 4 || (version >= 9 && version <= 12)) await pool.query(sql)
+      if (version === 4 || version === 69 || (version >= 9 && version <= 12)) await pool.query(sql)
       if (version === 26) migratedGroups = true
       if (version === 46) migratedAccounts = true
     }
+    const derived = await pool.query(
+      'SELECT name, name_key, split_name_key FROM students WHERE id = $1',
+      [student],
+    )
+    expect(derived.rows).toEqual([
+      { name: 'Legacy Full Name', name_key: 'legacyfullname', split_name_key: null },
+    ])
     const handler = createHandler(pool, async () => admin, ['https://app.example'])
     const call = (body?: unknown) =>
       handler(

@@ -1,4 +1,4 @@
-﻿import { usePageUsage } from './pageUsage'
+import { usePageUsage } from './pageUsage'
 import { BookOpen, Plus, RotateCw, Save, Search, TriangleAlert } from 'lucide-react'
 import { Button } from '@base-ui/react/button'
 import {
@@ -42,7 +42,7 @@ import { PendingPointEntries } from './PendingPointEntries'
 import { SurahPicker } from './SurahPicker'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import type { WorkspaceBack } from './WorkspaceNavigation'
-import { rankStudents, studentDisplayName } from './studentSearch'
+import { rankByText, studentDisplayName } from '../shared/studentSearch'
 import { createAttendanceSearch } from './workspaceStudentSearch'
 import type { AttendanceRecord } from '../shared/effectiveAttendance'
 import type { Enrollment, NeonRosterStudent } from '../shared/neon'
@@ -138,7 +138,7 @@ function Choice({
     studentSearchScope && open ? query : '',
   )
   const matches = (
-    studentRank ? studentRank(query, learning.preference) : rankStudents(people, query, displayName)
+    studentRank ? studentRank(query, learning.preference) : rankByText(people, query, displayName)
   ).slice(0, 30)
   if (selected && text === null && !matches.some((person) => person.id === value))
     matches.unshift(selected)

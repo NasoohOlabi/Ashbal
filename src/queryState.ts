@@ -352,6 +352,10 @@ export function currentViewLink() {
   return viewLinkFrom(new URL(window.location.href))
 }
 
+export function studentRecordView(studentId: string) {
+  return { view: 'student', student: studentId, course: 'all', courseView: '', tab: 'roster' }
+}
+
 export function queryHref(values: Record<string, string>) {
   return buildQueryHref(new URL(window.location.href), values, searchPolicy)
 }

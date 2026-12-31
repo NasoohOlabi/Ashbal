@@ -958,10 +958,12 @@ export function Courses({
     {
       id: 'first',
       label: ar ? 'الاسم الأول' : 'First name',
+      filterMode: 'studentName',
       value: (s) => studentNameColumns(s).first,
     },
     {
       id: 'last',
+      filterMode: 'studentName',
       label: ar ? 'اسم العائلة' : 'Last name',
       value: (s) => studentNameColumns(s).last,
     },

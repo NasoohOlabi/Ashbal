@@ -34,7 +34,8 @@ sites/*/railway.json
 !rust-common/Cargo.toml
 !rust-common/build.rs
 !rust-common/src/
-!rust-common/src/lib.rs
+!rust-common/src/**
+!rust-common/student-name-rules.json
 !rust-agent/
 !rust-agent/Cargo.toml
 !rust-agent/src/

@@ -175,11 +175,13 @@ export function RosterView({
     {
       id: 'first',
       label: ar ? 'الاسم الأول' : 'First name',
+      filterMode: 'studentName',
       value: (s) => studentNameColumns(s).first,
     },
     {
       id: 'last',
       label: ar ? 'اسم العائلة' : 'Last name',
+      filterMode: 'studentName',
       value: (s) => studentNameColumns(s).last,
     },
     {

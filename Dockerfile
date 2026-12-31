@@ -9,6 +9,7 @@ RUN bun install --frozen-lockfile --ignore-scripts
 COPY index.html vite.config.ts tsconfig*.json ./
 COPY src ./src
 COPY shared ./shared
+COPY rust-common/student-name-rules.json ./rust-common/
 COPY public ./public
 COPY scripts/precompress-assets.mjs scripts/build-qr-card-pdf.mjs ./scripts/
 COPY scripts/site.ts scripts/service-worker.ts ./scripts/

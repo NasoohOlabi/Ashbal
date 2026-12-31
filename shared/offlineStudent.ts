@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { isoDateSchema, isoDateTimeSchema, studentIdSchema, userIdSchema } from './ids'
 import { eventSchema } from './ledger'
 import {
+  studentNameIssueSchema,
   studentContactPhoneFields,
   studentContactPhoneMask,
   studentProfileVersionSchema,
@@ -57,6 +58,7 @@ const profileOperation = z.strictObject({
   clientTime: isoDateTimeSchema,
   expected: editableProfileSchema.partial(),
   changes: profilePatchSchema,
+  allowDuplicate: z.boolean().optional(),
 })
 type EditableProfilePatch = { [K in keyof EditableProfile]?: EditableProfile[K] | undefined }
 const hasMatchingProfileFields = ({
@@ -119,10 +121,14 @@ export const offlineStudentSyncSchema = z
     operation: offlineStudentOperationSchema,
   })
   .strict()
-export const offlineStudentOutcomeSchema = z.object({
+const studentSyncOutcomeSchema = z.object({
   id: z.uuid(),
   kind: z.enum(['saved', 'conflict', 'forbidden', 'id_conflict']),
   currentWhatsapp: whatsapp,
   profile: editableProfileSchema.optional(),
   profileConflicts: z.array(profileFieldSchema).optional(),
 })
+export const offlineStudentOutcomeSchema = z.union([
+  studentSyncOutcomeSchema,
+  z.object({ id: z.uuid(), kind: z.literal('duplicate'), issue: studentNameIssueSchema }),
+])

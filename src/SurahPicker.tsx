@@ -2,7 +2,7 @@ import { Combobox } from '@base-ui/react/combobox'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Search } from 'lucide-react'
 import { useId, useMemo, useState, type RefObject } from 'react'
-import { normalizeSearchText, rankStudents } from '../shared/studentSearch'
+import { normalizeSearchText, rankByText } from '../shared/studentSearch'
 import { pointDigits, surahChoices } from './pointPages'
 import { useLanguage } from './useLanguage'
 import './surahPicker.css'
@@ -20,7 +20,7 @@ function matchingSurahs(query: string): Surah[] {
     return surah ? [surah] : []
   }
 
-  return rankStudents(surahs, term, (surah) => surah.name)
+  return rankByText(surahs, term, (surah) => surah.name)
 }
 
 export function SurahPicker({

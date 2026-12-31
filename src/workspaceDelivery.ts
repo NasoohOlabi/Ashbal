@@ -267,7 +267,13 @@ export class WorkspaceDelivery {
     const result = this.journal.entries.find((entry) => entry.id === item.id)
     if (result?.failure) {
       await this.discard(item.id)
-      throw new NeonRequestError(result.failure.status, result.failure.studentNameError)
+      throw new NeonRequestError(
+        result.failure.status,
+        result.failure.studentNameIssue ??
+          (result.failure.studentNameError
+            ? { error: result.failure.studentNameError }
+            : undefined),
+      )
     }
     // Callers can follow this individual save while it waits for delivery.
     return result?.state === 'pending' ? item.id : undefined
@@ -340,7 +346,7 @@ export class WorkspaceDelivery {
           ![400, 404, 409, 410, 422].includes(error.status)
         )
           throw error
-        const failure = { status: error.status, studentNameError: error.studentNameError }
+        const failure = { status: error.status, studentNameIssue: error.studentNameIssue }
         await this.commit((entries) => settleEdit(entries, id, { failure }))
       }
       this.delay = 1000
