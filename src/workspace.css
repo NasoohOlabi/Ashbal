@@ -574,7 +574,8 @@
 @media (max-width: 700px) {
   .workspace-rail nav {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     overflow: visible;
     position: fixed;
     inset-inline: 0;
@@ -597,10 +598,6 @@
   }
   .workspace-tab-long {
     display: none;
-  }
-  .workspace-rail nav[data-courses='true'] {
-    grid-template-columns: repeat(6, minmax(44px, 1fr));
-    overflow-x: auto;
   }
   .workspace-tab-short {
     display: inline;
@@ -1855,15 +1852,6 @@
   .workspace-rail {
     position: static;
     height: auto;
-  }
-  .workspace-rail nav[data-courses='true'] {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    overflow: visible;
-  }
-  .workspace-rail nav[data-student='true'] {
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
   }
   .workspace-rail nav[data-guardian='true'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
