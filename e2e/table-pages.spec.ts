@@ -1225,7 +1225,7 @@ test(
 )
 
 test(
-  'student portal calendar shows marks without day details',
+  'student portal calendar shows read-only attendance by month and day',
   { tag: ['@offline', '@landscape'] },
   async ({ page }, info) => {
     const { writes } = await syntheticTables(page, 'student')
