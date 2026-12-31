@@ -402,32 +402,29 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
         "requestId":"10000000-0000-4000-8000-000000000001","answers":items,"familyNote":"Synthetic <b>plain text</b>"});
     let submit = "/api/homework/submit";
     let toggle = "UPDATE courses SET points_enabled=$2 WHERE id=$1::text::uuid";
-    tx.execute(toggle, &[&course, &false]).await.unwrap();
-    assert!(tx.query(&evening, &[]).await.unwrap().is_empty());
-    let mine = super::request(
-        &mut tx,
-        &pupil,
-        &student_actor,
-        "/api/homework/mine",
-        "",
-        &[],
-    )
-    .await
-    .unwrap();
-    assert_eq!(mine["assignments"], json!([]));
-    assert!(matches!(
-        super::request(
+    let visibility = "UPDATE courses SET visible_to_parents=$2 WHERE id=$1::text::uuid";
+    for setting in [toggle, visibility] {
+        tx.execute(setting, &[&course, &false]).await.unwrap();
+        assert!(tx.query(&evening, &[]).await.unwrap().is_empty());
+        let mine = super::request(
             &mut tx,
             &pupil,
             &student_actor,
-            submit,
+            "/api/homework/mine",
             "",
-            &write(&submission)
+            &[],
         )
-        .await,
-        Err(crate::writes::Error::NotFound)
-    ));
-    tx.execute(toggle, &[&course, &true]).await.unwrap();
+        .await
+        .unwrap();
+        assert_eq!(mine["assignments"], json!([]));
+        for (path, body) in [(draft_path, &partial), (submit, &submission)] {
+            assert!(matches!(
+                super::request(&mut tx, &pupil, &student_actor, path, "", &write(body)).await,
+                Err(crate::writes::Error::NotFound)
+            ));
+        }
+        tx.execute(setting, &[&course, &true]).await.unwrap();
+    }
     let saved = super::request(
         &mut tx,
         &pupil,
@@ -475,6 +472,28 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
         ));
     }
     let standings = |metric: &str| format!("course={course}&group={group}&metric={metric}");
+    tx.execute(visibility, &[&course, &false]).await.unwrap();
+    assert!(matches!(
+        super::request(
+            &mut tx,
+            &pupil,
+            &student_actor,
+            "/api/homework/day",
+            &format!("assignment={assignment}&date={day}"),
+            &[]
+        )
+        .await,
+        Err(crate::writes::Error::NotFound)
+    ));
+    assert!(matches!(
+        crate::api::points_records::read(
+            &tx,
+            &pupil,
+            &format!("kind=homework&scope=self&course={course}")
+        )
+        .await,
+        Err(crate::writes::Error::Forbidden)
+    ));
     assert_eq!(
         super::standings::read(&tx, &staff, &standings("homework"))
             .await
@@ -486,6 +505,7 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
         .await
         .unwrap();
     assert_eq!(inbox["unread"], 1);
+    tx.execute(visibility, &[&course, &true]).await.unwrap();
     assert!(inbox["rows"][0].get("familyNote").is_none());
     let first = &inbox["rows"][0];
     let read = json!({"occurrence":first["id"],"reportRevision":first["reportRevision"]});

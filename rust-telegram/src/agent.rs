@@ -177,6 +177,19 @@ pub(crate) struct AssistantAccess {
 }
 
 impl AssistantAccess {
+    fn context(&self, auth: &Auth, chat: &str, grant: &str) -> Result<Context> {
+        let mut context = load_context(auth, chat, grant)?;
+        // Applies to both phone and OAuth student sessions.
+        if self
+            .catalog
+            .iter()
+            .any(|tool| tool.name == "get_my_attendance")
+        {
+            context.forget_student_results();
+        }
+        Ok(context)
+    }
+
     pub(crate) async fn verify(auth: &Auth, chat: &str) -> Result<Self> {
         let access = auth.access(chat).await?.ok_or(SignInRequired)?;
         let catalog = live_catalog(auth, &access).await?;
@@ -341,8 +354,9 @@ impl Agent {
                 &[(&epoch_key, &json!(epoch), now()? + CONTEXT_TTL)],
             )?;
         }
+        let grant = fingerprint(&verified.access);
+        let mut context = verified.context(auth, chat, &grant)?;
         let AssistantAccess { access, catalog } = verified;
-        let grant = fingerprint(&access);
         let backend = TelegramBackend {
             auth,
             grant: grant.clone(),
@@ -356,7 +370,6 @@ impl Agent {
         // Keep the environment-configured harness when the settings route is unavailable.
         let configured = self.configured(auth).await;
         let harness = configured.as_ref().unwrap_or(&self.0);
-        let mut context = load_context(auth, chat, &grant)?;
         let original = context.clone();
         let mut response = harness
             .turn(&backend, TurnInput::Question(question), lang, &mut context)
@@ -482,7 +495,9 @@ impl Agent {
             )?;
             (selection, pending.grant, pending.lang)
         };
-        let AssistantAccess { access, catalog } = AssistantAccess::verify(auth, chat).await?;
+        let verified = AssistantAccess::verify(auth, chat).await?;
+        let mut context = verified.context(auth, chat, &grant)?;
+        let AssistantAccess { access, catalog } = verified;
         let backend = TelegramBackend {
             auth,
             grant,
@@ -493,7 +508,6 @@ impl Agent {
             epoch: &epoch,
             worker_epoch: Some(worker_epoch),
         };
-        let mut context = load_context(auth, chat, &backend.grant)?;
         let configured = if matches!(selection, AttendanceSelection::Model(_)) {
             self.configured(auth).await
         } else {

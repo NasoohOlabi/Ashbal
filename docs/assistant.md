@@ -22,6 +22,8 @@ Administrators can ask the assistant to merge an inactive duplicate into an acti
 
 ## Saved chats on the website
 
+Internal courses are staff-only. Students can ask about their own attendance in accessible courses. The website keeps student chats separate whenever the set of internal courses on their record changes, so an older answer cannot disclose a newly restricted course. Restoring the same access restores those chats. Telegram keeps student questions for follow-ups and reads attendance again without reusing earlier answers.
+
 The site saves conversations to your Ashbal account. Reopen the assistant to continue the most recent active chat. **New chat** opens an empty conversation and leaves earlier chats in history. Unsent drafts are temporary. Once the site accepts your question it saves it before asking the assistant, then saves the reply before sending it back. If a request is interrupted, you may see just the question. Reopen the chat to check for a reply before trying again. Detected passwords and other private input stay out of history. Telegram has its own separate, short-lived context.
 
 - Use **Chat history** to switch conversations. On phones, use the history button to open the list. Search by title or preview.

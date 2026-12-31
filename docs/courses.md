@@ -125,3 +125,9 @@ Students land on the default course in **My attendance** and can switch to **All
 Open the course and the records you will need while connected. With an active staff grant, administrators can create, edit, close or reopen courses, change membership, add a student, work with prepared course groups and record folder or juz’ receipts. **Add student** from attendance saves the student, membership and first mark as one operation. Use **My changes** to check delivery after reconnecting. A conflict leaves the local change available to review before you edit the current record again.
 
 **Excel** opens with the student report from the saved catalog. Daily attendance uses saved attendance for the course when available. Other reports remain available if that extra data is missing. Global defaults, permanent roster transfers and destructive management actions require a connection.
+
+## Internal courses
+
+**Internal course (staff only)** excludes a course from student and guardian access, including assistant reads. It also stops course-based public reports, homework reminders and managed WhatsApp dispatch. Existing staff permissions, enrollment and records are preserved. Previously sent messages and downloaded copies cannot be recalled.
+
+The switch reuses migration 070. A course with `visible_to_parents = false` is internal, including courses previously hidden from parents. The API retains `visibleToParents` for compatibility. Omitted values preserve the existing setting. Rolling back to a build with only parent filtering restores student access, so restrict student access before such a rollback.

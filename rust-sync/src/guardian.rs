@@ -136,43 +136,10 @@ pub(crate) async fn read(tx: &Transaction<'_>, subject: &str, me: bool) -> Resul
     if rows.is_empty() {
         return Err(Error::Forbidden);
     }
-    let hidden = tx
-        .query(
-            "SELECT id::text FROM courses WHERE NOT visible_to_parents",
-            &[],
-        )
-        .await?
-        .into_iter()
-        .map(|row| row.get::<_, String>(0))
-        .collect::<std::collections::HashSet<_>>();
     let mut children = Vec::new();
     for row in rows {
-        let mut child =
-            crate::api::project_attendance(tx, row.get(0), row.get(1), row.get(2)).await?;
-        filter_courses(&mut child, &hidden);
-        children.push(child);
+        children
+            .push(crate::api::project_attendance(tx, row.get(0), row.get(1), row.get(2)).await?);
     }
     Ok(json!({"children":children}))
-}
-
-fn filter_courses(child: &mut Value, hidden: &std::collections::HashSet<String>) {
-    for (field, key) in [("courses", "id"), ("attendance", "courseId")] {
-        if let Some(items) = child[field].as_array_mut() {
-            items.retain(|entry| entry[key].as_str().is_none_or(|id| !hidden.contains(id)));
-        }
-    }
-}
-
-#[test]
-fn parent_visibility_filters_courses_and_marks_by_id() {
-    let mut child = json!({
-        "courses":[{"id":"private","globalDefault":true},{"id":"public"}],
-        "attendance":[{"courseId":"private","status":"present"},{"courseId":"private","status":"absent"},{"courseId":"public"},{"status":"excused"}]
-    });
-    filter_courses(&mut child, &["private".to_owned()].into());
-    assert_eq!(child["courses"], json!([{"id":"public"}]));
-    assert_eq!(
-        child["attendance"],
-        json!([{"courseId":"public"},{"status":"excused"}])
-    );
 }

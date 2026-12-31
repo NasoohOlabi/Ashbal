@@ -57,7 +57,7 @@ pub(super) async fn dispatch(
     let ok=tx.query_opt(r#"SELECT 1 FROM wa_managed m JOIN wa_permission p ON p.revision=m.permission AND p.phone=m.phone
  JOIN wa_destinations d ON d.phone=p.phone AND d.field=p.field AND d.student=p.student
  JOIN students s ON s.id=p.student JOIN course_enrollments e ON e.student_id=s.id AND e.course_id=m.course AND e.active
- JOIN courses c ON c.id=m.course AND c.open JOIN ashbal_direct_message_accounts() a ON a.subject=m.actor
+ JOIN courses c ON c.id=m.course AND c.open AND c.visible_to_parents JOIN ashbal_direct_message_accounts() a ON a.subject=m.actor
  WHERE m.id=$1::text::uuid AND a.setup_complete AND (a.role='administrator' OR (a.role='teacher' AND s.teacher_id=a.teacher_id AND m.template IS NULL))
  AND 'general'=ANY(p.purposes) AND NOT EXISTS(SELECT 1 FROM wa_suppression b WHERE b.phone=m.phone)
  AND NOT EXISTS(SELECT 1 FROM wa_destinations o WHERE o.phone=m.phone AND o.student<>p.student)
