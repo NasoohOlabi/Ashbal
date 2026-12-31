@@ -3,7 +3,22 @@ set -euo pipefail
 
 base=$(git merge-base "$1" "$2")
 head=$2
-ui=('*.tsx' '*.jsx' '*.css' '*.html' 'public/**' 'sites/**/*.svg' 'sites/**/*.png')
+ui=('*.tsx' '*.jsx' '*.css' '*.html' 'public/**' 'sites/**/*.svg' 'sites/**/*.png'
+    'src/ui/*.ts' 'src/brand/*.ts' 'src/*Labels.ts' 'src/messaging/*Labels.ts'
+    'src/attendanceChart.ts' 'src/dawnCalloutArt.ts' 'src/qrCardPage.ts')
+
+if [[ ${3:-} != --revision ]]; then
+  if ! git diff --quiet "$base" "$head" -- docs/work-log.md; then
+    echo "The retired work log must not be changed; put evidence in the PR." >&2
+    exit 1
+  fi
+  body=$(cat)
+  if ! git diff --quiet "$base" "$head" -- docs/user-journey-sitemap.md &&
+     ! grep -Eq '^Journey migration: [^<[:space:]]' <<< "$body"; then
+    echo "Sitemap changes require a Journey migration: <reason> line in the PR." >&2
+    exit 1
+  fi
+fi
 if git diff --quiet "$base" "$head" -- "${ui[@]}"; then exit 0; fi
 
 # Tie the review to the last UI edit, so documentation-only commits keep approval.
@@ -21,7 +36,7 @@ if ! awk -v revision="$latest" '
   step==2 && $0 ~ ("^- UI approved — " revision " [^<[:space:]]") { approved=1 }
   { step=0 }
   END { exit !approved }
-'; then
+' <<< "$body"; then
   echo "Missing PR visual review for $latest. See CONTRIBUTING.md#visual-review." >&2
   exit 1
 fi
