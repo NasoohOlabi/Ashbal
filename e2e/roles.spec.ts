@@ -6,6 +6,7 @@ import { mkdir } from 'node:fs/promises'
 import { compactHeader } from './headerLayout'
 import { verifyRosterAccounts } from './rosterAccountJourney'
 import { mockSyntheticNotebook } from './syntheticNotebook'
+import { offlineCheckpoint } from './offlineCheckpoint'
 
 test.use({ trace: 'off' })
 let auth = ''
@@ -291,7 +292,7 @@ for (const language of ['en', 'ar']) {
 for (const language of ['en', 'ar']) {
   test(
     `student calendar totals follow the selected course in ${language}`,
-    { tag: '@landscape' },
+    { tag: ['@landscape', '@offline'] },
     async ({ page }, testInfo) => {
       const ar = language === 'ar'
       const courseName = ar ? 'الدورة التجريبية' : 'Synthetic course'
@@ -358,13 +359,16 @@ for (const language of ['en', 'ar']) {
 
       await page.goto('/?page=app')
       const counts = page.locator('.student-counts')
+      await expect(counts).toBeVisible()
+      const offline = await offlineCheckpoint(page, 'signed-in')
+      if (offline) await page.reload()
       const excused = counts.locator('[data-status="excused"]')
       const legend = page.locator('.student-calendar-legend')
       await expect(counts.locator('strong')).toHaveText(['1', '0'])
       await expect(counts.locator('[data-status="absent"] strong')).toHaveText('0')
       await expect(excused).toHaveCount(0)
       await expect(legend).toContainText(ar ? 'غياب مبرر' : 'Excused')
-      await capture('zero-excused')
+      if (!offline) await capture('zero-excused')
       await page.locator('.workspace-course-switcher summary').click()
       await page.getByRole('button', { name: otherCourseName, exact: true }).click()
       await expect(counts.locator('strong')).toHaveText(['0', '0', '1'])
@@ -373,13 +377,15 @@ for (const language of ['en', 'ar']) {
       await expect(page.locator('.student-calendar-grid button')).toHaveAccessibleName(
         ar ? /غياب مبرر/ : /Excused/,
       )
-      await capture('positive-excused')
+      if (!offline) await capture('positive-excused')
       const details = page.locator('.student-calendar-details')
       await expect(details).toContainText(ar ? 'غياب مبرر' : 'Excused')
-      await details.evaluate((element) => {
-        element.scrollIntoView({ block: 'center' })
-      })
-      await capture('excused-day')
+      if (!offline) {
+        await details.evaluate((element) => {
+          element.scrollIntoView({ block: 'center' })
+        })
+        await capture('excused-day')
+      }
     },
   )
 }
