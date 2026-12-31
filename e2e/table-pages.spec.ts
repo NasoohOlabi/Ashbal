@@ -1475,25 +1475,30 @@ test('multi-sort priority, URL state, and reset', async ({ page }, testInfo) => 
   expect(writes).toEqual([])
 })
 
-test('teacher roster separates search matches by assignment', async ({ page }) => {
-  const { snapshot } = await syntheticTables(page, 'teacher')
-  snapshot.enrollments[1].teacherId = studentIds[4]
-  snapshot.students[1].teacherId = studentIds[4]
-  await page.goto('/?page=app&tab=roster&course=' + courseId)
-  for (const ar of [false, true]) {
-    if (ar) await clickAccountAction(page, 'العربية')
-    const search = page.getByRole('searchbox').first()
-    await search.fill('Family')
-    const rows = page.locator('.roster-students-table tbody tr')
-    await expect(rows).toHaveCount(4)
-    const other = page.getByRole('region', { name: ar ? 'طلاب آخرون' : 'Other students' })
-    await expect(other.locator('tbody tr')).toHaveCount(1)
-    await expect(other).toContainText('Alpha')
-    await search.fill('Alpha')
-    await expect(other).toBeVisible()
-    await expect(rows).toHaveCount(1)
-    await search.clear()
-    await expect(other).toHaveCount(0)
-    await expect(rows).toHaveCount(3)
-  }
-})
+test(
+  'teacher roster separates search matches by assignment',
+  { tag: '@offline' },
+  async ({ page }) => {
+    const { snapshot } = await syntheticTables(page, 'teacher')
+    snapshot.enrollments[1].teacherId = studentIds[4]
+    snapshot.students[1].teacherId = studentIds[4]
+    await page.goto('/?page=app&tab=roster&course=' + courseId)
+    await offlineCheckpoint(page)
+    for (const ar of [false, true]) {
+      if (ar) await clickAccountAction(page, 'العربية')
+      const search = page.getByRole('searchbox').first()
+      await search.fill('Family')
+      const rows = page.locator('.roster-students-table tbody tr')
+      await expect(rows).toHaveCount(4)
+      const other = page.getByRole('region', { name: ar ? 'طلاب آخرون' : 'Other students' })
+      await expect(other.locator('tbody tr')).toHaveCount(1)
+      await expect(other).toContainText('Alpha')
+      await search.fill('Alpha')
+      await expect(other).toBeVisible()
+      await expect(rows).toHaveCount(1)
+      await search.clear()
+      await expect(other).toHaveCount(0)
+      await expect(rows).toHaveCount(3)
+    }
+  },
+)
