@@ -4,7 +4,9 @@ The review covers Ashbal website chats. The site records messages in private cha
 
 Run the review from the repository root with Node.js 24 and the installed dependencies. Use the same host and OS account for each scheduled T3 run. Live modes use that account’s authenticated Railway CLI and SSH access.
 
-Both services identify the shared agent instructions as `ashbal_agent_v4`. The collector also accepts `ashbal_agent_v3`, `ashbal_agent_v2` and `ashbal_agent_v1` for earlier observations and rolling deployments. Unknown versions fail validation. A change in the version alone says nothing about answer quality.
+Both services identify the shared agent instructions as `ashbal_agent_v5`. The review accepts versions 1 through 5 for earlier observations and rolling deployments. Unknown versions fail validation. A change in the version alone says nothing about answer quality.
+
+Version 5 keeps the `wrong_tool` signal when an unavailable function interrupts a lookup, even if the assistant subsequently answers from verified results. A higher-priority signal such as `rate_limited` takes precedence. The counts measure tool problems, including recovered ones. They cannot establish whether a reply was correct or whether a specific call caused a downvote.
 
 ```powershell
 node scripts/assistant-quality.mjs --dry-run

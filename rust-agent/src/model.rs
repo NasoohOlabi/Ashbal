@@ -17,6 +17,7 @@ use crate::{Backend, Result};
 const MAX_REPORT: usize = 8 * 1024 * 1024;
 const MAX_READS: usize = 14;
 const MAX_STEPS: usize = 8;
+const MAX_TOOL_ERRORS: usize = 4;
 
 pub(super) const RENDER_HTML: &str = "render_html";
 
@@ -110,10 +111,16 @@ fn tool_guidance(available: &[&Allowed]) -> String {
         rules.push_str("- For a student name, call find_students. Results include each matching student's enrolled courses. If only one course is active, use it directly.\n");
     }
     if has(GetStudentDetails) {
-        rules.push_str("- For a student ID, student link, or a single matching student, call get_student_details. For a profile, omit date and course filters and answer directly. Never fill profile fields from course reports. Mention unavailable fields.\n");
+        rules.push_str("- Use get_student_details for a student's profile, attendance history or notes. For a profile, omit date and course filters. Never fill profile fields from course reports or infer grades from a profile. Mention unavailable fields.\n");
     }
     if has(ListCourses) {
         rules.push_str("- Resolve partial or colloquial course names with list_courses. For attendance on a date without a course name, call list_courses(attendanceDate=...) to find courses with recorded attendance.\n");
+    }
+    if has(GetCourseWorkflow) {
+        rules.push_str("- For course scores use get_course_workflow(view='grades'). Search within the course for a named student. Use view='membership' for enrollment and view='readiness' for result readiness.\n");
+    }
+    if has(GetCourseAttendanceView) {
+        rules.push_str("- For attendance on one date use get_course_attendance_view(view='session') with the resolved course and date. Use view='overview' for totals.\n");
     }
     if has(ExportCourseReport) {
         rules.push_str("- Only pass format='xlsx' to export_course_report when the user explicitly asks to download an Excel file.\n");
@@ -132,7 +139,13 @@ fn tool_guidance(available: &[&Allowed]) -> String {
         rules.push_str("- Before calling sync_attendance, read the target session with get_course_attendance_view(view='session') so studentId, enrollmentId, and expectedEventId match live state.\n");
     }
     if has(AppendEvents) {
-        rules.push_str("- To remove, clear, delete, or undo a saved attendance mark (or mistakenly recorded day's marks), read the session with get_course_attendance_view(view='session', date=...) or get_notebook_history to get each marked row's eventId, then call append_events with reversal payload {kind:'reversal', targetId:eventId, reason:...}. Do not use sync_attendance to delete a mark.\n");
+        let source = match (has(GetCourseAttendanceView), has(GetNotebookHistory)) {
+            (true, true) => "get_course_attendance_view(view='session') or get_notebook_history",
+            (true, false) => "get_course_attendance_view(view='session')",
+            (false, true) => "get_notebook_history",
+            (false, false) => "an authorized read that returns event IDs",
+        };
+        rules.push_str(&format!("- To undo a saved attendance mark, verify each original eventId using {source}, then call append_events with reversal payload {{kind:'reversal', targetId:eventId, reason:...}}. If you cannot verify the event, explain that limit. Never replace a deletion with a new mark.\n"));
     }
     if has(SyncStudent) && has(FindStudents) && has(GetStudentDetails) {
         rules.push_str("- For a student name correction, resolve the existing name from the conversation with find_students, then get_student_details. Use sync_student with operation {kind:'profile-v1', studentId, changes:{firstName:...}}. Preserve the family name unless explicitly changed. A compound given name belongs in firstName. Never create a student or change the signed-in profile for this.\n");
@@ -156,6 +169,7 @@ Reply naturally in the user's language (default {default_lang}; match Arabic dia
 \n\
 Proactive lookup rules:\n\
 - Use only the tools available this turn. Look up live data with those tools before asking clarifying questions.\n\
+- For a follow-up, keep the resolved subject, course and date unless corrected. Use history to resolve references and fresh tool results to verify facts. Choose the read that provides the requested field. If no available tool can verify it, state exactly what is missing.\n\
 - Ask a brief, focused follow-up ONLY when the target remains genuinely ambiguous after inspecting live data (e.g. multiple matching students or multiple equally plausible courses), and list the concrete options.\n\
 - You may call multiple read tools in parallel when helpful.\n\
 {guidance}\
@@ -174,7 +188,11 @@ Inline HTML widgets (render_html):\n\
 }
 
 fn tool_definition(tool: &Allowed, assessment_dates: &BTreeSet<String>) -> Value {
-    let description = if tool.description.is_empty() || tool.name == Name::SyncStudent {
+    let description = if tool.description.is_empty()
+        || matches!(
+            tool.name,
+            Name::SyncStudent | Name::AppendEvents | Name::GetCourseAttendanceView
+        ) {
         default_description(tool.name)
     } else {
         tool.description.as_str()
@@ -237,7 +255,7 @@ fn default_description(name: Name) -> &'static str {
             "Get a student's profile including WhatsApp, enrollments, effective attendance (including inferred absences), attendanceSummary, and notes. Optional courseId, from, and to filters."
         }
         GetCourseAttendanceView => {
-            "Get course attendance: view='session' for one date's roster and marks (date defaults to today), 'overview' for totals and recent follow-up, or 'chart'."
+            "Read course attendance. Use view='session' for one date's roster, marks and event IDs (default today in Damascus), 'overview' for totals and recent follow-up, or 'chart' for anonymous rows. Use courseId='none' for historical unscoped records."
         }
         GetCourseWorkflow => {
             "Get course membership (view='membership'), grades (view='grades'), or readiness (view='readiness')."
@@ -252,9 +270,11 @@ fn default_description(name: Name) -> &'static str {
             "Propose an attendance update using studentId, enrollmentId, date, status, and expectedEventId from a fresh session read."
         }
         SyncStudent => {
-            "Propose a note or correct an existing student's firstName, lastName, location or birthYear. Read get_student_details first. For profile-v1 provide only changed fields in changes. The server supplies expected values."
+            "Propose a note or correct an existing student's firstName, lastName, location or birthYear. Read the current student profile first. For profile-v1 provide only changed fields in changes. The server supplies expected values."
         }
-        AppendEvents => "Propose a notebook note or correction reversal.",
+        AppendEvents => {
+            "Propose only a notebook note or a reversal of a verified event. The server supplies new event IDs and timestamps. Do not use this tool to mark attendance."
+        }
         SaveCourse => "Propose creating or renaming a course.",
         SetCourseStatus => "Propose opening or closing a course.",
         SetCourseThresholds => "Propose updating course pass thresholds.",
@@ -434,6 +454,7 @@ impl Model {
         let mut replay = Replay::new();
         let mut reads = 0usize;
         let mut tool_errors = 0usize;
+        let mut corrected_tool = false;
 
         for step in 0..MAX_STEPS {
             if turn.current().is_err() || (step > 0 && turn.recheck(None).await.is_err()) {
@@ -451,6 +472,21 @@ impl Model {
                 Ok(Err(error)) if error.is::<WrongTool>() => {
                     turn.observation.mark(Signal::WrongTool);
                     diagnostic("proposal_denied");
+                    // The provider adapter rejected the whole batch before dispatch or replay.
+                    // Keep validated history only, within the original deadline and step limit.
+                    if reads > 0
+                        && !corrected_tool
+                        && tool_errors < MAX_TOOL_ERRORS
+                        && step + 1 < MAX_STEPS
+                    {
+                        corrected_tool = true;
+                        tool_errors += 1;
+                        messages.push(json!({
+                            "role": "developer",
+                            "content": "The last proposal used an unavailable function. None of its calls ran. Use the verified results already returned and only the listed tools. If evidence is insufficient, explain what you could verify and what is missing. Never substitute a different change or claim a change was saved."
+                        }));
+                        continue;
+                    }
                     break;
                 }
                 Ok(Err(error)) if error.is::<RateLimited>() => {
@@ -618,7 +654,7 @@ impl Model {
                     Ok(CallResult::Reply(reply)) => return Some(reply),
                     Err(CallError::Recoverable(hint)) => {
                         tool_errors += 1;
-                        if tool_errors > 4 {
+                        if tool_errors > MAX_TOOL_ERRORS {
                             turn.observation.mark(Signal::WrongTool);
                             diagnostic("proposal_invalid");
                             return None;
@@ -846,7 +882,7 @@ async fn process_call(
         let text = tools::preview(tool.name, &prepared, lang, labels).map_err(|err| {
             if err.to_string() == "unresolved agent target" {
                 CallError::Recoverable(
-                    "Read the target record first (for example get_course_attendance_view(view='session') or get_notebook_history) so every referenced ID is verified before proposing a write.".into(),
+                    "Read the target record first with an available tool to verify every referenced ID. If you cannot verify the target, explain the limitation and do not propose a change.".into(),
                 )
             } else {
                 CallError::Fatal

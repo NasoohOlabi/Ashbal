@@ -35,7 +35,7 @@ pub struct Observation {
 }
 
 // Keep this version in sync with changes to the agent's prompt.
-const VERSION: &str = "ashbal_agent_v4";
+const VERSION: &str = "ashbal_agent_v5";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Signal {
@@ -570,7 +570,7 @@ mod tests {
                 None,
             ),
         ] {
-            let (agent, _, server) = model(vec![response]).await?;
+            let (agent, calls, server) = model(vec![response]).await?;
             let (_, observed) = agent
                 .respond_observed(
                     &Fixture {
@@ -585,6 +585,7 @@ mod tests {
             assert_eq!(observed.signal, signal);
             assert_eq!(observed.tokens, usage);
             assert!(observed.tools.is_empty());
+            assert_eq!(calls.load(Ordering::Relaxed), 1);
         }
         Ok(())
     }
@@ -676,6 +677,29 @@ mod tests {
         }
         server.abort();
         assert_eq!(calls.load(Ordering::Relaxed), 3);
+
+        // A throttle after evidence or during tool correction ends inference immediately.
+        for rejected in [false, true] {
+            let mut steps = vec![call("find_students", json!({"query":"Demo Student"}), 12)];
+            if rejected {
+                steps.push(call("unlisted_lookup", json!({}), 8));
+            }
+            steps.push(rate_limit.clone());
+            let expected = steps.len();
+            let (agent, calls, server) = model(steps).await?;
+            let (_, observed) = agent
+                .respond_observed(
+                    &backend,
+                    "Check Demo Student's record",
+                    Language::En,
+                    &mut Context::default(),
+                )
+                .await?;
+            server.abort();
+            assert_eq!(calls.load(Ordering::Relaxed), expected);
+            assert_eq!(observed.signal, "rate_limited");
+            assert_eq!(observed.tools, ["find_students"]);
+        }
 
         let (agent, calls, server) = model(vec![
             call("find_students", json!({"query":"Demo Student"}), 12),

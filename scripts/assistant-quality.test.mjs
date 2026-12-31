@@ -76,6 +76,7 @@ test('reads all deployed harness versions during rollout and rejects unknown met
     'ashbal_agent_v2',
     'ashbal_agent_v3',
     'ashbal_agent_v4',
+    'ashbal_agent_v5',
   ]) {
     assert.equal(parseWebsite(webOutput({ ...website, version }))[0].version, version)
   }

@@ -60,6 +60,8 @@ To propose a change, try **Mark Sync Student excused in Sync Course on 2026-11-1
 
 The website and Telegram send questions through the same [assistant harness](architecture.md#shared-assistant). It checks the reads your account allows and can look up courses and students before asking for more information. A question about more than one topic can use evidence from several tools. A list of names alone cannot answer a question about grades.
 
+For follow-ups the assistant uses conversation history to understand references and checks current records for facts. If the model requests an unavailable function after a successful lookup, the harness discards that entire batch of calls. It can ask the model once to continue from verified results using the same allowed tools, within the original time and step limits. A provider rate limit stops further model requests. Changes still require your separate confirmation.
+
 If several records match, type a displayed choice in either channel or tap a Telegram button. When identical labels have an option number on the website, type **Option 2** or **الخيار ٢** to choose the second one. The assistant checks current access and reads the record again. Choosing a record cannot approve a change.
 
 - The assistant can request named Ashbal functions only. The server intersects an explicit list with the current account's MCP catalog and validates the arguments. There is no shell, code interpreter, command runner, file browser, URL fetcher, general SQL interface or model-selected MCP server. The model cannot add tools, delegate or supply credentials. Server-side HTTP clients communicate with configured services. Each service enforces this capability boundary inside its own process.
