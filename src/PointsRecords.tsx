@@ -1,38 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button } from '@base-ui/react/button'
 import { ChevronsDown, RotateCw } from 'lucide-react'
 import { z } from 'zod'
 import { adjacentPageGroups, pageRange } from './pageRanges'
 import { accountFetch } from './accountRequest'
 import { useWorkspaceToast } from './useWorkspaceToast'
-import { withNameQualifier } from './studentSearch'
+import { studentDisplayName } from './studentSearch'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { readPointsCache, writePointsCache } from './pointsCache'
 
-import { verseRangeSchema } from './pointsQueue'
+import { schemas, summarySchema, type PointsSummary } from './pointsRecordSchemas'
+import type { useStudentOverview } from './useStudentOverview'
 import { surahChoices } from './pointPages'
-const base = {
-  id: z.string(),
-  studentId: z.string(),
-  studentName: z.string(),
-  nameQualifier: z.string().nullable().optional(),
-  date: z.iso.date(),
-  teacherName: z.string().nullable(),
-}
-const schemas = {
-  pages: z.union([
-    z.object({ ...base, pageNumber: z.number() }),
-    z.object({ ...base, verses: verseRangeSchema }),
-  ]),
-  manual: z.object({ ...base, points: z.number(), reason: z.string() }),
-  cst: z.object({ ...base, sabr: z.string(), mark: z.string().nullable() }),
-}
+import { subscribeWorkspaceChanges } from './syncStream'
 type Kind = keyof typeof schemas
 type RecordRow = z.infer<(typeof schemas)[Kind]>
 type Scope = 'mine' | 'active' | 'self'
-const summarySchema = z.object({ pages: z.number(), assessments: z.number(), manual: z.number() })
 type RecordPage = {
-  summary?: z.infer<typeof summarySchema>
+  summary?: PointsSummary
   records: RecordRow[]
   nextBefore: string | null
 }
@@ -48,6 +33,7 @@ function parsePage(kind: Kind, value: unknown) {
 }
 
 function cachedPage(kind: Kind, userId: string, path: string): RecordPage | null {
+  if (kind === 'homework') return null
   try {
     return parsePage(kind, readPointsCache(userId, path))
   } catch {
@@ -71,6 +57,8 @@ export function PointsRecords({
   scope,
   offline,
   refresh,
+  active = true,
+  overview,
   pendingIds,
 }: {
   kind: Kind
@@ -80,13 +68,25 @@ export function PointsRecords({
   scope?: Scope
   offline: boolean
   refresh?: number
+  active?: boolean
+  overview?: ReturnType<typeof useStudentOverview>
   pendingIds?: Set<string>
 }) {
+  const self = scope === 'self'
   const firstPath = recordsPath(kind, course, scope)
-  const [page, setPage] = useState<RecordPage | null>(() => cachedPage(kind, userId, firstPath))
+  const [page, setPage] = useState<RecordPage | null>(
+    () => overview?.data ?? cachedPage(kind, userId, firstPath),
+  )
   const [loading, setLoading] = useState(!offline)
   const [failed, setFailed] = useState<'initial' | 'more' | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const sharedPages = !!overview
+  useEffect(() => {
+    if (offline || sharedPages || (!self && kind !== 'homework')) return
+    return subscribeWorkspaceChanges(userId, () => setAttempt((value) => value + 1), {
+      skipInitial: true,
+    })
+  }, [offline, self, kind, userId, sharedPages])
   const request = useRef<AbortController | null>(null)
   // A read can see an accepted operation before its original receipt arrives.
   const records = page?.records.filter((row) => !pendingIds?.has(row.id)) ?? []
@@ -94,6 +94,11 @@ export function PointsRecords({
   const tr = (en: string, arabic: string) => (ar ? arabic : en)
   const notify = useWorkspaceToast()
   const failureMessage = tr('Could not load records.', 'تعذر تحميل السجلات.')
+  const reportFailure = useEffectEvent(() => {
+    if (active) notify({ id: 'points-load-records', kind: 'error', message: failureMessage })
+  })
+  const firstPage = overview?.data
+  const overviewFailed = !!overview?.error
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect
     setFailed(null)
@@ -104,6 +109,13 @@ export function PointsRecords({
     }
     const abort = new AbortController()
     request.current = abort
+    if (sharedPages) {
+      // Attendance already fetches the complete first page with the suggestion.
+      if (firstPage) setPage(firstPage)
+      if (overviewFailed) setFailed('initial')
+      setLoading(!firstPage && !overviewFailed)
+      return () => abort.abort()
+    }
     setLoading(true)
     void accountFetch(firstPath, userId, undefined, undefined, undefined, abort.signal)
       .then(async (response) => {
@@ -112,14 +124,18 @@ export function PointsRecords({
       })
       .then((result) => {
         if (!abort.signal.aborted) {
-          writePointsCache(userId, firstPath, result)
+          if (kind !== 'homework')
+            writePointsCache(userId, firstPath, {
+              ...result,
+              summary: result.summary && { ...result.summary, homework: undefined },
+            })
           setPage(result)
         }
       })
       .catch(() => {
         if (!abort.signal.aborted) {
           setFailed('initial')
-          notify({ id: 'points-load-records', kind: 'error', message: failureMessage })
+          reportFailure()
         }
       })
       .finally(() => {
@@ -129,7 +145,7 @@ export function PointsRecords({
       abort.abort()
       request.current = null
     }
-  }, [kind, firstPath, offline, userId, attempt, refresh, notify, failureMessage])
+  }, [kind, firstPath, offline, userId, attempt, refresh, sharedPages, firstPage, overviewFailed])
   const nextPath = next ? recordsPath(kind, course, scope, next) : null
   const cachedNext = offline && nextPath ? cachedPage(kind, userId, nextPath) : null
   const connectionRequired = offline && (!page || (nextPath && !cachedNext))
@@ -157,7 +173,7 @@ export function PointsRecords({
       if (!response.ok) throw new Error('Records request failed')
       const result = parsePage(kind, await response.json())
       if (signal.aborted) return
-      writePointsCache(userId, nextPath, result)
+      if (kind !== 'homework') writePointsCache(userId, nextPath, result)
       appendPage(result)
     } catch {
       if (!signal.aborted) {
@@ -168,6 +184,7 @@ export function PointsRecords({
       if (!signal.aborted) setLoading(false)
     }
   }
+  if (!active) return null
   const groups = adjacentPageGroups(
     records,
     (record) => ('pageNumber' in record ? record.pageNumber : 0),
@@ -180,20 +197,7 @@ export function PointsRecords({
       a.teacherName === b.teacherName,
   )
   return (
-    <div className="panel points-records">
-      {scope === 'self' && page?.summary && (
-        <div className="mb-3">
-          <strong>
-            {tr('Total points', 'مجموع النقاط')} ·{' '}
-            {page.summary.pages * 10 + page.summary.assessments * 300 + page.summary.manual}
-          </strong>
-          <p>
-            {tr('Pages', 'الصفحات')} {page.summary.pages} × 10 · {tr('Assessments', 'السبر')}{' '}
-            {page.summary.assessments} × 300 · {tr('Manual points', 'نقاط يدوية')}{' '}
-            {page.summary.manual}
-          </p>
-        </div>
-      )}
+    <div className="panel points-records" data-self={self}>
       {!offline && loading && !page && <p role="status">{tr('Loading…', 'جارٍ التحميل…')}</p>}
       {connectionRequired && (
         <p role="status">
@@ -209,30 +213,42 @@ export function PointsRecords({
           className="icon-button"
           aria-label={tr('Retry', 'إعادة المحاولة')}
           title={tr('Retry', 'إعادة المحاولة')}
-          onClick={() => (failed === 'more' ? void loadMore() : setAttempt((value) => value + 1))}
+          onClick={() =>
+            failed === 'more'
+              ? void loadMore()
+              : overview
+                ? overview.retry()
+                : setAttempt((value) => value + 1)
+          }
         >
           <RotateCw aria-hidden="true" />
         </Button>
       )}
-      {!loading && !failed && page && page.records.length === 0 && (
+      {(self || (!loading && !failed)) && page && page.records.length === 0 && (
         <p>{tr('No records yet.', 'لا توجد سجلات بعد.')}</p>
       )}
       {groups.length > 0 && (
         <table>
           <thead>
             <tr>
-              <th>{tr('Student', 'الطالب')}</th>
+              {!self && <th>{tr('Student', 'الطالب')}</th>}
               <th>{tr('Date', 'التاريخ')}</th>
-              {kind !== 'cst' && <th>{tr('Teacher', 'المعلم')}</th>}
+              {kind !== 'cst' && kind !== 'homework' && <th>{tr('Teacher', 'المعلم')}</th>}
               <th>
                 {kind === 'pages'
                   ? tr('Page', 'الصفحة')
-                  : kind === 'manual'
+                  : kind === 'manual' || kind === 'homework'
                     ? tr('Points', 'النقاط')
                     : tr('Assessment', 'السبر')}
               </th>
               {kind !== 'pages' && (
-                <th>{kind === 'manual' ? tr('Reason', 'السبب') : tr('Mark', 'العلامة')}</th>
+                <th>
+                  {kind === 'manual'
+                    ? tr('Reason', 'السبب')
+                    : kind === 'homework'
+                      ? tr('Homework', 'الواجب')
+                      : tr('Mark', 'العلامة')}
+                </th>
               )}
             </tr>
           </thead>
@@ -242,25 +258,30 @@ export function PointsRecords({
               const last = group[group.length - 1]
               return (
                 <tr key={record.id}>
-                  <td className="points-record-student" data-label={tr('Student', 'الطالب')}>
-                    {withNameQualifier(record.studentName, record.nameQualifier)}
-                  </td>
+                  {!self && (
+                    <td className="points-record-student" data-label={tr('Student', 'الطالب')}>
+                      {studentDisplayName({ ...record, name: record.studentName })}
+                    </td>
+                  )}
                   <td className="points-record-date" data-label={tr('Date', 'التاريخ')}>
                     {record.date}
                   </td>
-                  {kind !== 'cst' && (
+                  {kind !== 'cst' && kind !== 'homework' && (
                     <td className="points-record-meta" data-label={tr('Teacher', 'المعلم')}>
                       {record.teacherName ?? '—'}
                     </td>
                   )}
                   {'verses' in record ? (
-                    <td className="points-record-value">
+                    <td className="points-record-value points-verses">
                       <bdi>{surahChoices[record.verses.surah - 1].name}</bdi> ·{' '}
                       {tr('Verses', 'الآيات')}{' '}
                       <bdi dir="ltr">{pageRange(record.verses.from, record.verses.to)}</bdi>
                     </td>
                   ) : 'pageNumber' in record ? (
-                    <td className="points-record-value" data-label={tr('Page', 'الصفحة')}>
+                    <td
+                      className="points-record-value points-page-number"
+                      data-label={tr('Page', 'الصفحة')}
+                    >
                       <bdi dir="ltr">
                         {pageRange(
                           record.pageNumber,
@@ -274,12 +295,15 @@ export function PointsRecords({
                         {record.points}
                       </td>
                       <td className="points-record-reason" data-label={tr('Reason', 'السبب')}>
-                        {record.reason}
+                        {'label' in record ? record.label[ar ? 'ar' : 'en'] : record.reason}
                       </td>
                     </>
                   ) : (
                     <>
-                      <td className="points-record-meta" data-label={tr('Assessment', 'السبر')}>
+                      <td
+                        className="points-record-meta points-assessment"
+                        data-label={tr('Assessment', 'السبر')}
+                      >
                         {record.sabr}
                       </td>
                       <td className="points-record-value" data-label={tr('Mark', 'العلامة')}>

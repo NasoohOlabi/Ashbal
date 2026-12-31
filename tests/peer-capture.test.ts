@@ -2,6 +2,7 @@ import { afterAll, expect, test, vi } from 'vitest-runner'
 import { notifyStationCapture, subscribeStationCaptures } from '../src/peers/capture'
 import type { Claims } from '../src/peers/identity'
 import { scanSchema } from '../src/peers/scans'
+import { metricsHeader, resetMetrics } from '../src/peers/metrics'
 
 vi.stubGlobal(
   'window',
@@ -80,14 +81,16 @@ test('station replays the durable queue on salt and starts new digests without R
     courseId: null,
     date: null,
   }
+  const courseId = crypto.randomUUID()
   vi.mocked(prepareIdentity).mockResolvedValue({
-    claims: { ...host, key: 'station', role: 'station', date: station.date },
+    claims: { ...host, key: 'station', role: 'station', date: station.date, courseId },
     issuer: 'issuer',
     certificate: { certificate: 'certificate', signature: 'signature' },
     sign: vi.fn(),
   })
   const sign = vi.spyOn(crypto.subtle, 'sign')
   const network = createNetwork(station, vi.fn())
+  resetMetrics()
   try {
     network.discover()
     const identity = await prepareIdentity(station)
@@ -106,12 +109,25 @@ test('station replays the durable queue on salt and starts new digests without R
     expect(sign).toHaveBeenCalledTimes(1)
 
     const pending = scans.slice(1)
-    notifyStationCapture(station, pending)
-    expect(sign).toHaveBeenCalledTimes(3)
+    notifyStationCapture(station, pending.slice(0, 2))
+    expect(sign).toHaveBeenCalledTimes(2)
     notifyStationCapture(station, pending)
     expect(sign).toHaveBeenCalledTimes(3)
 
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+    await vi.mocked(createRoom).mock.lastCall![0].receive(7, host, {
+      type: 'total',
+      courseId,
+      date: station.date,
+      unique: 3,
+      repeats: 0,
+    })
+    expect(JSON.parse(metricsHeader(30_000)['x-ashbal-metrics'] ?? '{}')).toMatchObject({
+      capturesWaiting: 1,
+      capturesReady: 2,
+      totalsAccepted: 1,
+      updates: 1,
+    })
     expect(
       send.mock.calls.map(([slot, packet]) => [slot, scanSchema.parse(packet).sequence]),
     ).toEqual([

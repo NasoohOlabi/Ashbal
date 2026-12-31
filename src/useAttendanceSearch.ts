@@ -1,12 +1,12 @@
 import { useMemo } from 'react'
 import { createStudentSearch } from './rankedStudentSearch'
-import { attendanceStudentName } from './studentSearch'
+import { studentDisplayName } from './studentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { createAttendanceSearch } from './workspaceStudentSearch'
 import type { Attendance } from '../shared/ledger'
 
 export function useAttendanceSearch<
-  T extends Parameters<typeof attendanceStudentName>[0] & { studentId: string },
+  T extends Parameters<typeof studentDisplayName>[0] & { studentId: string },
 >(
   students: T[],
   unenrolled: T[] | undefined,
@@ -27,9 +27,9 @@ export function useAttendanceSearch<
     if (!unenrolled) return undefined
     const collator = new Intl.Collator(language)
     const ordered = unenrolled.toSorted((a, b) =>
-      collator.compare(attendanceStudentName(a), attendanceStudentName(b)),
+      collator.compare(studentDisplayName(a), studentDisplayName(b)),
     )
-    return createStudentSearch(ordered, { displayName: attendanceStudentName })
+    return createStudentSearch(ordered)
   }, [unenrolled, language])
   const learning = useStudentSearchLearning(searchScope, searchReady ? query : '')
   const { preference } = learning

@@ -131,6 +131,12 @@ pub(crate) async fn merge(tx: &Transaction<'_>, body: Value) -> Result<Value, Er
     {
         return Err(Error::Conflict);
     }
+    if crate::homework::installed(tx).await? && tx.query_opt(
+        "SELECT 1 FROM homework_occurrences o JOIN course_enrollments e ON e.id=o.enrollment_id
+          WHERE e.student_id=$1::text::uuid LIMIT 1", &[&duplicate_id],
+    ).await?.is_some() {
+        return Err(Error::Conflict);
+    }
     tx.execute(include_str!("student_trash/combine.sql"), params)
         .await?;
     tx.execute(

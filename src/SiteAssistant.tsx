@@ -88,8 +88,6 @@ const copy = {
     ratingError: 'Could not save your rating. Try again.',
     quality: 'Quality',
     qualityTitle: 'Assistant quality',
-    qualityDisclosure:
-      'Your ratings help us improve answers. We review ratings and quality signals for 7 days without sharing chat text.',
     askError: 'The assistant could not answer.',
     cancelError: 'The cancellation could not be verified. No change was confirmed.',
     confirmError:
@@ -132,8 +130,6 @@ const copy = {
     ratingError: 'تعذّر حفظ تقييمك. حاول مجددًا.',
     quality: 'الجودة',
     qualityTitle: 'جودة المساعد',
-    qualityDisclosure:
-      'تقييمك يساعدنا على تحسين الإجابات. نراجع التقييمات ومؤشرات الجودة لمدة ٧ أيام دون مشاركة نص المحادثة.',
     askError: 'تعذّر على المساعد الإجابة.',
     cancelError: 'تعذّر التحقق من الإلغاء. لم يُؤكَّد التغيير.',
     confirmError: 'تعذّر التحقق من النتيجة. ربما حُفظ التغيير. راجع السجلات قبل طلبه مجددًا.',
@@ -146,7 +142,7 @@ type AnswerMessage = { kind: 'answer'; text: string; html?: string; receivedAt: 
 >
 
 type Message =
-  | { kind: 'question' | 'approval' | 'proposal' | 'past-report'; text: string }
+  | { kind: 'question' | 'approval' | 'proposal' | 'past-report'; text: string; html?: string }
   | AnswerMessage
   | { kind: 'report'; workbook: Blob }
 
@@ -157,7 +153,7 @@ function fromHistory(message: AssistantChatMessage): Message {
   const { kind, text, html, at, feedbackId, rating } = message
   if (kind === 'answer') return { kind, text, html, receivedAt: new Date(at), feedbackId, rating }
   if (kind === 'report') return { kind: 'past-report', text }
-  return { kind, text }
+  return { kind, text, html }
 }
 
 function historyProblem(error: unknown, fallback: AssistantHistoryError): AssistantHistoryError {
@@ -188,6 +184,7 @@ export function AssistantDialog({
   role,
   onClose,
   launchMode,
+  initialDraft = '',
 }: {
   dialog: RefObject<HTMLDialogElement | null>
   userId: string
@@ -196,6 +193,7 @@ export function AssistantDialog({
   role: AssistantRole
   onClose: () => void
   launchMode: AssistantLaunchMode
+  initialDraft?: string
 }) {
   const { language } = useLanguage()
   const labels = copy[language]
@@ -235,7 +233,7 @@ export function AssistantDialog({
   const [mobileHistory, setMobileHistory] = useState(launchMode === 'history')
   const [reviewing, setReviewing] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState(initialDraft)
   const [pending, setPending] = useState<AssistantAction['action'] | null>(null)
   const [issue, setIssue] = useState<AssistantAction['action'] | 'limit' | null>(null)
   const [awayFromLatest, setAwayFromLatest] = useState(false)
@@ -537,7 +535,7 @@ export function AssistantDialog({
                 feedbackId: result.feedbackId,
                 rating: result.rating,
               }
-            : { kind: 'approval', text: result.text }
+            : { kind: 'approval', text: result.text, html: result.html }
       if (result.chat) {
         setChat(result.chat)
         saveSummary(result.chat)
@@ -648,7 +646,8 @@ export function AssistantDialog({
             setMessages((previous) =>
               previous.map((message): Message => {
                 if (message.kind === 'report') return { kind: 'past-report', text: '' }
-                if (message.kind === 'approval') return { kind: 'proposal', text: message.text }
+                if (message.kind === 'approval')
+                  return { kind: 'proposal', text: message.text, html: message.html }
                 return message
               }),
             )
@@ -826,7 +825,6 @@ export function AssistantDialog({
               <X size={21} aria-hidden="true" />
             </button>
           </header>
-          <p className="site-assistant-quality-disclosure">{labels.qualityDisclosure}</p>
           <div className="site-assistant-timeline">
             <div
               className="site-assistant-log"
@@ -894,9 +892,13 @@ export function AssistantDialog({
                     {message.kind === 'approval' && (
                       <>
                         <strong>{labels.preview}</strong>
-                        <p className="site-assistant-plain" dir="auto">
-                          {message.text}
-                        </p>
+                        {message.html ? (
+                          <AssistantAnswer text={message.text} html={message.html} />
+                        ) : (
+                          <p className="site-assistant-plain" dir="auto">
+                            {message.text}
+                          </p>
+                        )}
                       </>
                     )}
                     {(message.kind === 'proposal' || message.kind === 'past-report') && (
@@ -904,11 +906,14 @@ export function AssistantDialog({
                         <strong>
                           {message.kind === 'proposal' ? labels.savedProposal : labels.savedReport}
                         </strong>
-                        {message.text && (
-                          <p className="site-assistant-plain" dir="auto">
-                            {message.text}
-                          </p>
-                        )}
+                        {message.text &&
+                          (message.html ? (
+                            <AssistantAnswer text={message.text} html={message.html} />
+                          ) : (
+                            <p className="site-assistant-plain" dir="auto">
+                              {message.text}
+                            </p>
+                          ))}
                       </>
                     )}
                     {message.kind === 'report' && (
@@ -1053,7 +1058,6 @@ export function AssistantDialog({
                 maxLength={ASSISTANT_QUESTION_LIMIT}
                 readOnly={pending !== null}
               />
-              <p className="site-assistant-compose-privacy">{historyLabels.privacy}</p>
             </form>
           )}
         </div>

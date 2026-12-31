@@ -64,7 +64,7 @@ const KEYWORDS: &[&str] = &[
 ];
 
 // Ashbal publishes this subset of draft-07. Reject any other schema keyword or
-// malformed constraint, and reject properties the catalog did not describe.
+// malformed constraint. Undeclared fields require an explicit opt-in.
 pub(super) fn supported(schema: &Value, depth: usize) -> bool {
     let Some(fields) = schema.as_object() else {
         return false;
@@ -187,15 +187,16 @@ pub(super) fn accepts(schema: &Value, value: &Value) -> bool {
                             .all(|name| name.as_str().is_some_and(|name| items.contains_key(name)))
                     });
             let properties = schema.get("properties").and_then(Value::as_object);
+            let allow_additional = schema.get("additionalProperties") == Some(&Value::Bool(true));
             has_required
                 && match properties {
                     Some(properties) => items.iter().all(|(key, item)| {
                         properties
                             .get(key)
-                            .is_some_and(|property| accepts(property, item))
+                            .map_or(allow_additional, |property| accepts(property, item))
                     }),
                     None if schema.contains_key("anyOf") || schema.contains_key("oneOf") => true,
-                    None => items.is_empty(),
+                    None => allow_additional || items.is_empty(),
                 }
         }
         Value::Array(items) => {

@@ -20,3 +20,12 @@ condition = "AND"
 paths = ['''^rust-whatsapp/Cargo\.lock$''']
 regexTarget = "match"
 regexes = ['''libcrux-secrets",\s*"libcrux-sha3''']
+
+# SHA-256 of the test key thumbprint, method, example URL and proof ID.
+[[allowlists]]
+description = "Fixed DPoP replay digest in the compatibility assertion"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^rust-sync/src/oauth_dpop\.rs$''']
+regexTarget = "line"
+regexes = ['''^\s*assert_eq!\(proof\.key, "KGaRq5jWeoQdfv6Ep0_atnPHYB2dXt2TbanvZDrvoV0"\);\s*$''']

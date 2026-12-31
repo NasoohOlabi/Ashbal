@@ -2,6 +2,7 @@
 //! Authorization and the existing domain writers still run in the same transaction.
 use crate::{access::Grant, auth_profile, ledger, writes::Error};
 use axum::http::HeaderMap;
+use sanad_core::{sync, wire};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
@@ -76,7 +77,7 @@ pub(super) async fn replay(
     let base = header("x-edit-base");
     // The existing sync receipt table holds only an operation ID and a
     // fingerprint. Separate the namespaces even for identical JSON values.
-    let fingerprint = json!([
+    let input_for_receipt = json!([
         "ashbal.workspace.v1",
         subject,
         scope,
@@ -86,24 +87,25 @@ pub(super) async fn replay(
         time
     ])
     .to_string();
-    let inserted = tx
-        .execute(
-            "INSERT INTO grade_sync_receipts(request_id,fingerprint)
-         VALUES ($1::text::uuid,encode(sha256(convert_to($2,'UTF8')),'hex'))
-         ON CONFLICT (request_id) DO NOTHING",
-            &[&id, &fingerprint],
-        )
-        .await
-        // A concurrent retry may have committed between the repeatable-read
-        // snapshot and this insert. Let the client try the same ID again.
-        .map_err(|error| Error::Other(error.into()))?;
+    let fingerprint = wire::receipt_fingerprint(&input_for_receipt);
+    let inserted = sync::insert_receipt(
+        tx,
+        "INSERT INTO grade_sync_receipts(request_id,fingerprint)
+         VALUES ($1::text::uuid,$2) ON CONFLICT (request_id) DO NOTHING",
+        id,
+        &fingerprint,
+    )
+    .await
+    // A concurrent retry may have committed between the repeatable-read
+    // snapshot and this insert. Let the client try the same ID again.
+    .map_err(|error| Error::Other(error.into()))?;
     if inserted == 0 {
         // The receipt and the application rows commit in one transaction.
         // Return its original revision even if the first response was lost.
         let row = tx
             .query_opt(
                 "SELECT xmin::text FROM grade_sync_receipts WHERE request_id=$1::text::uuid
-           AND fingerprint=encode(sha256(convert_to($2,'UTF8')),'hex')",
+           AND fingerprint=$2",
                 &[&id, &fingerprint],
             )
             .await?
@@ -145,7 +147,7 @@ pub(super) async fn replay(
     if path == "/api/admin/enrollments/materials" && input["received"] == true {
         let day = scope["receivedOn"]
             .as_str()
-            .filter(|s| ledger::date(s))
+            .filter(|s| wire::date(s))
             .ok_or(Error::Invalid)?;
         tx.query_one("SELECT set_config('ashbal.received_on',$1,true)", &[&day])
             .await?;
@@ -167,10 +169,7 @@ pub(super) async fn replay(
             .as_str()
             .filter(|s| ledger::valid_uuid(s))
             .ok_or(Error::Invalid)?;
-        let revisions = base.split(',').collect::<Vec<_>>();
-        if revisions.len() != ids.len() || revisions.iter().any(|v| v.parse::<u64>().is_err()) {
-            return Err(Error::Invalid);
-        }
+        let revisions = sync::parse_revisions(base, ids.len()).ok_or(Error::Invalid)?;
         let stale: bool = tx
             .query_one(
                 "SELECT EXISTS(

@@ -8,6 +8,7 @@ import {
   type StudentTrashAction,
 } from '../shared/studentTrash'
 import { NeonRequestError, request } from './neon'
+import { studentDisplayName } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
@@ -30,14 +31,12 @@ type ChangeTrash = (action: StudentTrashAction) => Promise<void>
 export function ConfirmStudentTrash({
   action,
   studentName,
-  nameQualifier,
   disabled,
   changeTrash,
   onConfirmed,
 }: {
   action: StudentTrashAction
   studentName: string
-  nameQualifier?: string | null
   disabled?: boolean
   changeTrash: ChangeTrash
   onConfirmed: () => void
@@ -81,7 +80,8 @@ export function ConfirmStudentTrash({
       : ar
         ? 'سينتقل الطالب إلى قائمة الطلاب المحذوفين مع الاحتفاظ بسجلاته السابقة.'
         : 'The student will move to Deleted students. Their previous records will be kept.'
-  const allowed = !disabled && !busy && (restore || typedName === action.name)
+  const allowed =
+    !disabled && !busy && (restore || typedName === studentName || typedName === action.name)
   const Icon = restore ? ArchiveRestore : Trash2
   return (
     <AlertDialog.Root
@@ -113,12 +113,6 @@ export function ConfirmStudentTrash({
             <strong>
               <bdi>{studentName}</bdi>
             </strong>
-            {nameQualifier && (
-              <>
-                {' '}
-                · <bdi>{nameQualifier}</bdi>
-              </>
-            )}
             {action.kind !== 'delete' && (
               <>
                 {' '}
@@ -140,7 +134,7 @@ export function ConfirmStudentTrash({
               setBusy(true)
               setError('')
               try {
-                await changeTrash(restore ? action : { ...action, name: typedName })
+                await changeTrash(action)
                 setOpen(false)
                 onConfirmed()
               } catch (cause) {
@@ -289,10 +283,11 @@ export function StudentTrash({
             <tbody>
               {load.students.map((student) => {
                 const { studentId, name, deletedAt, canPurge } = student
+                const displayName = studentDisplayName(student)
                 return (
                   <tr key={`${studentId}:${deletedAt}`}>
                     <td data-label={t('Student')}>
-                      <bdi>{name}</bdi>
+                      <bdi>{displayName}</bdi>
                     </td>
                     <td data-label={deletedLabel}>
                       <time dateTime={deletedAt}>
@@ -303,13 +298,13 @@ export function StudentTrash({
                       <div className="flex flex-wrap items-center gap-1">
                         <ConfirmStudentTrash
                           action={{ kind: 'restore', studentId, deletedAt }}
-                          studentName={name}
+                          studentName={displayName}
                           changeTrash={changeTrash}
                           onConfirmed={() => removeFromList(student)}
                         />
                         <ConfirmStudentTrash
                           action={{ kind: 'purge', studentId, deletedAt, name }}
-                          studentName={name}
+                          studentName={displayName}
                           disabled={!canPurge}
                           changeTrash={changeTrash}
                           onConfirmed={() => removeFromList(student)}

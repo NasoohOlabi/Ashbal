@@ -99,7 +99,7 @@ integration(title, { timeout: 30_000 }, async () => {
             Origin: 'https://app.example',
             'content-type': 'application/json',
           },
-          body: body ? JSON.stringify(body) : undefined,
+          ...(body ? { body: JSON.stringify(body) } : {}),
         }),
       )
     const before = neonAdminBoardSchema.parse(await (await call()).json())
@@ -184,7 +184,7 @@ integration(title, { timeout: 30_000 }, async () => {
     ).toBe(0)
     const backup = z
       .object({
-        version: z.literal(28),
+        version: z.literal(29),
         tables: z.array(
           z.object({
             name: z.string(),
@@ -323,7 +323,7 @@ integration(title, { timeout: 30_000 }, async () => {
           student,
         ])
       ).rows[0],
-    ).toEqual({ whatsapp: null, location: null, birth_year: null })
+    ).toEqual({ whatsapp: contact.otherPhone, location: null, birth_year: null })
     const readNotebook = () =>
       handler(
         new Request('https://app.example/api/notebook', {

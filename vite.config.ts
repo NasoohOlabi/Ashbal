@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { loadSite, siteAssets } from './scripts/site.ts'
 import { siteDescription } from './shared/site.ts'
-import { appViewQueryKeys } from './src/appViewQueryKeys.ts'
+import { bundleServiceWorker, serviceWorkerSource } from './scripts/service-worker.ts'
 
 const legacyIcons = new Set([
   'favicon.ico',
@@ -87,9 +87,9 @@ function pwa(): Plugin {
     name: 'pwa-service-worker',
     enforce: 'post',
     apply: 'build',
-    generateBundle(_options, bundle) {
+    async generateBundle(_options, bundle) {
       const files = publicAssets('public').sort()
-      const worker = readFileSync('src/serviceWorker.js', 'utf8')
+      const worker = await bundleServiceWorker()
       const hash = createHash('sha256').update(worker)
       for (const file of files) hash.update(file).update(readFileSync(join('public', file)))
       for (const [name, output] of Object.entries(bundle).sort(([a], [b]) => a.localeCompare(b))) {
@@ -106,15 +106,7 @@ function pwa(): Plugin {
           `  <meta name="ashbal-pwa-build" content="${version}" />\n  </head>`,
         )
       }
-      const source = `
-const scope = new URL(self.registration.scope)
-const prefix = 'ashbal-' + encodeURIComponent(scope.pathname) + '-'
-const cacheName = prefix + ${JSON.stringify(version)}
-const urls = ${JSON.stringify(files)}.map((file) => new URL(file, scope).href)
-const index = new URL('index.html', scope).href
-const appNavigationKeys = new Set(${JSON.stringify(appViewQueryKeys)})
-${worker}
-`
+      const source = serviceWorkerSource(worker, version, files)
       this.emitFile({ type: 'asset', fileName: 'sw.js', source })
     },
   }

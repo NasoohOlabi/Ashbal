@@ -394,7 +394,7 @@ test('getNotebookView uses delta bases across full reads, focused alternation, 3
       ),
     )
     await expect(staleDelta).rejects.toMatchObject({ status: 409 })
-    expect(await staleDelta.catch((error) => error)).toBeInstanceOf(NeonRequestError)
+    expect(await staleDelta.catch((error) => error)).not.toBeInstanceOf(NeonRequestError)
 
     handler = () =>
       Response.json(makeSnapshot([e1]), {

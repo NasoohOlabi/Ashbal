@@ -183,6 +183,12 @@ impl Message {
         message
     }
 
+    pub(super) fn proposal(text: &str, html: Option<&str>, language: Language) -> Self {
+        let mut message = Self::answer(text, html, language);
+        message.kind = Kind::Proposal;
+        message
+    }
+
     fn json(&self, at: &str) -> Value {
         let mut object = json!({"kind": self.kind, "text": self.text, "at": at});
         if let Some(html) = &self.html {

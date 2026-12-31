@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { localGrant, rememberPeerGrant } from '../offlineAccess'
+import { sessionFetch } from '../sessionFetch'
 import { identityCacheKey, identityDatabase, identityStore, withIdentityScope } from './purge'
 
 const validityMs = 4 * 60 * 60 * 1000
@@ -95,11 +96,13 @@ export type Identity = {
   claims: Claims
   issuer: string
   certificate: Certificate
-  directory?: {
-    issuedAt: number
-    members: ReadonlySet<string>
-    signed?: z.infer<typeof signedDirectorySchema>
-  }
+  directory?:
+    | {
+        issuedAt: number
+        members: ReadonlySet<string>
+        signed?: z.infer<typeof signedDirectorySchema> | undefined
+      }
+    | undefined
   sign: (text: string) => Promise<string>
 }
 type Directory = NonNullable<Identity['directory']>
@@ -459,14 +462,12 @@ async function requestAuthorization(scope: IdentityScope, key: string) {
   const body = station ? { key, pairingId: scope.pairingId, date: scope.date } : { key }
   const signal = AbortSignal.timeout(8000)
   try {
-    const response = await fetch(
+    const response = await sessionFetch(
       station ? '/attendance-station/peers/authorize' : '/api/peers/authorize',
       {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
-        credentials: 'same-origin',
-        mode: 'same-origin',
         cache: 'no-store',
         redirect: 'manual',
         signal,

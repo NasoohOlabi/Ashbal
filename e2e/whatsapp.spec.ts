@@ -4,6 +4,70 @@ import { mockSiteMessages } from './siteMessagesFixture'
 test.use({ trace: 'off' })
 for (const lang of ['en', 'ar'] as const) {
   test(
+    'primary contact requires permission before sending ' + lang,
+    { tag: '@offline' },
+    async ({ page, context }) => {
+      const ar = lang === 'ar'
+      const { learner } = await mockSiteMessages(page, lang)
+      const course = '00000000-0000-4000-8000-000000000033'
+      await page.route('**/api/messages/whatsapp', (route) =>
+        route.fulfill({
+          json: {
+            course,
+            courses: [{ id: course, name: 'Winter' }],
+            activity: [],
+            absent: [learner.peerId],
+            people: [
+              {
+                studentId: learner.peerId,
+                name: learner.peerName,
+                roster: 'Al Fajr',
+                groupId: null,
+                groupName: '',
+                contacts: [
+                  {
+                    field: 'primary',
+                    relationship: 'mother',
+                    phone: '+12025550123',
+                    language: lang,
+                    shared: false,
+                    blocked: false,
+                    revision: course,
+                    purposes: [],
+                  },
+                  {
+                    field: 'father',
+                    relationship: 'father',
+                    phone: '+12025550124',
+                    language: lang,
+                    shared: false,
+                    blocked: false,
+                    revision: course,
+                    purposes: ['absence'],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      )
+      await page.goto('/?page=app&view=messages')
+      await page.getByRole('button', { name: ar ? 'واتساب' : 'WhatsApp', exact: true }).click()
+      const ui = page.locator('.outreach')
+      await ui.getByText(ar ? 'مراجعة الغياب' : 'Review absences', { exact: true }).click()
+      await ui.getByText(learner.peerName, { exact: true }).click()
+      await expect(
+        ui.getByRole('button', { name: /Mother.*Primary|الأم.*الأساسي/ }),
+      ).toHaveAttribute('aria-pressed', 'true')
+      await expect(ui.getByText(ar ? 'يحتاج إلى مراجعة' : 'Needs review')).toBeVisible()
+      await expect(ui.getByText(ar ? 'نسخ الرسالة للإرسال' : 'Copy message to send')).toHaveCount(0)
+      await ui.getByRole('button', { name: /Father|الأب/ }).click()
+      await expect(ui.getByText(ar ? 'نسخ الرسالة للإرسال' : 'Copy message to send')).toBeVisible()
+      await context.setOffline(true)
+      await expect(ui).toHaveCount(0)
+    },
+  )
+  test(
     'Switch courses inside WhatsApp Community ' + lang,
     { tag: ['@landscape', '@offline'] },
     async ({ page, context }) => {
@@ -378,8 +442,21 @@ for (const lang of ['en', 'ar'] as const) {
                   groupName: '',
                   contacts: [
                     {
-                      field: 'mother',
+                      field: 'primary',
+                      relationship: 'mother',
+                      label: null,
                       phone: '+12025550123',
+                      language: lang,
+                      shared: false,
+                      blocked: false,
+                      revision: course,
+                      purposes: ['absence'],
+                    },
+                    {
+                      field: 'unspecified',
+                      relationship: 'unspecified',
+                      label: null,
+                      phone: '+12025550124',
                       language: lang,
                       shared: false,
                       blocked: false,
@@ -412,8 +489,18 @@ for (const lang of ['en', 'ar'] as const) {
       await expect(ui.getByText(ar ? 'المجتمع' : 'Community', { exact: true })).toHaveCount(0)
       await ui.getByText(ar ? 'مراجعة الغياب' : 'Review absences', { exact: true }).click()
       await ui.getByText(learner.peerName, { exact: true }).click()
+      await expect(
+        ui.getByRole('button', { name: /Mother.*Primary|الأم.*الأساسي/ }),
+      ).toHaveAttribute('aria-pressed', 'true')
       await expect(ui.locator('textarea')).toContainText(learner.peerName)
       await info.attach('recipient', {
+        body: await page.screenshot({ scale: 'css' }),
+        contentType: 'image/png',
+      })
+      await ui
+        .getByText(ar ? 'نسخ الرسالة للإرسال' : 'Copy message to send')
+        .evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      await info.attach('recipient-actions', {
         body: await page.screenshot({ scale: 'css' }),
         contentType: 'image/png',
       })

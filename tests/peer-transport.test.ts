@@ -595,9 +595,9 @@ test.each([
   iceChanged?.()
   connectionChanged?.()
   channelError?.()
+  // Saved callbacks can still run after close; they must not report late ICE events.
   expect(readMetrics()).toEqual({
     [reason]: 1,
-    ...(state === 'connected' && { iceConnected: 1 }),
     ...(state === 'disconnected' && { iceInterrupted: 1 }),
   })
   expect(host.phase).toHaveBeenLastCalledWith(1, 'failed')

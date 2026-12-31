@@ -16,3 +16,20 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 
 [profile.dev]
 debug = 0
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+cloned_instead_of_copied = "deny"
+dbg_macro = "deny"
+explicit_iter_loop = "deny"
+implicit_clone = "deny"
+inefficient_to_string = "deny"
+manual_let_else = "deny"
+mem_forget = "deny"
+print_stdout = "deny"
+redundant_clone = "deny"
+todo = "deny"
+unimplemented = "deny"

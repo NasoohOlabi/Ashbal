@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
-    body::to_bytes,
+    body::{Bytes, to_bytes},
     extract::{Query, Request, State, rejection::QueryRejection},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
@@ -10,6 +10,10 @@ use axum::{
     routing::{get, post},
 };
 use deadpool_postgres::Pool;
+use sanad_core::messaging::{
+    Cursor, DirectMessage, DirectPair, DirectSend, HISTORY_RECHECK, HISTORY_WAIT,
+    MAX_DIRECT_BYTES as BODY_LIMIT, MessageError, PAGE_SIZE, PRIVATE_CACHE_CONTROL, message_id,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, timeout};
@@ -19,13 +23,10 @@ use crate::{ledger, session_identity};
 
 mod managed;
 mod outreach;
+mod push;
 #[cfg(test)]
 mod tests;
 
-const PAGE_SIZE: usize = 50;
-const HISTORY_WAIT: Duration = Duration::from_secs(20);
-const HISTORY_RECHECK: Duration = Duration::from_secs(2);
-const BODY_LIMIT: usize = 32 * 1024;
 const MESSAGE_COLUMNS: &str = r#"id::text, sequence, author_subject::text, body,
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at"#;
 const CURRENT_SENDER_NAME: &str = r#"COALESCE((SELECT NULLIF(u.name, '') FROM neon_auth."user" u
@@ -36,14 +37,21 @@ struct AppState {
     pool: Pool,
     origin: String,
     secret: Arc<str>,
+    push: Option<Arc<push::Delivery>>,
 }
 
 pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
+    let push = push::start(&pool, &origin);
     let app = AppState {
         pool,
         origin,
         secret,
+        push,
     };
+    routes(app)
+}
+
+fn routes(app: AppState) -> Router {
     Router::new()
         .merge(managed::routes(app.clone()))
         .route("/api/messages/whatsapp", post(outreach::handle))
@@ -52,6 +60,10 @@ pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
         .route("/api/messages/direct/room", get(room))
         .route("/api/messages/direct/history", get(history))
         .route("/api/messages/direct/send", post(send))
+        .route(
+            "/api/messages/direct/push",
+            get(push::config).post(push::subscription),
+        )
         .layer(middleware::from_fn(private_response))
         .with_state(app)
 }
@@ -60,7 +72,7 @@ async fn private_response(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     response.headers_mut().insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
+        HeaderValue::from_static(PRIVATE_CACHE_CONTROL),
     );
     response
 }
@@ -90,6 +102,19 @@ impl IntoResponse for Problem {
             Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "Messaging unavailable"),
         };
         (status, Json(json!({ "error": error }))).into_response()
+    }
+}
+
+impl From<MessageError> for Problem {
+    fn from(error: MessageError) -> Self {
+        match error {
+            MessageError::Invalid => Self::Invalid,
+            MessageError::Unauthorized => Self::Unauthorized,
+            MessageError::Forbidden => Self::Forbidden,
+            MessageError::Conflict => Self::Conflict,
+            MessageError::TooLarge => Self::TooLarge,
+            MessageError::Unavailable => Self::Unavailable,
+        }
     }
 }
 
@@ -197,11 +222,8 @@ impl Room {
     }
 }
 
-fn uuid(mut value: String) -> Result<String, Problem> {
-    value.make_ascii_lowercase();
-    ledger::valid_uuid(&value)
-        .then_some(value)
-        .ok_or(Problem::Invalid)
+fn uuid(value: String) -> Result<String, Problem> {
+    message_id(&value).map_err(Problem::from)
 }
 
 async fn snapshot(
@@ -318,20 +340,11 @@ async fn room(
     Ok(Json(json!({ "room": Room::from_row(&row, false) })))
 }
 
-#[derive(Clone, Copy)]
-enum Cursor {
-    Latest,
-    Before(i64),
-    After(i64),
-}
-
-impl Cursor {
-    fn query(self) -> (&'static str, &'static str, i64) {
-        match self {
-            Self::Latest => ("sequence > $4", "DESC", 0),
-            Self::Before(sequence) => ("sequence < $4", "DESC", sequence),
-            Self::After(sequence) => ("sequence > $4", "ASC", sequence),
-        }
+fn cursor_query(cursor: Cursor) -> (&'static str, &'static str, i64) {
+    match cursor {
+        Cursor::Latest => ("sequence > $4", "DESC", 0),
+        Cursor::Before(sequence) => ("sequence < $4", "DESC", sequence),
+        Cursor::After(sequence) => ("sequence > $4", "ASC", sequence),
     }
 }
 
@@ -346,44 +359,24 @@ struct HistoryQuery {
 
 impl HistoryQuery {
     fn cursor(&self) -> Result<(Cursor, bool), Problem> {
-        match (self.before, self.after, self.wait) {
-            (None, None, None) => Ok((Cursor::Latest, false)),
-            (Some(sequence), None, None) if sequence > 0 => Ok((Cursor::Before(sequence), false)),
-            (None, Some(sequence), wait @ (None | Some(1))) if sequence >= 0 => {
-                Ok((Cursor::After(sequence), wait.is_some()))
-            }
-            _ => Err(Problem::Invalid),
-        }
+        Cursor::parse(self.before, self.after, self.wait).map_err(Problem::from)
     }
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Message {
-    id: String,
-    sequence: i64,
-    body: String,
-    sender_name: String,
-    mine: bool,
-    created_at: String,
-}
-
-impl Message {
-    fn from_row(row: &Row, subject: &str) -> Self {
-        Self {
-            id: row.get("id"),
-            sequence: row.get("sequence"),
-            body: row.get("body"),
-            sender_name: row.get("sender_name"),
-            mine: row.get::<_, &str>("author_subject") == subject,
-            created_at: row.get("created_at"),
-        }
+fn message(row: &Row, subject: &str) -> DirectMessage {
+    DirectMessage {
+        id: row.get("id"),
+        sequence: row.get("sequence"),
+        body: row.get("body"),
+        sender_name: row.get("sender_name"),
+        mine: row.get::<_, &str>("author_subject") == subject,
+        created_at: row.get("created_at"),
     }
 }
 
 struct Page {
     room: RoomKey,
-    messages: Vec<Message>,
+    messages: Vec<DirectMessage>,
     has_more: bool,
 }
 
@@ -398,7 +391,7 @@ async fn read_page(
     let account = auth.authorize(&tx).await?;
     let row = require_room(&tx, auth, peer, !account.is_student).await?;
     let room = RoomKey::from_row(&row);
-    let (boundary, sort, sequence) = cursor.query();
+    let (boundary, sort, sequence) = cursor_query(cursor);
     let sql = format!(
         "SELECT {MESSAGE_COLUMNS}, {CURRENT_SENDER_NAME} FROM public.direct_messages
          WHERE staff_subject = $1::text::uuid AND peer_subject = $2::text::uuid
@@ -417,18 +410,15 @@ async fn read_page(
         )
         .await?;
     tx.commit().await?;
-    let mut messages: Vec<_> = rows
-        .iter()
-        .take(PAGE_SIZE)
-        .map(|row| Message::from_row(row, &auth.subject))
-        .collect();
-    if !matches!(cursor, Cursor::After(_)) {
-        messages.reverse();
-    }
+    let page = cursor.page(rows.iter());
     Ok(Page {
         room,
-        messages,
-        has_more: rows.len() > PAGE_SIZE,
+        messages: page
+            .messages
+            .into_iter()
+            .map(|row| message(row, &auth.subject))
+            .collect(),
+        has_more: page.has_more,
     })
 }
 
@@ -455,14 +445,6 @@ async fn history(
     Ok(Json(
         json!({ "messages": page.messages, "hasMore": page.has_more }),
     ))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SendMessage {
-    peer_id: String,
-    id: String,
-    body: String,
 }
 
 async fn lock_peer_access(tx: &Transaction<'_>, subject: &str, peer: &str) -> Result<(), Problem> {
@@ -492,8 +474,7 @@ async fn lock_peer_access(tx: &Transaction<'_>, subject: &str, peer: &str) -> Re
     Ok(())
 }
 
-async fn send(State(app): State<AppState>, request: Request) -> Result<Json<Value>, Problem> {
-    let auth = Auth::from_headers(&app, request.headers(), true)?;
+async fn json_bytes(request: Request) -> Result<Bytes, Problem> {
     let media = single_header(request.headers(), header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
@@ -504,27 +485,34 @@ async fn send(State(app): State<AppState>, request: Request) -> Result<Json<Valu
     if request.uri().query().is_some() {
         return Err(Problem::Invalid);
     }
-    let bytes = timeout(
+    timeout(
         Duration::from_secs(5),
         to_bytes(request.into_body(), BODY_LIMIT),
     )
     .await
     .map_err(|_| Problem::RequestTimeout)?
-    .map_err(|_| Problem::TooLarge)?;
-    let input: SendMessage = serde_json::from_slice(&bytes).map_err(|_| Problem::Invalid)?;
-    let peer = uuid(input.peer_id)?;
-    let id = uuid(input.id)?;
-    let body = ledger::js_trim(&input.body);
-    if !(1..=2000).contains(&body.chars().count()) || body.contains('\0') {
-        return Err(Problem::Invalid);
-    }
+    .map_err(|_| Problem::TooLarge)
+}
+
+async fn json_body<T: serde::de::DeserializeOwned>(request: Request) -> Result<T, Problem> {
+    serde_json::from_slice(&json_bytes(request).await?).map_err(|_| Problem::Invalid)
+}
+
+async fn send(State(app): State<AppState>, request: Request) -> Result<Json<Value>, Problem> {
+    let auth = Auth::from_headers(&app, request.headers(), true)?;
+    let DirectSend {
+        peer_id: peer,
+        id,
+        body,
+    } = DirectSend::parse(&json_bytes(request).await?)?;
     let mut client = app.pool.get().await?;
     let tx = client.transaction().await?;
     let account = auth.authorize(&tx).await?;
     let initial_room = require_room(&tx, &auth, &peer, !account.is_student).await?;
-    let mut subjects = [auth.subject.as_str(), peer.as_str()];
-    subjects.sort_unstable();
-    let key = format!("ashbal:direct-message:{}:{}", subjects[0], subjects[1]);
+    let key = format!(
+        "ashbal:{}",
+        DirectPair::new(&auth.subject, &peer)?.lock_key()
+    );
     // Serialize writes to a pair before allocating a sequence for incremental readers.
     tx.query_one(
         "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
@@ -589,7 +577,5 @@ async fn send(State(app): State<AppState>, request: Request) -> Result<Json<Valu
         }
     };
     tx.commit().await?;
-    Ok(Json(
-        json!({ "message": Message::from_row(&saved, &auth.subject) }),
-    ))
+    Ok(Json(json!({ "message": message(&saved, &auth.subject) })))
 }

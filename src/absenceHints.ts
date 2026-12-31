@@ -1,5 +1,29 @@
 ﻿import type { Attendance } from '../shared/ledger'
 
+export function absenceHintFormatter(today: string, language: string) {
+  const reference = Date.parse(today)
+  const day = 86_400_000
+  const weekday = new Intl.DateTimeFormat(language, { weekday: 'long', timeZone: 'UTC' })
+  const relative = new Intl.RelativeTimeFormat(language, { numeric: 'auto' })
+
+  const list = new Intl.ListFormat(language, { type: 'conjunction' })
+
+  return (dates: readonly string[]) => {
+    const times = dates.map(Date.parse)
+    if (times.length === 2 && times[0] === reference - 2 * day && times[1] === reference - day) {
+      return language === 'ar' ? 'آخر يومين' : 'the last two days'
+    }
+    return list.format(
+      times.map((time) => {
+        const offset = (time - reference) / day
+        if (offset === -2) return language === 'ar' ? 'أول أمس' : 'the day before yesterday'
+        if (offset >= -7 && offset <= -3) return weekday.format(time)
+        return relative.format(offset, 'day')
+      }),
+    )
+  }
+}
+
 export function absenceHints(records: readonly { value: Attendance }[], date: string) {
   const histories = new Map<string, Attendance[]>()
   for (const { value } of records) {

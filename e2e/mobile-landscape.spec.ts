@@ -17,6 +17,7 @@ import { verifyStudentTrash } from './studentTrashJourney'
 import { verifyStudentContacts } from './studentContactJourney'
 import { verifyCourseGroups } from './courseGroupJourney'
 import { verifyCoursePointsVisibility } from './coursePointsVisibilityJourney'
+import { verifyStudentPointsNavigation } from './studentPointsNavigationJourney'
 import { verifyOfflinePoints } from './offlinePointsJourney'
 import { verifyTeacherHome } from './teacherHomeJourney'
 import { mockDashboardAbsences, sharedAbsenceNames } from './dashboardAbsencesFixture'
@@ -125,6 +126,9 @@ for (const language of ['en', 'ar'] as const) {
   test(`course Points visibility in ${language}`, { tag: '@landscape' }, async ({ page }, info) =>
     verifyCoursePointsVisibility(page, info, language),
   )
+  test(`student Points navigation in ${language}`, { tag: '@landscape' }, async ({ page }, info) =>
+    verifyStudentPointsNavigation(page, info, language),
+  )
   test(
     `course groups on student pages in ${language}`,
     { tag: '@landscape' },
@@ -148,6 +152,13 @@ for (const language of ['en', 'ar'] as const) {
       })
       await touchTarget(newChat)
       await touchTarget(history)
+      // The site fixture has no push key. Keep manual settings reachable without a prompt.
+      await touchTarget(
+        page.getByRole('button', { name: t('Message notifications', 'إشعارات الرسائل') }),
+      )
+      await expect(
+        page.getByRole('button', { name: t('Never ask again', 'لا تسألني مرة أخرى') }),
+      ).toHaveCount(0)
       await capture(page, testInfo, `messages-${language}`)
       const attendance = page.getByRole('button', { name: t('Attendance', 'الحضور'), exact: true })
       await attendance.tap()
@@ -185,7 +196,16 @@ for (const language of ['en', 'ar'] as const) {
       await touchTarget(peer)
       await capture(page, testInfo, `message-contacts-${language}`)
       await peer.tap()
-      await expect(page.getByRole('log')).toContainText(fixture.message.body)
+      const transcript = page.getByRole('log')
+      const received = transcript.getByRole('button', { name: fixture.message.body, exact: true })
+      await touchTarget(received)
+      const timestamp = transcript.locator('time')
+      await expect(timestamp).toHaveCount(0)
+      await received.tap()
+      await expect(timestamp).toHaveAttribute('datetime', fixture.message.createdAt)
+      await expect(timestamp).toBeInViewport({ ratio: 1 })
+      await received.tap()
+      await expect(timestamp).toHaveCount(0)
       const send = page.getByRole('button', { name: t('Send message', 'إرسال الرسالة') })
       const message = page.getByRole('textbox', { name: t('Your message', 'رسالتك') })
       await checkChatKeyboard(page, message, send, ar)

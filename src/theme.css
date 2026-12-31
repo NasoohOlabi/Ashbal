@@ -70,7 +70,7 @@
 :root[data-theme='dark'] .table-control-popup,
 :root[data-theme='dark'] .sort-help-popover,
 :root[data-theme='dark'] .dashboard-actions,
-:root[data-theme='dark'] input:not([type='checkbox']),
+:root[data-theme='dark'] input:not([type='checkbox'], [type='range']),
 :root[data-theme='dark'] select,
 :root[data-theme='dark'] textarea,
 :root[data-theme='dark'] .secondary,
@@ -235,7 +235,7 @@
   color: white;
 }
 
-:root[data-theme='dark'] input:not([type='checkbox']),
+:root[data-theme='dark'] input:not([type='checkbox'], [type='range']),
 :root[data-theme='dark'] select,
 :root[data-theme='dark'] textarea,
 :root[data-theme='dark'] .home-tool-actions button {

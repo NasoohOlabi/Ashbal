@@ -34,7 +34,9 @@ import {
   type PointWrite,
 } from './pointsQueue'
 import { openChildView, replaceWorkspaceView, setQuery, today, useQueryState } from './queryState'
+import { HomeworkReports } from './homework/StaffHomework'
 import { PointsRecords } from './PointsRecords'
+import { PointsTabList } from './PointsTabList'
 import { pointsTabs as tabs } from './pointsTabs'
 import { PendingPointEntries } from './PendingPointEntries'
 import { SurahPicker } from './SurahPicker'
@@ -48,8 +50,7 @@ import { useStudentSearchLearning } from './useStudentSearchLearning'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
-import { WorkspaceSectionTabList } from './WorkspaceSections'
-import { TeacherStudentScope } from './TeacherStudentScope'
+import { StudentScopeRow, TeacherStudentScope } from './TeacherStudentScope'
 import './points.css'
 
 const optionsSchema = z.object({
@@ -131,12 +132,13 @@ function Choice({
   const [cursor, setCursor] = useState<number | null>(null)
   const activeOption = useRef<HTMLLIElement>(null)
   const query = text ?? ''
+  const displayName = studentRank ? studentDisplayName : (person: Person) => person.name
   const learning = useStudentSearchLearning(
     studentSearchScope ?? '',
     studentSearchScope && open ? query : '',
   )
   const matches = (
-    studentRank ? studentRank(query, learning.preference) : rankStudents(people, query)
+    studentRank ? studentRank(query, learning.preference) : rankStudents(people, query, displayName)
   ).slice(0, 30)
   if (selected && text === null && !matches.some((person) => person.id === value))
     matches.unshift(selected)
@@ -234,7 +236,7 @@ function Choice({
         aria-activedescendant={activeId ? `${id}-${activeId}` : undefined}
         autoComplete="off"
         placeholder={placeholder}
-        value={selected ? studentDisplayName(selected) : (text ?? '')}
+        value={selected ? displayName(selected) : (text ?? '')}
         onFocus={(event) => {
           setCursor(null)
           setOpen(true)
@@ -265,7 +267,7 @@ function Choice({
                 next(person.id)
               }}
             >
-              {studentDisplayName(person)}
+              {displayName(person)}
             </li>
           ))}
         </ul>
@@ -283,7 +285,6 @@ export function Points({
   canWrite,
   offline,
   course,
-  pointsDisabledCourses,
   back,
   teacherId,
   administrator,
@@ -296,7 +297,6 @@ export function Points({
   canWrite: boolean
   offline: boolean
   course: string
-  pointsDisabledCourses: ReadonlySet<string>
   back?: WorkspaceBack
   teacherId?: string
   administrator?: Person
@@ -318,7 +318,6 @@ export function Points({
   const [student, setStudent] = useState('')
   const [manualTeacher, setManualTeacher] = useState('')
   const [pageTeacher, setPageTeacher] = useState<string | null>(null)
-  const [courseCredit, setCourseCredit] = useState<string | null>(null)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState<string | null>('')
   const [entryMode, setEntryMode] = useState<'pages' | 'surah'>('pages')
@@ -336,10 +335,21 @@ export function Points({
   const [mark, setMark] = useState('')
   const [date, setDate] = useState(today)
   const [busy, setBusy] = useState(false)
-  const students = options?.students
+  const credits = useMemo(
+    () =>
+      new Map(
+        options?.enrollments
+          .filter((entry) => entry.courseId === course)
+          .map((entry) => [entry.studentId, entry.id]),
+      ),
+    [course, options],
+  )
   const availableStudents = useMemo(
-    () => (mine ? students?.filter((item) => item.teacherId === teacherId) : students),
-    [mine, students, teacherId],
+    () =>
+      options?.students.filter(
+        (item) => credits.has(item.id) && (!mine || item.teacherId === teacherId),
+      ),
+    [mine, options, credits, teacherId],
   )
   const studentRank = useMemo(() => {
     const byId = new Map(roster.map((student) => [student.studentId, student]))
@@ -432,12 +442,7 @@ export function Points({
     ? tr('Choose a surah to see its pages.', 'اختر سورة لعرض صفحاتها.')
     : tr('For one page, leave the end blank.', 'لحفظ صفحة واحدة، اترك النهاية فارغة.')
   const rangeIsEmpty = isSurah ? surahNumber === null : !from.trim() && !to?.trim()
-  const eligibleEnrollments = options?.enrollments.filter(
-    (entry) => entry.studentId === student && !pointsDisabledCourses.has(entry.courseId),
-  )
-  const enrollmentId = eligibleEnrollments?.find((entry) =>
-    isPages || courseCredit === null ? entry.courseId === course : entry.id === courseCredit,
-  )?.id
+  const enrollmentId = credits.get(student)
   useEffect(() => {
     if (pointsAction !== 'add' || !canWrite || offline) return
     const abort = new AbortController()
@@ -527,7 +532,6 @@ export function Points({
     setStudent('')
     setPageTeacher(null)
     setManualTeacher('')
-    setCourseCredit(null)
     setFrom('')
     setTo('')
     setSurahNumber(null)
@@ -626,6 +630,7 @@ export function Points({
     const digits = pointDigits(points.trim())
     if (
       !selectedStudent ||
+      !enrollmentId ||
       !z.iso.date().safeParse(date).success ||
       (pointsView !== 'cst' && !teacher) ||
       (isPages && (!rangeFrom || !rangeTo || invalidVerse || invalidOrder)) ||
@@ -657,7 +662,7 @@ export function Points({
           fromPage: rangeFrom.firstPage,
           toPage: rangeTo.lastPage,
           memorizedOn: date,
-          enrollmentId: enrollmentId ?? null,
+          enrollmentId,
         },
       })
     else if (pointsView === 'manual')
@@ -670,7 +675,7 @@ export function Points({
           points: Number(digits),
           reason: reason.trim(),
           date,
-          ...(enrollmentId ? { enrollmentId } : {}),
+          enrollmentId,
         },
       })
     else if (pointsView === 'cst')
@@ -682,7 +687,7 @@ export function Points({
           sabr: sabr.trim(),
           mark: mark.trim(),
           date,
-          ...(enrollmentId ? { enrollmentId } : {}),
+          enrollmentId,
         },
       })
   }
@@ -692,6 +697,31 @@ export function Points({
       : pointsView === 'manual'
         ? tr('Add manual points', 'إضافة نقاط يدوية')
         : tr('Add CST', 'إضافة سبر أوقاف')
+  const createHomeworkLabel = tr('Create homework', 'إنشاء واجب')
+  const createHomework = administrator && canWrite && !offline && (
+    <Button
+      type="button"
+      className="primary icon-button"
+      aria-label={createHomeworkLabel}
+      title={createHomeworkLabel}
+      onClick={() =>
+        openChildView({
+          view: 'homework',
+          homeworkView: 'programs',
+          homeworkOccurrence: '',
+          homeworkGroup: '',
+          homeworkDate: '',
+          homeworkFrom: '',
+          course,
+          pointsView: '',
+          pointsAction: '',
+          student: '',
+        })
+      }
+    >
+      <Plus aria-hidden="true" />
+    </Button>
+  )
   function assignedTeacher(studentId: string) {
     const assigned = options?.students.find((item) => item.id === studentId)?.teacherId
     return options?.teachers.find((item) => item.id === assigned)?.id
@@ -708,19 +738,6 @@ export function Points({
         onChange={(event) => setDate(event.target.value)}
         onKeyDown={(event) => advance(event, () => submitRef.current?.focus())}
       />
-    </label>
-  )
-  const creditField = !!eligibleEnrollments?.length && (
-    <label>
-      {tr('Course credit', 'احتساب الدورة')}
-      <select value={enrollmentId ?? ''} onChange={(event) => setCourseCredit(event.target.value)}>
-        <option value="">{tr('Without a course', 'بلا دورة')}</option>
-        {eligibleEnrollments.map((entry) => (
-          <option key={entry.id} value={entry.id}>
-            {entry.courseName}
-          </option>
-        ))}
-      </select>
     </label>
   )
   const saveLabel = retryOnline ? tr('Retry save', 'إعادة الحفظ') : tr('Save', 'حفظ')
@@ -774,7 +791,9 @@ export function Points({
           title={pointsAction === 'add' ? addLabel : tr('Points', 'نقاط')}
           parent={back ? <WorkspaceBackButton {...back} /> : undefined}
           actions={
-            pointsAction !== 'add' && canWrite ? (
+            pointsView === 'homework' ? (
+              createHomework
+            ) : pointsAction !== 'add' && canWrite ? (
               <Button
                 type="button"
                 className="primary icon-button"
@@ -789,22 +808,20 @@ export function Points({
             ) : undefined
           }
         >
-          <WorkspaceSectionTabList label={tr('Points forms', 'نماذج النقاط')}>
-            {tabs.map((tab) => (
-              <Tabs.Tab key={tab.value} value={tab.value}>
-                {tr(tab.en, tab.ar)}
-              </Tabs.Tab>
-            ))}
-          </WorkspaceSectionTabList>
+          <StudentScopeRow
+            scope={
+              teacherId &&
+              pointsView !== 'homework' && (
+                <TeacherStudentScope
+                  value={studentScope}
+                  onChange={(scope) => setQuery({ studentScope: scope })}
+                />
+              )
+            }
+          >
+            <PointsTabList ar={language === 'ar'} label={tr('Points forms', 'نماذج النقاط')} />
+          </StudentScopeRow>
         </WorkspacePageHeader>
-        {teacherId && (
-          <div className="mb-4">
-            <TeacherStudentScope
-              value={studentScope}
-              onChange={(scope) => setQuery({ studentScope: scope })}
-            />
-          </div>
-        )}
         {canWrite && (!queue || queue.length > 0) && (
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <p role="status">
@@ -841,18 +858,32 @@ export function Points({
             )}
           </div>
         )}
-        {canWrite && pointsAction !== 'add' && queue && queue.length > 0 && (
-          <PendingPointEntries
-            entries={queue}
-            kind={pointsView}
-            course={course}
-            teacherId={mine ? teacherId : undefined}
-            roster={roster}
-            enrollments={enrollments}
-          />
-        )}
+        {canWrite &&
+          pointsAction !== 'add' &&
+          pointsView !== 'homework' &&
+          queue &&
+          queue.length > 0 && (
+            <PendingPointEntries
+              entries={queue}
+              kind={pointsView}
+              course={course}
+              teacherId={mine ? teacherId : undefined}
+              roster={roster}
+              enrollments={enrollments}
+            />
+          )}
         <Tabs.Panel value={pointsView}>
-          {pointsAction !== 'add' ? (
+          {pointsView === 'homework' ? (
+            offline ? (
+              <p role="status">
+                {tr('Connect to open homework.', 'اتصل بالإنترنت لفتح الواجبات.')}
+              </p>
+            ) : (
+              <div className="homework">
+                <HomeworkReports key={course} userId={userId} course={course} canWrite={canWrite} />
+              </div>
+            )
+          ) : pointsAction !== 'add' ? (
             <PointsRecords
               key={`${userId}:${pointsView}:${course}:${mine}`}
               kind={pointsView}
@@ -908,7 +939,6 @@ export function Points({
                     value={selectedStudent?.id ?? ''}
                     onChoose={(id) => {
                       setStudent(id)
-                      setCourseCredit(null)
                       if (isPages) {
                         if ((student && student !== id) || !pageTeacher) setPageTeacher(null)
                         return
@@ -1045,12 +1075,7 @@ export function Points({
                       </label>
                     </>
                   )}
-                  {!isPages && (
-                    <>
-                      {dateField}
-                      {creditField}
-                    </>
-                  )}
+                  {!isPages && dateField}
                 </fieldset>
                 {isPages ? (
                   <div className="points-pages-footer">

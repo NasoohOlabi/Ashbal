@@ -41,7 +41,7 @@ pub(crate) async fn prepare(
     {
         return Err(Error::Invalid);
     }
-    let row=tx.query_opt("SELECT name FROM students WHERE id=$1::text::uuid AND active AND deleted_at IS NULL AND $2 IN (whatsapp, personal_phone, father_phone, mother_phone, other_phone)", &[&contact.student_id,&contact.phone]).await?.ok_or(Error::Conflict)?;
+    let row=tx.query_opt("SELECT name FROM students WHERE id=$1::text::uuid AND active AND deleted_at IS NULL AND $2 IN (whatsapp, personal_phone, father_phone, mother_phone, other_phone, unspecified_phone)", &[&contact.student_id,&contact.phone]).await?.ok_or(Error::Conflict)?;
     Ok((contact, row.get(0)))
 }
 

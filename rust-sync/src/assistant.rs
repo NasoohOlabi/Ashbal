@@ -197,6 +197,8 @@ enum Output {
     Approval {
         text: String,
         approval_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        html: Option<String>,
     },
     Report {
         base64: String,
@@ -701,11 +703,15 @@ fn prepare_reply(
             let mut random = [0; 32];
             SystemRandom::new().fill(&mut random).map_err(unavailable)?;
             let id = general_purpose::URL_SAFE_NO_PAD.encode(random);
-            let message = Message::display(Kind::Proposal, &text, language);
+            let html = html.filter(|fragment| {
+                draft.is_homework_proposal() && !fragment.is_empty() && fragment.len() <= HTML_LIMIT
+            });
+            let message = Message::proposal(&text, html.as_deref(), language);
             Ok((
                 Output::Approval {
                     text,
                     approval_id: id.clone(),
+                    html,
                 },
                 message,
                 Some((id, draft, slot)),

@@ -54,6 +54,7 @@ const assistantApprovalSchema = assistantSavedTurnSchema.extend({
   kind: z.literal('approval'),
   text: z.string().min(1),
   approvalId: z.string().min(1),
+  html: z.string().optional(),
 })
 const assistantReportSchema = assistantSavedTurnSchema.extend({
   kind: z.literal('report'),
@@ -81,6 +82,7 @@ const qualitySummarySchema = qualityCounts.extend({
 
 const assistantSelectionSchema = z.object({
   model: z.string().min(1),
+  fastMode: z.boolean().default(false),
   effort: z.string().min(1),
   mode: z.string().min(1),
 })

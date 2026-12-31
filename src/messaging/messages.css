@@ -32,11 +32,12 @@
 }
 
 .messages-list bdi {
+  justify-self: start;
   overflow-wrap: anywhere;
 }
 
 .messages-list span,
-.direct-chat-message-meta time {
+.direct-chat-message time {
   color: var(--assistant-muted);
   font-size: 0.8rem;
 }
@@ -62,7 +63,7 @@
 }
 
 /* Keep the room header and composer in view while the conversation scrolls. */
-.workspace:has(.direct-chat) {
+.messages-workspace:has(.direct-chat) {
   position: fixed;
   inset: 0;
   min-height: 0;
@@ -75,23 +76,23 @@
 }
 
 @media (width <= 700px) and ((orientation: portrait) or (height >= 480px) or (width < 500px)) {
-  .workspace:has(.direct-chat) {
+  .messages-workspace:has(.direct-chat) {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .workspace:has(.direct-chat) .workspace-rail {
+  .messages-workspace:has(.direct-chat) .workspace-rail {
     display: contents;
   }
 
-  .workspace:has(.direct-chat) .workspace-brand {
+  .messages-workspace:has(.direct-chat) .workspace-brand {
     padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px
       max(16px, env(safe-area-inset-left));
     background: var(--dark-navigation, var(--site-nav));
   }
 
-  .workspace:has(.direct-chat) .workspace-rail nav {
+  .messages-workspace:has(.direct-chat) .workspace-rail nav {
     position: static;
     grid-row: 3;
   }
@@ -131,7 +132,7 @@
   flex: 1;
   flex-direction: column;
   align-items: start;
-  gap: 14px;
+  gap: 8px;
   min-height: 0;
   padding-block: 8px;
   overflow: auto;
@@ -153,22 +154,38 @@
   color: var(--assistant-muted);
 }
 
-.direct-chat-message-meta {
+.direct-chat-message {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 0.5rem;
-  font-size: 0.85rem;
+  flex-direction: column;
+  align-items: start;
+  gap: 4px;
+  max-inline-size: 94%;
 }
 
-.chat-bubble[data-outgoing='true'] time {
-  color: inherit;
+.direct-chat-message:has(> [data-outgoing='true']) {
+  align-self: end;
+  align-items: end;
 }
 
-.direct-chat-log .chat-bubble p {
-  margin: 0.2rem 0 0;
-  white-space: pre-wrap;
+.direct-chat-message .chat-bubble {
+  min-inline-size: 44px;
+  max-inline-size: 100%;
+  padding: 10px 14px;
+}
+
+.direct-chat-message .chat-bubble:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -4px;
+}
+
+.direct-chat-message .chat-bubble span {
+  display: block;
   text-align: start;
+  white-space: pre-wrap;
+}
+
+.direct-chat-message time {
+  padding-inline: 8px;
 }
 
 .direct-chat-compose > p {
@@ -182,5 +199,50 @@
   }
   .direct-chat .workspace-page-title h1 {
     font-size: 1rem;
+  }
+}
+
+.notification-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.75rem;
+  max-inline-size: 58rem;
+  margin-block-start: 0.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--assistant-border);
+  border-radius: 1rem;
+  background: var(--assistant-soft);
+}
+
+.notification-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 0.5rem;
+  inline-size: min(100%, 17rem);
+  font-size: 0.875rem;
+}
+
+.notification-actions button {
+  min-block-size: 44px;
+  padding-inline: 0.5rem;
+  font-size: inherit;
+}
+
+.notification-actions button:last-child {
+  flex-basis: 100%;
+}
+
+@media (width < 760px) {
+  .notification-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 0.75rem 0.625rem 0;
+    row-gap: 0.5rem;
+  }
+
+  .notification-actions {
+    grid-column: 1 / -1;
+    justify-self: center;
   }
 }

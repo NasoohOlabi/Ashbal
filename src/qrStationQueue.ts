@@ -1,3 +1,4 @@
+import { runTransaction } from '@nasooholabi/sanad-core/indexeddb'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { notifyStationCapture } from './peers/capture'
@@ -55,56 +56,40 @@ const emptyQueue: Queue = {
 const storeName = 'station'
 const queueKey = 'queue'
 
-function openQueue(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('ashbal-qr-station', 1)
-    request.onupgradeneeded = () => request.result.createObjectStore(storeName)
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-}
-
 async function stationQueue(update?: (queue: Queue) => Queue): Promise<Queue> {
-  const db = await openQueue()
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = update
-        ? db.transaction(storeName, 'readwrite', { durability: 'strict' })
-        : db.transaction(storeName)
+  let retired: Scope | undefined
+  const next = await runTransaction<Queue>(
+    { name: 'ashbal-qr-station', version: 1, stores: [storeName] },
+    storeName,
+    update ? 'readwrite' : 'readonly',
+    (tx, done, fail) => {
       const store = tx.objectStore(storeName)
       const request = store.get(queueKey)
-      let next = emptyQueue
-      let retired: Scope | undefined
       request.onsuccess = () => {
-        const parsed = queueSchema.safeParse(request.result ?? emptyQueue)
-        if (!parsed.success) {
-          tx.abort()
-          return
-        }
-        const current = parsed.data
-        next = update?.(current) ?? current
-        if (next !== current) {
+        try {
+          const current = queueSchema.parse(request.result ?? emptyQueue)
+          const changed = update?.(current) ?? current
+          if (changed === current) return done(current)
           if (
             current.station &&
-            (!sameScope(current.station, next.station) ||
-              (current.station.enabled && !next.station?.enabled))
+            (!sameScope(current.station, changed.station) ||
+              (current.station.enabled && !changed.station?.enabled))
           ) {
             const { pairingId, date } = current.station
             retired = { pairingId, date }
           }
-          next = { ...next, revision: current.revision + 1 }
-          store.put(next, queueKey)
+          const committed = { ...changed, revision: current.revision + 1 }
+          store.put(committed, queueKey)
+          done(committed)
+        } catch (error) {
+          fail(error)
         }
       }
-      tx.oncomplete = () => {
-        if (retired) void purgeStationIdentity({ role: 'station', ...retired }).catch(() => {})
-        resolve(next)
-      }
-      tx.onabort = () => reject(tx.error ?? new Error('Station storage unavailable'))
-    })
-  } finally {
-    db.close()
-  }
+    },
+  )
+  // An aborted transaction must never retire a live station's identity.
+  if (retired) void purgeStationIdentity({ role: 'station', ...retired }).catch(() => {})
+  return next
 }
 
 function sameScope(left: Scope | null, right: Scope | null) {

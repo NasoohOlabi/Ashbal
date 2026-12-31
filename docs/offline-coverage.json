@@ -1,5 +1,22 @@
 [
   {
+    "reason": "Homework creation, reporting and review require a live account. Points hides Create homework while offline. Student drafts stay in current-page memory across in-app views and homework records are fetched again after reconnect.",
+    "tests": [
+      "homework.spec.ts :: @landscape student saves and corrects homework in en",
+      "homework.spec.ts :: @landscape student saves and corrects homework in ar"
+    ],
+    "cases": [
+      "homework.spec.ts :: @landscape administrator starts homework from empty Points in en",
+      "homework.spec.ts :: @landscape administrator starts homework from empty Points in ar",
+      "homework.spec.ts :: @landscape staff filters and sorts homework in en",
+      "homework.spec.ts :: @landscape staff filters and sorts homework in ar",
+      "homework.spec.ts :: @landscape staff reviews individual homework answers in en",
+      "homework.spec.ts :: @landscape staff reviews individual homework answers in ar",
+      "homework.spec.ts :: @landscape staff opens the activity bell and approves in en",
+      "homework.spec.ts :: @landscape staff opens the activity bell and approves in ar"
+    ]
+  },
+  {
     "reason": "WhatsApp membership, pairing and invitation links require a live admin session. Cached course rosters hide the WhatsApp control.",
     "tests": [
       "offline-contracts.spec.ts :: course administration can read the cached list and protects server-side writes"
@@ -29,6 +46,20 @@
       "assistant-model.spec.ts :: the editor is unavailable when the server has no environment selection",
       "assistant-model.spec.ts :: teacher sees neither admin assistant settings entry point",
       "assistant-model.spec.ts :: student sees neither admin assistant settings entry point"
+    ]
+  },
+  {
+    "reason": "The invitation requires a connected inbox. Disconnecting removes it and reconnecting respects the cooldown without subscribing or replaying a permission request.",
+    "tests": [
+      "message-notifications.spec.ts :: disconnecting hides the notification invitation without replaying it"
+    ],
+    "cases": [
+      "message-notifications.spec.ts :: enable directly from the en inbox",
+      "message-notifications.spec.ts :: enable directly from the ar inbox",
+      "message-notifications.spec.ts :: closing browser permission quietly dismisses the card",
+      "message-notifications.spec.ts :: snooze for a week, then opt out while keeping manual settings",
+      "message-notifications.spec.ts :: skip the invitation for denied permission",
+      "message-notifications.spec.ts :: skip the invitation for granted permission"
     ]
   },
   {
@@ -440,6 +471,10 @@
     "cases": [
       "neon.spec.ts :: Arabic authentication keeps mobile input semantics and localized feedback",
       "neon.spec.ts :: sign in, reload and switch teacher without mixing notebook data",
+      "pwa.spec.ts :: a saved account signs in with the app origin and no referrer",
+      "neon.spec.ts :: a late successful notebook read cannot restore the signed-out teacher",
+      "neon.spec.ts :: a delayed grant notice during the first account retry can recover",
+      "neon.spec.ts :: a local grant notice during the first account retry can recover",
       "neon.spec.ts :: session restoration shows a neutral placeholder until signed out",
       "neon.spec.ts :: Arabic session placeholder fits a narrow screen",
       "neon.spec.ts :: failed session check offers retry",
@@ -501,7 +536,10 @@
       "points.spec.ts :: selects and switches Points courses in English",
       "points.spec.ts :: records pages through the keyboard in Arabic",
       "points.spec.ts :: selects and switches Points courses in Arabic",
-      "points.spec.ts :: keeps Points usable when all courses are closed",
+      "page-ranges.spec.ts :: administrator records memorization with the correct course credit",
+      "page-ranges.spec.ts :: teacher records memorization with the correct course credit",
+      "points.spec.ts :: a teacher without courses cannot open aggregate records",
+      "points.spec.ts :: does not open unscoped Points when all courses are closed",
       "points.spec.ts :: prefills the signed-in teacher and allows another instructor when history fails",
       "points.spec.ts :: records manual points with exact retry and an Awqaf assessment with a blank mark",
       "points.spec.ts :: lists saved pages with pagination and back refreshes the records after saving",
@@ -567,14 +605,27 @@
     ]
   },
   {
-    "reason": "A prepared student can read their own cached attendance. The access replica removes the visible data following confirmed withdrawal.",
+    "reason": "Live enrollment updates and assignment reads need a connection. After an offline restart, the saved enrollment keeps Homework and Points visible together for an enabled course on Attendance, Messages and Profile. Changing accounts clears both tabs until the new enrollment resolves.",
     "tests": [
-      "table-pages.spec.ts :: student portal dates sort chronologically and combine course/status filters",
+      "role-replica.spec.ts :: warm attendance is scoped to the last grant and disappears on confirmed withdrawal"
+    ],
+    "cases": [
+      "course-points-visibility.spec.ts :: student Points navigation in en",
+      "course-points-visibility.spec.ts :: student Points navigation in ar",
+      "course-points-visibility.spec.ts :: student Points navigation waits for an enrolled course"
+    ]
+  },
+  {
+    "reason": "A prepared student can read their own cached attendance. Opening points from a cold start requires a connection. Loaded lists remain in memory during a disconnect and are cleared on course or account change. The access replica removes the visible data following confirmed withdrawal.",
+    "tests": [
+      "table-pages.spec.ts :: student portal calendar shows read-only attendance by month and day",
       "role-replica.spec.ts :: warm attendance is scoped to the last grant and disappears on confirmed withdrawal"
     ],
     "benchmark": ["student-portal"],
     "cases": [
-      "roles.spec.ts :: student sees only their attendance and loses it after access is denied"
+      "roles.spec.ts :: student sees only their attendance and loses it after access is denied",
+      "roles.spec.ts :: empty student overview in en",
+      "roles.spec.ts :: empty student overview in ar"
     ]
   },
   {
@@ -618,7 +669,8 @@
       "roster-crud.spec.ts :: teachers can view student photos without editing them",
       "roster-crud.spec.ts :: groups belong to their course (en)",
       "roster-crud.spec.ts :: groups belong to their course (ar)",
-      "student-names.spec.ts :: student creation preserves the draft and qualifies only colliding names"
+      "student-names.spec.ts :: student names follow Syrian order across the notebook (en) @landscape",
+      "student-names.spec.ts :: student names follow Syrian order across the notebook (ar) @landscape"
     ]
   },
   {
@@ -659,7 +711,7 @@
     "tests": [
       "table-pages.spec.ts :: compact roster opens by student name and sorts from its toolbar",
       "table-pages.spec.ts :: wide student details align profile fields, attendance and notes",
-      "table-pages.spec.ts :: student portal dates sort chronologically and combine course/status filters",
+      "table-pages.spec.ts :: student portal calendar shows read-only attendance by month and day",
       "table-controls.spec.ts :: table filtering preserves marks on hidden students",
       "table-pages.spec.ts :: course list controls share the heading row at the opposite edge"
     ],

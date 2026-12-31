@@ -1,3 +1,4 @@
+import { createPendingBatchGuard } from '@nasooholabi/sanad-core/sync'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { useLanguage } from './useLanguage'
 import { useWorkspaceToast } from './useWorkspaceToast'
@@ -24,6 +25,7 @@ import {
   apiUrl,
   getNotebook,
   getNotebookView,
+  isStaleAccountRead,
   savesNetworkData,
   type NotebookFocus,
   type NotebookView,
@@ -50,17 +52,20 @@ import {
   listPendingStudent,
   queueNotebookOperations,
   queueStudentOperation,
+  readCommittedOverlay,
   subscribeOfflineQueue,
   snapshotKey,
+  type CommittedNotebook,
 } from './offlineAttendanceStore'
 import { syncOfflineAttendance, syncOfflineStudent } from './offlineAttendanceSync'
+import { prepareOfflineQueues } from './offlineDatabase'
 import { offlineNotebook, overlayNotebook } from './offlineNotebookData'
 import { readCoursePreference } from './queryState'
 import { offlineAttendanceRecordSchema } from '../shared/offlineAttendance'
 import {
   offlineProfileOperationSchema,
   offlineStudentOperationSchema,
-  profileFields,
+  changedProfileFields,
 } from '../shared/offlineStudent'
 import { subscribeWorkspaceChanges } from './syncStream'
 import { useWorkspaceEdits } from './useWorkspaceEdits'
@@ -81,6 +86,14 @@ export type SaveStudentProfile = (
 const foreignPendingMessage =
   'A pending batch belongs to another account or an old link. Copy the pending batch from browser storage and contact your administrator to reconcile it before saving.'
 const pendingLock = 'halaqa-pending'
+function pendingGuard(key: string) {
+  return createPendingBatchGuard({
+    storage: localStorage,
+    key,
+    prefixes: ['halaqa-pending-v1:', 'halaqa-pending-neon:'],
+    parse: (value) => eventSchema.parse(value),
+  })
+}
 const locksUnavailableMessage =
   'This browser cannot safely coordinate saves between tabs. Use a current browser with Web Locks support.'
 
@@ -162,6 +175,8 @@ export function useLedger(
   const [offlineNeedsReview, setOfflineNeedsReview] = useState(false)
   const confirmed = useRef<NotebookView | undefined>(undefined)
   const persisted = useRef<NeonSnapshot | undefined>(undefined)
+  const committed = useRef<CommittedNotebook | undefined>(undefined)
+  const presentTapsAfter = useRef<Promise<void> | undefined>(undefined)
   const lastAppliedPendingEpoch = useRef<number | undefined>(undefined)
   const confirmedFocusKey = useRef<string | undefined>(undefined)
   const completeRead = useRef<{ controller: AbortController; timer: number } | undefined>(undefined)
@@ -246,10 +261,11 @@ export function useLedger(
   }, [key])
 
   const loadOffline = useCallback(
-    async (switchingView: boolean, signal: AbortSignal) => {
+    async (switchingView: boolean, signal: AbortSignal, appendKey?: string) => {
       const session = active.current
       const view = requestedFocus.current
       const initialBase = confirmed.current
+      const presentAfter = appendKey && offlineRef.current && presentTapsAfter.current
       const key = snapshotKey(neonUserId)
       const lease = offlineAccess()
       const grant = localGrant(neonUserId)
@@ -265,18 +281,27 @@ export function useLedger(
         epoch === pendingEpoch.current &&
         snapshotKey(neonUserId) === key &&
         (grant !== null || JSON.stringify(offlineAccess()) === JSON.stringify(lease))
-      const [views, attendance, students] = await Promise.all([
-        grant && enabled
-          ? getSavedViews(
-              neonUserId,
-              key,
-              view.value,
-              view.implicitCourse ? readCoursePreference(neonUserId) : undefined,
-            )
-          : null,
-        listPendingAttendance(neonUserId),
-        listPendingStudent(neonUserId),
-      ])
+      const baseToReuse =
+        appendKey === key && enabled && grant && view.value?.kind !== 'catalog'
+          ? committed.current
+          : undefined
+      const overlay = baseToReuse
+        ? await readCommittedOverlay(neonUserId, baseToReuse).catch(() => null)
+        : null
+      const [views, attendance, students] =
+        overlay ??
+        (await Promise.all([
+          grant && enabled
+            ? getSavedViews(
+                neonUserId,
+                key,
+                view.value,
+                view.implicitCourse ? readCoursePreference(neonUserId) : undefined,
+              )
+            : null,
+          listPendingAttendance(neonUserId),
+          listPendingStudent(neonUserId),
+        ]))
       if (!isCurrent()) return false
       setOfflinePendingCount(attendance.length + students.length)
       setOfflineNeedsReview([...attendance, ...students].some(({ outcome }) => outcome !== null))
@@ -287,7 +312,11 @@ export function useLedger(
       // A cold open of a saved session should not deserialize the entire
       // register and event log before the first attendance button works.
       let cached =
-        hasAccess && !saved ? await getStoredNotebook(key, views?.largeNotebook, signal) : null
+        overlay && baseToReuse
+          ? baseToReuse
+          : hasAccess && !saved
+            ? await getStoredNotebook(key, views?.largeNotebook, signal)
+            : null
       if (signal.aborted) return false
       if (
         !cached &&
@@ -315,18 +344,37 @@ export function useLedger(
         setOfflinePrepared(Boolean(cached || saved))
       }
       if (saved && useSaved) {
+        committed.current = undefined
         visibleScope.current = key
         applySnapshot(overlayNotebook(saved, attendance, students), {
           confirmation: saved,
           viewKey: view.key,
         })
       } else if (cached && useSaved) {
-        const local = offlineNotebook(cached, lease?.teacher ?? neon.teacher, attendance, students)
-        // Invitation profiles belong to the live response only.
-        visibleScope.current = key
-        applySnapshot(base ? { ...local, teacher: base.teacher } : local, {
-          confirmation: cached.notebook ?? null,
-        })
+        const restoredBase =
+          cached.notebook && cached.baseRevision && cached.baseRevision === views?.baseRevision
+            ? { key, notebook: cached.notebook, baseRevision: cached.baseRevision }
+            : undefined
+        committed.current = restoredBase
+        const publish = () => {
+          if (signal.aborted || !isCurrent() || committed.current !== restoredBase) return
+          const local = offlineNotebook(
+            cached,
+            lease?.teacher ?? neon.teacher,
+            attendance,
+            students,
+          )
+          // Invitation profiles belong to the live response only.
+          visibleScope.current = key
+          applySnapshot(base ? { ...local, teacher: base.teacher } : local, {
+            confirmation: cached.notebook ?? null,
+          })
+        }
+        // Every tap still commits and notifies independently. A later
+        // refresh cancels this one. If the last write fails, the latest
+        // successful overlay still publishes when the waiting taps finish.
+        if (presentAfter && overlay) void presentAfter.then(publish)
+        else publish()
       } else if (current && (!offlineRef.current || hasAccess)) {
         applySnapshot(overlayNotebook(base, attendance, students), {
           confirmation: base,
@@ -350,7 +398,7 @@ export function useLedger(
   // A failed probe often arrives while IndexedDB is still deserializing the
   // notebook. Join that read instead of cancelling it and reading every event
   // again. A new queue notification or a different view always starts a read.
-  function restoreLocal(reason: 'queue' | 'view' | 'probe') {
+  function restoreLocal(reason: 'queue' | 'view' | 'probe', appendKey?: string) {
     const account = snapshotKey(neonUserId)
     const view = requestedFocus.current.key
     const previous = queueRefresh.current
@@ -358,7 +406,8 @@ export function useLedger(
       return previous.result
     previous?.controller.abort()
     const controller = new AbortController()
-    const result = loadOffline(reason !== 'queue', controller.signal).catch(() => false)
+    if (reason === 'queue' && !appendKey) committed.current = undefined
+    const result = loadOffline(reason !== 'queue', controller.signal, appendKey).catch(() => false)
     queueRefresh.current = { account, view, controller, result }
     void result.then((restored) => {
       if (!restored && queueRefresh.current?.result === result) queueRefresh.current = undefined
@@ -382,6 +431,7 @@ export function useLedger(
       (snapshot.teacher.expiresAt && Date.parse(snapshot.teacher.expiresAt) <= Date.now())
     ) {
       clearOfflineAccess()
+      committed.current = undefined
       confirmed.current = undefined
       connected.current = false
       setLoaded(false)
@@ -397,6 +447,8 @@ export function useLedger(
         grant.account.canWrite !== snapshot.teacher.canWrite ||
         grant.account.expiresAt !== snapshot.teacher.expiresAt)
     ) {
+      await prepareOfflineQueues()
+      if (!isCurrent()) return false
       authorizeLocalGrant(neonUserId, snapshot.teacher)
       cacheKey = snapshotKey(neonUserId)
     }
@@ -414,6 +466,7 @@ export function useLedger(
     queueRefresh.current?.controller.abort()
     queueRefresh.current = undefined
     confirmed.current = snapshot
+    committed.current = undefined
     confirmedFocusKey.current = snapshot.focus ? viewKey : undefined
     visibleScope.current = cacheKey
     setInvalidSnapshot(false)
@@ -434,7 +487,7 @@ export function useLedger(
     // Failed storage must still leave the validated online response usable.
     const [saved, pending] = await Promise.all([
       saving?.then(
-        () => true,
+        (base) => base ?? true,
         () => false,
       ),
       Promise.all([listPendingAttendance(neonUserId), listPendingStudent(neonUserId)]).catch(
@@ -454,6 +507,7 @@ export function useLedger(
     setServerLoaded(true)
     if (!saved) return true
     persisted.current = snapshot
+    committed.current = saved === true ? undefined : saved
     setOfflinePrepared(true)
     if (snapshot.focus) return true
     setSavedSessions([])
@@ -552,10 +606,16 @@ export function useLedger(
         }
         return accepted
       } catch (cause) {
-        if (controller.signal.aborted || !isCurrent() || requestedFocus.current.key !== view.key)
+        if (
+          controller.signal.aborted ||
+          !isCurrent() ||
+          requestedFocus.current.key !== view.key ||
+          isStaleAccountRead(cause)
+        )
           return false
         if (cause instanceof NeonRequestError && (cause.status === 401 || cause.status === 403)) {
           if (cause.status === 403) clearOfflineAccess()
+          committed.current = undefined
           confirmed.current = undefined
           connected.current = false
           setLoaded(false)
@@ -756,9 +816,9 @@ export function useLedger(
     [delivery, refreshAfterWrite],
   )
 
-  const onQueueChange = useEffectEvent(() => {
+  const onQueueChange = useEffectEvent((appendKey?: string) => {
     const key = requestedFocus.current.key
-    const result = restoreLocal('queue')
+    const result = restoreLocal('queue', appendKey)
     if (!enabled) return
     const epoch = pendingEpoch.current
     void result.then((prepared) => {
@@ -796,6 +856,7 @@ export function useLedger(
       visibleScope.current = null
       confirmed.current = undefined
       persisted.current = undefined
+      committed.current = undefined
       connected.current = false
       setLoaded(false)
       setServerLoaded(false)
@@ -807,6 +868,7 @@ export function useLedger(
     if (!offlineRef.current || localGrant(neonUserId) || offlineAccess()?.userId === neonUserId)
       return
     confirmed.current = undefined
+    committed.current = undefined
     setOfflinePrepared(false)
     setOfflineExpired(true)
     setLoaded(false)
@@ -827,6 +889,7 @@ export function useLedger(
       visibleScope.current = null
       readInFlight.current = null
       persisted.current = undefined
+      committed.current = undefined
       lastAppliedPendingEpoch.current = undefined
       queueRefresh.current?.controller.abort()
       queueRefresh.current = undefined
@@ -907,7 +970,7 @@ export function useLedger(
         }
         if (!retry) {
           try {
-            localStorage.setItem(key, serialized)
+            pendingGuard(key).persist(JSON.parse(serialized))
           } catch {
             const reason =
               'Could not persist the pending batch. No write was sent; restore browser storage before saving.'
@@ -921,7 +984,7 @@ export function useLedger(
           writeStarted = true
           await postCorrections(neonUserId, batch)
           if (!isCurrent()) return false
-          localStorage.removeItem(key)
+          pendingGuard(key).clear({ key, raw: serialized, records: batch })
           return true
         }
         const cached = confirmed.current
@@ -950,7 +1013,7 @@ export function useLedger(
           const response = await postEvents(neon.userId, remaining)
           if (!isCurrent()) return false
           if (!response) {
-            localStorage.removeItem(key)
+            pendingGuard(key).clear({ key, raw: serialized, records: batch })
             needsRefresh = true
             return true
           }
@@ -959,16 +1022,20 @@ export function useLedger(
         if (!isCurrent()) return false
         lastAppliedPendingEpoch.current = undefined
         confirmed.current = snapshot
+        committed.current = undefined
         confirmedFocusKey.current = undefined
         applySnapshot(snapshot)
         if (localGrant(neonUserId) || offlineAccess()?.userId === neonUserId)
           await cacheOfflineRoster(neonUserId, snapshot, cacheKey)
-            .then(() => {
-              if (isCurrent()) persisted.current = snapshot
+            .then((base) => {
+              if (isCurrent()) {
+                persisted.current = snapshot
+                committed.current = base
+              }
             })
             .catch(() => {})
         if (!isCurrent()) return false
-        localStorage.removeItem(key)
+        pendingGuard(key).clear({ key, raw: serialized, records: batch })
         return true
       })
       if (!saved || !isCurrent()) return false
@@ -977,7 +1044,7 @@ export function useLedger(
       announceSaved()
       return true
     } catch (cause) {
-      if (!isCurrent()) return false
+      if (!isCurrent() || isStaleAccountRead(cause)) return false
       setError(
         `${errorText(cause)}${writeStarted ? ' The save may already have reached the server. Retry the same pending batch to avoid counting it twice.' : ''}`,
       )
@@ -988,7 +1055,11 @@ export function useLedger(
     }
   }
 
-  async function save(payloads: Payload[], observedMark?: string | null): Promise<boolean> {
+  async function save(
+    payloads: Payload[],
+    observedMark?: string | null,
+    presentAfter?: Promise<void>,
+  ): Promise<boolean> {
     if (
       storageBlocked ||
       invalidSnapshot ||
@@ -1064,6 +1135,7 @@ export function useLedger(
         if (localStorage.getItem(key))
           throw new Error('Resolve the pending online batch before saving offline.')
         try {
+          presentTapsAfter.current = presentAfter
           await queueNotebookOperations(
             neonUserId,
             marks,
@@ -1074,6 +1146,8 @@ export function useLedger(
           throw new Error(
             'Could not save these changes on this device. Restore browser storage and try again.',
           )
+        } finally {
+          presentTapsAfter.current = undefined
         }
       })
       if (!isCurrent()) return true
@@ -1105,7 +1179,7 @@ export function useLedger(
       await withPendingLocks(key, () => {
         if (localStorage.getItem(key) !== JSON.stringify(pending))
           throw new Error('The pending batch changed in another tab. Reload before discarding.')
-        localStorage.removeItem(key)
+        pendingGuard(key).clear({ key, raw: JSON.stringify(pending), records: pending })
         setPending([])
         setError('')
       })
@@ -1128,9 +1202,7 @@ export function useLedger(
       !roster.some((student) => student.studentId === input.studentId && student.active)
     )
       return false
-    const changed = profileFields.filter(
-      (field) => (input[field] ?? null) !== (input.expected[field] ?? null),
-    )
+    const changed = changedProfileFields(input, input.expected)
     if (!changed.length) return true
     window.clearTimeout(savedToastTimer.current)
     const operation = offlineProfileOperationSchema.parse({

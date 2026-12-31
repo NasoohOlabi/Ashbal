@@ -222,14 +222,14 @@ try {
   })
   await step('04-search-and-edit-student-fields', async () => {
     await editStudent()
-    await form().getByLabel('WhatsApp number').fill('+12025559999')
+    await form().getByLabel('Phone number: Unspecified').fill('+12025559999')
     await form().getByLabel('Location').fill('Synthetic district')
     await form().getByLabel('Birth year').fill('2001')
     await saveStudent()
     await editStudent()
     await check(form().getByLabel('Location')).toHaveValue('Synthetic district')
     await check(form().getByLabel('Birth year')).toHaveValue('2001')
-    await check(form().getByLabel('WhatsApp number')).toHaveValue('+12025559999')
+    await check(form().getByLabel('Phone number: Unspecified')).toHaveValue('+12025559999')
   })
   await step('05-enroll-student-separately', async () => {
     await coursePage('students')
@@ -315,9 +315,6 @@ try {
     await teacher.fill('Fixture teacher 2')
     await teacher.press('Enter')
     await check(teacher).toHaveValue('Fixture teacher 2')
-    await page
-      .getByRole('combobox', { name: 'Course credit' })
-      .selectOption({ label: renamedCourse })
     await page.getByLabel('Points', { exact: true }).fill('7')
     await page.getByLabel('Reason').fill('Synthetic audit points')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -437,18 +434,21 @@ try {
     await findStudent()
     await check(membership()).not.toBeChecked()
   })
-  for (const [number, field] of [
-    ['19', 'WhatsApp number'],
+  for (const [number, field, stepName] of [
+    ['19', 'Phone number: Unspecified', 'whatsapp-number'],
     ['20', 'Location'],
     ['21', 'Birth year'],
   ]) {
-    await step(`${number}-clear-student-${field.toLowerCase().replaceAll(' ', '-')}`, async () => {
-      await editStudent()
-      await form().getByLabel(field).fill('')
-      await saveStudent()
-      await editStudent()
-      await check(form().getByLabel(field)).toHaveValue('')
-    })
+    await step(
+      `${number}-clear-student-${stepName ?? field.toLowerCase().replaceAll(' ', '-')}`,
+      async () => {
+        await editStudent()
+        await form().getByLabel(field).fill('')
+        await saveStudent()
+        await editStudent()
+        await check(form().getByLabel(field)).toHaveValue('')
+      },
+    )
   }
   await step('22-deactivate-created-student', async () => {
     await editStudent()

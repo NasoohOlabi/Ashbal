@@ -82,7 +82,12 @@ export function InvitationMessageViewer({
 
   return (
     <div className="workspace">
-      <WorkspaceNavigation administrator profile={profile} leave={signOut} back={back} />
+      <WorkspaceNavigation
+        workspaceRole="administrator"
+        profile={profile}
+        leave={signOut}
+        back={back}
+      />
       <main id="main-content" tabIndex={-1} className="workspace-main">
         <WorkspacePageHeader title={ar ? 'رسالة الدعوة الخاصة' : 'Private invitation message'} />
         <section className="panel space-y-3">

@@ -220,6 +220,54 @@ test('keeps new entries appended while a delivery is in flight', async () => {
   expect(readPointsQueue(userId)).toEqual([{ request: next, rejected: false }])
 })
 
+test('a late replay receipt cannot remove a matching ID or notify a replacement grant', async () => {
+  const first = manual()
+  await enqueuePointWrite(userId, first)
+  await enqueuePointWrite(userId, assessment())
+  const replacement = [{ request: first, rejected: false }]
+  const saved = vi.fn()
+  vi.mocked(accountFetch).mockImplementationOnce(async () => {
+    generation = 'replacement'
+    store.set(userId + 'pending', replacement)
+    return Response.json({ ok: true })
+  })
+  await replayPointWrites(userId, false, new AbortController().signal, saved)
+  expect(saved).not.toHaveBeenCalled()
+  expect(posts()).toEqual([{ ...first, account: userId }])
+  expect(readPointsQueue(userId)).toEqual(replacement)
+})
+
+test('an aborted replay still commits its observed receipt and stops before the next POST', async () => {
+  const first = assessment()
+  const second = manual()
+  await enqueuePointWrite(userId, first)
+  await enqueuePointWrite(userId, second)
+  const controller = new AbortController()
+  const saved = vi.fn()
+  vi.mocked(accountFetch).mockImplementationOnce(async () => {
+    controller.abort()
+    return Response.json({ ok: true })
+  })
+  await replayPointWrites(userId, false, controller.signal, saved)
+  expect(readPointsQueue(userId)).toEqual([{ request: second, rejected: false }])
+  expect(saved).not.toHaveBeenCalled()
+  await replay()
+  expect(posts()).toEqual([first, second].map((item) => ({ ...item, account: userId })))
+})
+
+test('a 413 or malformed receipt is uncertain and cannot report a saved edit', async () => {
+  const entry = manual()
+  await enqueuePointWrite(userId, entry)
+  vi.mocked(accountFetch)
+    .mockResolvedValueOnce(new Response(null, { status: 413 }))
+    .mockResolvedValueOnce(new Response('invalid'))
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    expect(await replay()).toBe('uncertain')
+    expect(posts()).toHaveLength(attempt)
+    expect(readPointsQueue(userId)).toEqual([{ request: entry, rejected: false }])
+  }
+})
+
 test('does not replace corrupt saved data or confirm unavailable storage', async () => {
   store.set(userId + 'pending', false)
   await expect(enqueuePointWrite(userId, manual())).rejects.toThrow()

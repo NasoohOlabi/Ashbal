@@ -127,10 +127,71 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
     expect(workers.some((url) => url.includes('notebookSnapshot.worker'))).toBe(true)
     expect(await reads()).toBe(0)
 
+    workers.length = 0
+    const present = page.getByLabel('Attendance for أحمد').getByRole('button', { name: 'present' })
+    await expect(present).toHaveAttribute('aria-pressed', 'true')
+    await present.click()
+    await expectQueued(page, 1)
+    await expect(present).toHaveAttribute('aria-pressed', 'false')
+    expect(workers.filter((url) => url.includes('notebookSnapshot.worker'))).toHaveLength(0)
+    expect(await reads()).toBe(0)
+
+    // Navigation has its own restore policy. Count only the note save.
+    await page.getByRole('button', { name: 'Omar', exact: true }).click()
+    await page.getByRole('button', { name: 'Add note', exact: true }).click()
+    await page.getByLabel('Note', { exact: true }).fill('Offline practice')
+    workers.length = 0
+    const beforeNote = await reads()
+    await page.getByRole('button', { name: 'Save note' }).click()
+    await expect(page.getByRole('list', { name: 'Student notes' })).toContainText(
+      'Offline practice',
+    )
+    await expectQueued(page, 2)
+    expect(workers.filter((url) => url.includes('notebookSnapshot.worker'))).toHaveLength(0)
+    expect(await reads()).toBe(beforeNote)
+
     await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }))
-    await page.reload()
+    await page.goto(attendanceUrl)
     await expect(finalMark).toBeVisible()
+    await expect(present).toHaveAttribute('aria-pressed', 'false')
+    await expectQueued(page, 2)
     expect(await reads()).toBe(1)
+  })
+
+  test('a failed last tap still publishes the earlier offline commit', async ({ page }) => {
+    await mockSyntheticNotebook(page, { role: 'teacher', names: ['First', 'Second'] })
+    await page.goto(attendanceUrl)
+    const present = (name: string) =>
+      page.getByLabel('Attendance for ' + name).getByRole('button', { name: 'present' })
+    await expect(present('First')).toHaveAttribute('aria-pressed', 'true')
+    await disconnect(page)
+    // Installing the worker can reload the page. Wait for the restored
+    // controls before the two synchronous taps and the injected failure.
+    await expect(present('First')).toHaveAttribute('aria-pressed', 'true')
+    await expect(present('Second')).toHaveAttribute('aria-pressed', 'false')
+    await expect(present('First')).toBeEnabled()
+    await expect(present('Second')).toBeEnabled()
+    await page.evaluate(() => {
+      const original = IDBDatabase.prototype.transaction
+      let writes = 0
+      IDBDatabase.prototype.transaction = function (stores, mode, options) {
+        const tx = original.call(this, stores, mode, options)
+        if (mode === 'readwrite' && tx.objectStoreNames.contains('pending') && ++writes === 2)
+          queueMicrotask(() => tx.abort())
+        return tx
+      }
+      for (const name of ['First', 'Second'])
+        document
+          .querySelector<HTMLButtonElement>(`[aria-label="Attendance for ${name}"] button`)!
+          .click()
+    })
+    await expect(page.getByRole('alert').first()).toContainText('Could not save these changes')
+    await expectQueued(page, 1)
+    await expect(present('Second')).toHaveAttribute('aria-pressed', 'false')
+    await expect(present('First')).toHaveAttribute('aria-pressed', 'false')
+    await page.reload()
+    await expect(present('First')).toHaveAttribute('aria-pressed', 'false')
+    await expectQueued(page, 1)
   })
 
   test('a validated daily view cancels a stale full restore and reopens from disk', async ({
@@ -161,9 +222,15 @@ test.describe('Local notebook recovery', { tag: '@offline' }, () => {
       }
     })
     const reads = await countFullReads(page)
+    let restored = false
     await page.route('**/api/notebook*', async (route) => {
       if (!new URL(route.request().url()).searchParams.has('focusView')) return route.abort()
-      await page.waitForFunction(() => performance.getEntriesByName('restore-started').length > 0)
+      // Preparing the offline shell can reload again after the focused
+      // page is cached. That navigation no longer starts a full worker.
+      if (!restored) {
+        await page.waitForFunction(() => performance.getEntriesByName('restore-started').length > 0)
+        restored = true
+      }
       await route.fulfill({
         json: { ...notebook, events: [], focus: { kind: 'session', recordedEnrollmentIds: [] } },
       })
@@ -862,4 +929,43 @@ async function focusedNotebook(page: Page, seedDefaultCourse = true) {
     await route.fulfill({ json: { ...notebook, events, focus } })
   })
   return notebook
+}
+
+for (const language of ['en', 'ar'] as const) {
+  test(
+    `legacy teacher roster links show a cached course during a stalled read in ${language}`,
+    { tag: ['@landscape', '@offline'] },
+    async ({ page }, info) => {
+      const notebook = await mockSyntheticNotebook(page, {
+        role: 'teacher',
+        seedDefaultCourse: false,
+      })
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      await page.route('**/api/notebook*', (route) => route.fulfill({ json: notebook }))
+      await page.goto(attendanceUrl)
+      await expect(page.getByRole('button', { name: 'Omar' })).toBeVisible()
+      await expect
+        .poll(() => page.evaluate(() => !!localStorage.getItem('halaqa-offline-access')))
+        .toBe(true)
+      await page.route('**/api/notebook*', () => {})
+      await page.goto('/?page=app&tab=roster&course=all')
+      const search = page.getByRole('searchbox', {
+        name: language === 'ar' ? 'ابحث عن طالب' : 'Find a student',
+      })
+      await expect(search).toBeVisible()
+      await expect(page.locator('.workspace-course-name')).toHaveText('Synthetic course')
+      await info.attach('cached-roster-' + language, {
+        body: await page.screenshot({
+          scale: 'css',
+          path: info.outputPath('cached-roster-' + language + '.png'),
+        }),
+        contentType: 'image/png',
+      })
+      await search.fill('Omar')
+      await expect(page.getByText('Omar', { exact: true }).first()).toBeVisible()
+    },
+  )
 }

@@ -1,3 +1,4 @@
+import { parseCredentialProfile, parsePasswordSetup } from '@nasooholabi/sanad-core/credentials'
 import { useState } from 'react'
 import { useLanguage } from './useLanguage'
 import type { Profile } from './ProfileMenu'
@@ -34,7 +35,7 @@ export function InvitationSetupForm({
         setBusy(true)
         setFailed(false)
         try {
-          await complete(newPassword)
+          await complete(parsePasswordSetup({ newPassword }).newPassword)
           form.reset()
         } catch {
           setFailed(true)
@@ -125,11 +126,16 @@ export function InvitationProfileForm({
         setError('')
         setSaved(false)
         try {
-          await update({
-            phone,
-            ...(hasPassword ? { currentPassword } : {}),
-            ...(newPassword ? { newPassword } : {}),
-          })
+          await update(
+            parseCredentialProfile(
+              {
+                phone,
+                ...(hasPassword ? { currentPassword } : {}),
+                ...(newPassword ? { newPassword } : {}),
+              },
+              { passwordless: !hasPassword },
+            ),
+          )
           setCurrentPassword('')
           setNewPassword('')
           setSaved(true)

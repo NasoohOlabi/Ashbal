@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use ashbal_common::ids::IsoDate;
 use axum::{
     Json,
     http::{StatusCode, header},
@@ -50,41 +51,69 @@ WITH course AS MATERIALIZED (
     )
 }
 
-fn dawn_attendance_ctes(scope: &str) -> String {
-    effective_attendance_ctes(
-        "SELECT id FROM courses WHERE name = 'رجال الفجر'
-           AND (SELECT count(*) FROM courses WHERE name = 'رجال الفجر') = 1",
-        scope,
-    )
-}
+const DAWN_COURSE: &str = "SELECT id FROM courses WHERE name = 'رجال الفجر'
+    AND (SELECT count(*) FROM courses WHERE name = 'رجال الفجر') = 1";
 
-fn present_days_with_arrival(from: &str) -> String {
+// Window over every surviving mark before DISTINCT ON chooses the status by sequence.
+// Trend and journey need only the status and can skip the time zone conversions.
+const ARRIVAL: &str = r#",
+           (min(received_at) FILTER (
+               WHERE status IN ('present', 'early', 'late')
+                 AND (received_at AT TIME ZONE 'Asia/Damascus')::date::text = day
+           ) OVER (PARTITION BY day, enrollment_id) AT TIME ZONE 'Asia/Damascus')::time AS arrival_time"#;
+
+fn dawn_attendance_ctes(scope: &str, with_arrival: bool) -> String {
+    // Keep reversal checks outside the arrival window. Status-only queries can
+    // stream the survivors straight into the day-ordered DISTINCT ON.
+    let (arrival, materialized) = if with_arrival {
+        (ARRIVAL, "MATERIALIZED")
+    } else {
+        ("", "")
+    };
+    // Key both kinds by the student's Dawn enrollment. Reversals can lack an
+    // enrollment of their own, so only the mark must match it directly.
     format!(
-        r#", present_days AS (
-    SELECT l.enrollment_id, l.day,
-           (min(s.received_at) AT TIME ZONE 'Asia/Damascus')::time AS arrival_time
-    FROM {from}
-    LEFT JOIN surviving s ON s.enrollment_id = l.enrollment_id
-      AND s.day = l.day AND s.status IN ('present', 'early', 'late')
-      AND (s.received_at AT TIME ZONE 'Asia/Damascus')::date::text = s.day
-    WHERE l.status IN ('present', 'early', 'late')
-    GROUP BY l.enrollment_id, l.day
+        r#"WITH course AS MATERIALIZED (
+    {DAWN_COURSE}
+), scoped AS MATERIALIZED (
+    SELECT e.id, e.sequence, ce.id AS enrollment_id, e.received_at,
+           (e.payload->>'date') COLLATE "C" AS day, e.payload->>'status' AS status,
+           e.payload->>'kind' = 'reversal' AS reversal, e.payload->>'targetId' AS target
+    FROM course c
+    JOIN course_enrollments ce ON ce.course_id = c.id
+    JOIN students s ON s.id = ce.student_id
+    JOIN events e ON e.student_id = s.id
+    WHERE {scope} AND ((e.enrollment_id = ce.id AND e.payload->>'kind' = 'attendance')
+                       OR e.payload->>'kind' = 'reversal')
+), surviving AS {materialized} (
+    SELECT m.enrollment_id, m.sequence, m.day, m.status, m.received_at
+    FROM scoped m WHERE NOT m.reversal AND NOT EXISTS (
+        SELECT 1 FROM scoped r WHERE r.reversal AND r.enrollment_id = m.enrollment_id
+          AND r.target = m.id::text AND r.sequence > m.sequence
+    )
+), latest AS (
+    SELECT DISTINCT ON (day, enrollment_id) enrollment_id, day, status{arrival}
+    FROM surviving ORDER BY day, enrollment_id, sequence DESC
 )"#
     )
 }
 
-fn ranking_query(scope: &str, selection: &str) -> String {
-    let ctes = dawn_attendance_ctes(scope);
-    let arrivals = present_days_with_arrival("latest l");
+fn ranking_query(scope: &str, order_by: &str, selection: &str) -> String {
+    let ctes = dawn_attendance_ctes(scope, true);
     format!(
-        r#"{ctes}{arrivals}, totals AS (
-    SELECT enrollment_id, count(*) AS present_days,
-           avg(extract(epoch FROM arrival_time)) AS average_arrival
-    FROM present_days GROUP BY enrollment_id
+        r#"{ctes}, days AS (
+    SELECT enrollment_id, status, arrival_time, status IN ('present', 'early', 'late') AS present
+    FROM latest
+), totals AS (
+    SELECT enrollment_id, count(*) FILTER (WHERE present) AS present_days,
+           count(*) FILTER (WHERE status = 'excused') AS excused_days,
+           avg(extract(epoch FROM arrival_time)) FILTER (WHERE present) AS average_arrival
+    FROM days GROUP BY enrollment_id
 ), ranked AS (
-    SELECT rank() OVER (ORDER BY t.present_days DESC, t.average_arrival ASC NULLS LAST) AS rank,
+    SELECT rank() OVER (ORDER BY {order_by}) AS rank,
            t.present_days, ce.student_id
     FROM totals t JOIN course_enrollments ce ON ce.id = t.enrollment_id
+    WHERE t.present_days > 0
 )
 {selection}"#
     )
@@ -93,49 +122,52 @@ fn ranking_query(scope: &str, selection: &str) -> String {
 fn public_query() -> String {
     ranking_query(
         ACTIVE_ROSTER,
+        "t.present_days DESC, t.average_arrival ASC NULLS LAST",
         "SELECT rank, present_days, student_id::text FROM ranked ORDER BY rank, student_id LIMIT 10",
     )
 }
 
 fn trend_query() -> String {
-    let ctes = dawn_attendance_ctes(ACTIVE_ROSTER);
+    let ctes = dawn_attendance_ctes(ACTIVE_ROSTER, false);
     format!(
         "{ctes} SELECT day, count(*) FROM latest WHERE status IN ('present', 'early', 'late')
-         GROUP BY day ORDER BY day COLLATE \"C\""
+         GROUP BY day ORDER BY day"
     )
 }
 
 fn journey_window_ctes() -> String {
-    let ctes = dawn_attendance_ctes(ACTIVE_ROSTER);
+    let ctes = dawn_attendance_ctes(ACTIVE_ROSTER, false);
     // Validate ISO dates before applying the limit. The ledger accepts
     // year 0000, which has the same leap cycle as 0400.
     format!(
         r#"{ctes}, present AS MATERIALIZED (
     SELECT enrollment_id, day FROM latest WHERE status IN ('present', 'early', 'late')
+), recorded AS MATERIALIZED (
+    SELECT DISTINCT day FROM present
 ), days AS (
-    SELECT day COLLATE "C" AS day FROM present
-    WHERE day COLLATE "C" ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$'
+    SELECT day FROM recorded
+    WHERE day ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$'
       AND pg_input_is_valid(
           CASE WHEN left(day, 4) = '0000' THEN '0400' || substring(day from 5) ELSE day END,
           'date'
       )
-    GROUP BY day COLLATE "C" ORDER BY day DESC LIMIT $1
+    ORDER BY day DESC LIMIT $1
 ), selected_marks AS (
-    SELECT p.enrollment_id, d.day FROM present p JOIN days d ON d.day = p.day
+    SELECT enrollment_id, day FROM present WHERE day = ANY(ARRAY(SELECT day FROM days))
 )"#
     )
 }
 
 fn journey_patterns_ctes() -> String {
     let ctes = journey_window_ctes();
+    // Each student needs only the requested window (at most 30 dates).
     format!(
         r#"{ctes}, student_patterns AS (
     SELECT e.enrollment_id,
-           string_agg(CASE WHEN m.enrollment_id IS NULL THEN '0' ELSE '1' END, ''
+           string_agg(CASE WHEN d.day = ANY(e.attended) THEN '1' ELSE '0' END, ''
                       ORDER BY d.day) AS pattern
-    FROM (SELECT DISTINCT enrollment_id FROM selected_marks) e
+    FROM (SELECT enrollment_id, array_agg(day) AS attended FROM selected_marks GROUP BY enrollment_id) e
     CROSS JOIN days d
-    LEFT JOIN selected_marks m ON m.enrollment_id = e.enrollment_id AND m.day = d.day
     GROUP BY e.enrollment_id
 )"#
     )
@@ -154,29 +186,30 @@ SELECT jsonb_build_object(
     )
 }
 
-fn milestone_dates_ctes() -> String {
-    let ctes = dawn_attendance_ctes("TRUE");
+// Number only valid dates with surviving presence, including withdrawn students.
+fn milestone_ctes() -> String {
+    let ctes = dawn_attendance_ctes("TRUE", true);
     format!(
-        r#"{ctes}, milestone_dates AS (
-    SELECT DISTINCT day COLLATE "C" AS day FROM latest
+        r#"{ctes}, present_days AS MATERIALIZED (
+    SELECT enrollment_id, day, arrival_time,
+           ((dense_rank() OVER (ORDER BY day) - 1) / 10) + 1 AS period
+    FROM latest
     WHERE status IN ('present', 'early', 'late')
-      AND day COLLATE "C" ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$'
+      AND day ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$'
       AND pg_input_is_valid(CASE WHEN left(day, 4) = '0000' THEN '0400' || substring(day from 5) ELSE day END, 'date')
 )"#
     )
 }
 
-// Historical milestones retain withdrawn students and use the first ten course dates.
 fn milestones_query() -> String {
-    let ctes = milestone_dates_ctes();
-    let arrivals = present_days_with_arrival("latest l JOIN days d ON d.day = l.day");
+    let ctes = milestone_ctes();
     format!(
         r#"{ctes}, days AS (
-    SELECT day FROM milestone_dates ORDER BY day LIMIT 10
-){arrivals}, totals AS (
+    SELECT DISTINCT day FROM present_days WHERE period = 1
+), totals AS (
     SELECT enrollment_id, count(*) AS days,
            avg(extract(epoch FROM arrival_time)) AS average_arrival
-    FROM present_days GROUP BY enrollment_id HAVING count(*) BETWEEN 8 AND 10
+    FROM present_days WHERE period = 1 GROUP BY enrollment_id HAVING count(*) BETWEEN 8 AND 10
 )
 SELECT jsonb_build_object(
   'dates', COALESCE((SELECT jsonb_agg(day ORDER BY day) FROM days), '[]'::jsonb),
@@ -189,23 +222,21 @@ SELECT jsonb_build_object(
 }
 
 fn milestone_periods_query() -> String {
-    let ctes = milestone_dates_ctes();
-    let arrivals = present_days_with_arrival("latest l JOIN period_days p ON p.day = l.day");
+    let ctes = milestone_ctes();
     // Period zero aggregates the same course dates and marks across the entire history.
     format!(
         r#"{ctes}, period_days AS (
-    SELECT day, ((row_number() OVER (ORDER BY day) - 1) / 10) + 1 AS period
-    FROM milestone_dates
-){arrivals}, period_dates AS (
+    SELECT DISTINCT day, period FROM present_days
+), period_dates AS (
     SELECT coalesce(period, 0) AS period, count(*) AS days, jsonb_agg(day ORDER BY day) AS dates
     FROM period_days GROUP BY GROUPING SETS ((period), ())
 ), totals AS (
-    SELECT coalesce(p.period, 0) AS period, s.id, s.name, count(*) AS days,
+    SELECT coalesce(m.period, 0) AS period, s.id, s.name, count(*) AS days,
            avg(extract(epoch FROM m.arrival_time)) AS average_arrival
-    FROM present_days m JOIN period_days p ON p.day = m.day
+    FROM present_days m
     JOIN course_enrollments ce ON ce.id = m.enrollment_id
     JOIN students s ON s.id = ce.student_id AND s.deleted_at IS NULL
-    GROUP BY GROUPING SETS ((p.period, s.id, s.name), (s.id, s.name))
+    GROUP BY GROUPING SETS ((m.period, s.id, s.name), (s.id, s.name))
 ), names AS (
     SELECT period, jsonb_agg(jsonb_build_object('name', t.name, 'days', t.days)
                              ORDER BY t.days DESC, t.average_arrival ASC NULLS LAST, t.id) AS students
@@ -307,7 +338,7 @@ LEFT JOIN groups g ON g.id = s.group_id"#
     Ok(row.get(0))
 }
 
-// The private report uses the same ranking rule with the Summary's roster scope.
+// Only the Course summary PDF uses excused days to break attendance ties.
 pub(crate) async fn report(
     tx: &tokio_postgres::Transaction<'_>,
     grant: &crate::access::Grant,
@@ -323,7 +354,7 @@ pub(crate) async fn report(
             json!({
                 "rank": row.get::<_, i64>(0),
                 "presentDays": row.get::<_, i64>(1),
-                "name": crate::staff_reads::student_display_name(row.get(2), row.get(3))
+                "name": crate::student_names::qualified_student_name(row, row.get("name"))
             })
         })
         .collect();
@@ -333,14 +364,15 @@ pub(crate) async fn report(
 fn report_query() -> String {
     ranking_query(
         "($1::boolean OR (s.active AND s.teacher_id::text = $2::text))",
+        "t.present_days DESC, t.excused_days DESC, t.average_arrival ASC NULLS LAST",
         "SELECT r.rank, r.present_days, s.name,
-                public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
+                public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year) AS qualifier, s.first_name, s.last_name
          FROM ranked r JOIN students s ON s.id = r.student_id ORDER BY r.rank, s.name, s.id",
     )
 }
 
 const NAMES_QUERY: &str = "SELECT id::text, name,
-    public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year)
+    public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year) AS qualifier, first_name, last_name
     FROM students WHERE id::text = ANY($1) AND active AND ($2 OR teacher_id::text = $3)";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -352,15 +384,16 @@ struct Score {
 
 #[derive(Serialize)]
 struct DayAttendance {
-    date: String,
+    #[serde(with = "crate::domain_string")]
+    date: IsoDate,
     present: i64,
 }
 
 impl DayAttendance {
     fn from_row(row: &Row) -> Option<Self> {
         let date = row.get::<_, Option<String>>(0)?;
-        crate::ledger::date(&date).then(|| Self {
-            date,
+        Some(Self {
+            date: IsoDate::parse(date).ok()?,
             present: row.get(1),
         })
     }
@@ -380,7 +413,7 @@ pub(crate) async fn private(
         .map(|row| {
             (
                 row.get(0),
-                crate::staff_reads::student_display_name(row.get(1), row.get(2)),
+                crate::student_names::qualified_student_name(row, row.get("name")),
             )
         })
         .collect();
@@ -502,9 +535,7 @@ async fn cached_response(
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    #[ignore = "requires TEST_PUBLIC_ATTENDANCE_DATABASE_URL or TEST_RAILWAY_DATABASE_URL"]
-    async fn projects_only_effective_active_course_counts() {
+    async fn dawn_fixture() -> tokio_postgres::Client {
         let url = std::env::var("TEST_PUBLIC_ATTENDANCE_DATABASE_URL")
             .unwrap_or_else(|_| crate::test_support::database_url());
         let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
@@ -513,7 +544,8 @@ mod tests {
         tokio::spawn(connection);
         client.batch_execute(r#"
             CREATE TEMP TABLE courses (id int, name text);
-            CREATE TEMP TABLE students (id uuid, active boolean, name text, teacher_id int,
+            CREATE TEMP TABLE groups (id int, name text);
+            CREATE TEMP TABLE students (id uuid, active boolean, name text, teacher_id int, group_id int,
               first_name text, last_name text, father_name text, birth_year integer, deleted_at timestamptz);
             CREATE TEMP TABLE course_enrollments (id int, course_id int, student_id uuid, active boolean);
             CREATE TEMP TABLE events (id text, sequence bigint GENERATED ALWAYS AS IDENTITY,
@@ -526,6 +558,177 @@ mod tests {
               SELECT pg_temp.synthetic_student_id(n), n <> 17, 'Student ' || n, CASE WHEN n = 1 THEN 7 WHEN n IN (5,6,18) THEN 10 ELSE 8 END FROM generate_series(1,18) n;
             INSERT INTO course_enrollments SELECT n, 1, pg_temp.synthetic_student_id(n), n <> 18 FROM generate_series(1,18) n;
             INSERT INTO course_enrollments VALUES (100, 2, pg_temp.synthetic_student_id(1), true);
+        "#).await.unwrap();
+        client
+    }
+
+    #[tokio::test]
+    #[ignore = "requires TEST_PUBLIC_ATTENDANCE_DATABASE_URL or TEST_RAILWAY_DATABASE_URL"]
+    async fn dawn_arrivals_match_surviving_marks_across_midnight_and_corrections() {
+        let mut client = dawn_fixture().await;
+        client.batch_execute(r#"
+            SET TIME ZONE 'America/New_York';
+            INSERT INTO events (id, student_id, payload) VALUES
+              ('forward', pg_temp.synthetic_student_id(2), '{"kind":"reversal","targetId":"tie"}');
+            INSERT INTO events (id, enrollment_id, student_id, payload, received_at)
+            SELECT n || '-' || d, n, pg_temp.synthetic_student_id(n),
+                   jsonb_build_object('kind','attendance','status','present','date','2026-03-0' || d),
+                   '2026-03-01 03:00+00'::timestamptz + (d - 1) * interval '1 day'
+            FROM unnest(ARRAY[1,2,3,4,5,6,7,17,18]) n CROSS JOIN generate_series(1,7) d;
+            INSERT INTO events (id, enrollment_id, student_id, payload, received_at)
+            SELECT id, n, pg_temp.synthetic_student_id(n),
+                   jsonb_build_object('kind','attendance','status',status,'date','2026-03-08'),
+                   received::timestamptz
+            FROM (VALUES
+              (1, 'previous-day', 'present', '2026-03-07 20:59:59+00'),
+              (1, 'reversed', 'early', '2026-03-07 21:00+00'),
+              (1, 'first', 'early', '2026-03-07 21:01+00'),
+              (1, 'changed', 'absent', '2026-03-08 10:00+00'),
+              (1, 'clear', NULL, '2026-03-08 12:00+00'),
+              (1, 'remark', 'late', '2026-03-07 22:00+00'),
+              (2, 'tie', 'late', '2026-03-07 21:01+00'),
+              (3, 'midnight', 'present', '2026-03-07 21:00+00'),
+              (4, 'next-day', 'present', '2026-03-08 21:00+00'),
+              (5, 'before-absent', 'early', '2026-03-08 03:00+00'),
+              (5, 'absent', 'absent', '2026-03-08 02:00+00'),
+              (6, 'excused', 'excused', '2026-03-08 02:00+00'),
+              (7, 'cleared', NULL, '2026-03-08 02:00+00'),
+              (17, 'inactive', 'present', '2026-03-08 02:00+00'),
+              (18, 'withdrawn', 'present', '2026-03-08 02:00+00')
+            ) AS marks(n,id,status,received);
+            INSERT INTO events (id, student_id, payload) VALUES
+              ('undo', pg_temp.synthetic_student_id(1), '{"kind":"reversal","targetId":"reversed"}'),
+              ('wrong-student', pg_temp.synthetic_student_id(2), '{"kind":"reversal","targetId":"first"}');
+        "#).await.unwrap();
+
+        // Use the original per-day join as an independent oracle on this small ledger.
+        let reference = effective_attendance_ctes(DAWN_COURSE, "TRUE");
+        let expected = format!(
+            r#"{reference}
+            SELECT l.enrollment_id, l.day, l.status,
+                   (min(s.received_at) AT TIME ZONE 'Asia/Damascus')::time AS arrival_time
+            FROM latest l LEFT JOIN surviving s ON s.enrollment_id = l.enrollment_id
+              AND s.day = l.day AND s.status IN ('present', 'early', 'late')
+              AND (s.received_at AT TIME ZONE 'Asia/Damascus')::date::text = s.day
+            GROUP BY l.enrollment_id, l.day, l.status"#
+        );
+        let actual = dawn_attendance_ctes("TRUE", true);
+        let rows = client.query_one(&format!(
+            "SELECT (SELECT jsonb_agg(r ORDER BY enrollment_id, day) FROM ({expected}) r),
+                    (SELECT jsonb_agg(r ORDER BY enrollment_id, day) FROM ({actual} SELECT * FROM latest) r)"
+        ), &[]).await.unwrap();
+        assert_eq!(rows.get::<_, Value>(0), rows.get::<_, Value>(1));
+        let ranking: Vec<(i64, i64, String)> = client
+            .query(&public_query(), &[])
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
+            .collect();
+        let expected: Vec<_> = [
+            (1, 8, 3),
+            (2, 8, 1),
+            (2, 8, 2),
+            (4, 8, 4),
+            (5, 7, 5),
+            (5, 7, 6),
+            (5, 7, 7),
+        ]
+        .map(|(rank, days, id)| (rank, days, format!("00000000-0000-0000-0000-{id:012}")))
+        .into();
+        assert_eq!(ranking, expected);
+        let first: Value = client
+            .query_one(&milestones_query(), &[])
+            .await
+            .unwrap()
+            .get(0);
+        let periods: Value = client
+            .query_one(&milestone_periods_query(), &[])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(
+            first["students"],
+            json!([
+                {"name":"Student 3","days":8}, {"name":"Student 1","days":8},
+                {"name":"Student 2","days":8}, {"name":"Student 17","days":8},
+                {"name":"Student 18","days":8}, {"name":"Student 4","days":8}
+            ])
+        );
+        assert_eq!(
+            periods["periods"][0]["students"].as_array().unwrap()[..6],
+            first["students"].as_array().unwrap()[..]
+        );
+        assert_eq!(periods["all"], periods["periods"][0]);
+
+        let tx = client.transaction().await.unwrap();
+        let export = admin_journey(&tx, AdminJourney::Export(30)).await.unwrap();
+        assert_eq!(export["patterns"], json!({"11111111": 4, "11111110": 3}));
+        let missed = admin_journey(&tx, AdminJourney::Missed("2026-03-08".into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            missed["students"],
+            json!([
+                {"name":"Student 5","group":null},
+                {"name":"Student 6","group":null},
+                {"name":"Student 7","group":null}
+            ])
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires TEST_PUBLIC_ATTENDANCE_DATABASE_URL or TEST_RAILWAY_DATABASE_URL"]
+    async fn dawn_pdf_breaks_present_ties_by_effective_excuses_before_arrival() {
+        let client = dawn_fixture().await;
+        client.batch_execute(r#"
+            INSERT INTO events (id, enrollment_id, student_id, payload, received_at)
+            SELECT id, n, pg_temp.synthetic_student_id(n),
+                   jsonb_build_object('kind','attendance','status',status,'date','2026-03-0' || day),
+                   received::timestamptz
+            FROM (VALUES
+              ('one', 1, 1, 'present', '2026-03-01 02:00+00'),
+              ('two', 2, 1, 'present', '2026-03-01 03:00+00'),
+              ('three', 3, 1, 'late', '2026-03-01 04:00+00'),
+              ('four', 4, 1, 'early', '2026-03-01 05:00+00'),
+              ('four-again', 4, 2, 'present', '2026-03-02 05:00+00'),
+              ('one-excuse', 1, 2, 'excused', NULL),
+              ('two-corrected', 2, 2, 'present', '2026-03-02 00:00+00'),
+              ('two-excuse', 2, 2, 'excused', NULL),
+              ('two-repeat', 2, 2, 'excused', NULL),
+              ('three-excuse', 3, 2, 'excused', NULL),
+              ('three-another', 3, 3, 'excused', NULL),
+              ('excuse-only', 5, 1, 'excused', NULL)
+            ) AS marks(id,n,day,status,received);
+        "#).await.unwrap();
+        let report: Vec<(i64, i64, String)> = client
+            .query(&report_query(), &[&true, &"7"])
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
+            .collect();
+        assert_eq!(
+            report,
+            vec![
+                (1, 2, "Student 4".into()),
+                (2, 1, "Student 3".into()),
+                (3, 1, "Student 1".into()),
+                (4, 1, "Student 2".into()),
+            ]
+        );
+        let public = client.query(&public_query(), &[]).await.unwrap();
+        assert_eq!(
+            public[1].get::<_, String>(2),
+            "00000000-0000-0000-0000-000000000001"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires TEST_PUBLIC_ATTENDANCE_DATABASE_URL or TEST_RAILWAY_DATABASE_URL"]
+    async fn projects_only_effective_active_course_counts() {
+        let client = dawn_fixture().await;
+        client.batch_execute(r#"
             INSERT INTO events (id, enrollment_id, student_id, payload, payload_packed)
               SELECT 'base' || n, n, pg_temp.synthetic_student_id(n), '{"kind":"attendance","date":"2026-01-01","status":"present"}', true
               FROM generate_series(1,18) n;

@@ -8,9 +8,9 @@ Only saved pictures appear beside names. Staff can see student photos online. On
 
 ## Contact details and assignments
 
-On **Add student** or **Edit student**, expand **Additional phone numbers** to enter a personal number, a father's number, a mother's number or one other number. Use **Phone label** to name the other number, for example **Home** or **Sister**. All four numbers and the label are optional. Collapsing the section keeps the draft. Clear the other number and save to remove its label too.
+On **Add student** or **Edit student**, enter a number and label it as the student?s, mother?s, father?s, unspecified or another contact with a custom label. The first number becomes primary. Select another number to make it primary. Adding a secondary number keeps the current primary. If you remove the primary, check the replacement before saving. Removing all numbers clears phone sign-in.
 
-Staff can call saved numbers from **Student information**. Teachers can also edit them there offline on a prepared device. The existing WhatsApp number remains the contact used for search, roster exports and WhatsApp. Additional numbers do not grant sign-in access or appear in the Student portal.
+Staff can search by any saved number and call individual numbers from **Student information**. Teachers can also edit them offline on a prepared device. The primary number appears on the roster and in exports, is the default for WhatsApp and is used for student sign-in when eligible. Changing it can sign the student out. A shared number needs [guardian review](roles.md#guardian-access-for-siblings). Permission to send managed messages must be verified for the selected destination. The student portal does not expose family contact details.
 
 **Settings → Teachers** lists imported instructors and their accounts. Each row shows the teacher's phone, assigned groups and access status. Open a name to edit contact details or manage **Account access**. Add creates a profile and its Teacher account. Phone, email and notes are optional. Removing a teacher archives their profile, ends teacher access and clears current group assignments. It preserves instructor attribution in the record history.
 

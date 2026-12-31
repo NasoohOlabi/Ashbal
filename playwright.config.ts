@@ -15,7 +15,12 @@ export default defineConfig({
   testDir: './e2e',
   testIgnore: '**/offline-contracts.spec.ts',
   // Bound browser and child-server load on Windows and CI.
-  workers: 2,
+  workers: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(2)
+    .parse(process.env.PLAYWRIGHT_WORKERS ?? 2),
   outputDir: '.artifacts/test-results',
   reporter: [['list'], ['html', { outputFolder: '.artifacts/playwright-report', open: 'never' }]],
   use: {
@@ -25,7 +30,7 @@ export default defineConfig({
       cookies: [],
       origins: [{ origin, localStorage: [{ name: 'halaqa-language-preference', value: 'en' }] }],
     },
-    trace: 'on',
+    trace: process.env.PLAYWRIGHT_TRACE === 'retain-on-failure' ? 'retain-on-failure' : 'on',
     screenshot: 'only-on-failure',
   },
   projects: [
@@ -43,6 +48,7 @@ export default defineConfig({
       name: 'mobile-landscape',
       testMatch: [
         '**/mobile-landscape.spec.ts',
+        '**/message-notifications.spec.ts',
         '**/absence-hints.spec.ts',
         '**/assistant-model.spec.ts',
         '**/assistant.spec.ts',
@@ -51,14 +57,20 @@ export default defineConfig({
         '**/neon.spec.ts',
         '**/startup-recovery.spec.ts',
         '**/home.spec.ts',
+        '**/homework.spec.ts',
         '**/site.spec.ts',
         '**/course-export.spec.ts',
         '**/community.spec.ts',
+        '**/grouped-roster.spec.ts',
         '**/whatsapp.spec.ts',
         '**/roster-search.spec.ts',
+        '**/student-names.spec.ts',
         '**/role-replica.spec.ts',
+        '**/roles.spec.ts',
+        '**/table-pages.spec.ts',
         '**/summary.spec.ts',
         '**/staff-settings-sync.spec.ts',
+        '**/teacher-student-scope.spec.ts',
         '**/workspace-edits.spec.ts',
         '**/qr-camera.spec.ts',
         '**/peer-stations.spec.ts',

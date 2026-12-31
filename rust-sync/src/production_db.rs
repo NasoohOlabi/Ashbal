@@ -47,13 +47,21 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         db.query("SELECT students.qr_revision, students.deleted_at, qr_scan_sessions.last_student_id, qr_scan_sessions.link_nonce, qr_scan_sessions.link_hash, qr_scan_sessions.auto_approve, qr_scan_sessions.activated_by, qr_scan_sessions.activation_id, qr_pair_limits.attempts, qr_station_activity.review_of, qr_station_activity.auto_approved, qr_station_activity.scanned_by FROM students, qr_scan_sessions, qr_pair_limits, qr_station_activity LIMIT 0", &[]).await?;
         db.query("SELECT public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year) FROM public.students LIMIT 0", &[]).await?;
         db.query(
-            "SELECT personal_phone, father_phone, mother_phone, other_phone, other_phone_label FROM public.students LIMIT 0",
+            "SELECT personal_phone, father_phone, mother_phone, other_phone, other_phone_label, unspecified_phone FROM public.students LIMIT 0",
             &[],
         )
         .await?;
         db.query("SELECT id, auth_user_id, request_hash, applied FROM public.desktop_checkin_receipts LIMIT 0", &[]).await?;
+        if crate::homework::installed(&db)
+            .await
+            .map_err(|_| "Homework schema lookup failed")?
+        {
+            db.query("SELECT o.family_note, o.personal_points, o.official_points, e.sequence, r.seen_sequence, p.candidate
+                 FROM public.homework_occurrences o, public.homework_report_events e,
+                 public.homework_read_receipts r, public.homework_program_proposals p LIMIT 0", &[]).await?;
+        }
         db.query(
-            "SELECT roster_provisioned FROM public.app_accounts LIMIT 0",
+            "SELECT a.roster_provisioned, g.revision, s.id FROM public.app_accounts a, public.guardian_access g, public.guardian_students s LIMIT 0",
             &[],
         )
         .await?;
@@ -94,7 +102,7 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         )
         .await?;
         db.query(
-            "SELECT settings.revision, settings.model, settings.effort, settings.mode,
+            "SELECT settings.revision, settings.model, settings.effort, settings.mode, settings.fast_mode,
                     usage.date, usage.channel, usage.requests, usage.metered_requests,
                     usage.input_tokens, usage.output_tokens, usage.reasoning_tokens
              FROM public.assistant_model_settings settings, public.assistant_model_usage usage LIMIT 0",
@@ -104,10 +112,7 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         db.commit().await?;
         Ok(sync == 6 && versions == 3 && roster_accounts)
     }
-    let ok = matches!(
-        tokio::time::timeout(HEALTH_DEADLINE, check(pool)).await,
-        Ok(Ok(true))
-    );
+    let ok = sanad_core::runtime::health_check(HEALTH_DEADLINE, check(pool)).await;
     (
         if ok {
             StatusCode::OK
@@ -118,12 +123,6 @@ pub(crate) async fn health(pool: &Pool) -> Response {
         Json(json!({"ok": ok})),
     )
         .into_response()
-}
-
-pub(crate) fn retire_idle(pool: &Pool, max_idle: Duration) {
-    // retain only visits connections returned to the pool. Checked-out
-    // transactions and the separate workspace LISTEN connection are untouched.
-    pool.retain(|_, metrics| metrics.last_used() < max_idle);
 }
 
 pub(crate) async fn maintain(pool: Pool) {
@@ -159,6 +158,7 @@ mod tests {
     use super::*;
     use axum::body::to_bytes;
     use deadpool_postgres::{Manager, Object};
+    use sanad_core::database::retire_idle;
     use tokio_postgres::NoTls;
 
     #[tokio::test]

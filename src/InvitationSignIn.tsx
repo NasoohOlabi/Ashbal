@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { LanguageSwitch } from './i18n'
 import { useLanguage } from './useLanguage'
 import { WorkspaceLoading } from './WorkspaceLoading'
+import { usePwaRegistration } from './pwa'
 import './auth.css'
 
 type SignInFailure = 'invalid' | 'device-limit' | 'unavailable'
@@ -46,6 +47,7 @@ export function InvitationSignIn({
   const { language, t } = useLanguage()
   const ar = language === 'ar'
   const [failure, setFailure] = useState<SignInFailure | null>(code ? null : 'invalid')
+  usePwaRegistration(!!failure)
   const redemption = useRef<ReturnType<typeof redeemInvitation>>(undefined)
   useEffect(() => {
     if (!code) return

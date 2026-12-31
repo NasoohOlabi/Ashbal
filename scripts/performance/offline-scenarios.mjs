@@ -13,6 +13,8 @@ const studentId = fixtureId('student-1')
 const learner = 'Fixture learner 0001'
 const courseName = 'Fixture course 1'
 const fixtureDate = '2026-10-31'
+export const studentCalendarDay = (page) =>
+  page.locator(`.student-calendar-grid time[datetime="${fixtureDate}"]`)
 const workspace = '/?page=app'
 const attendance = (date = fixtureDate) =>
   `${workspace}&tab=attendance&course=${courseId}&date=${date}`
@@ -193,15 +195,11 @@ function pointsMutation(view) {
         const picker = page.getByRole('combobox', { name: 'Student', exact: true })
         await picker.fill(learner)
         await picker.press('Enter')
-        if (view !== 'pages')
-          await page
-            .getByRole('combobox', { name: 'Course credit' })
-            .selectOption({ label: courseName })
+        await verify(page.getByLabel('Change course', { exact: true })).toHaveAttribute(
+          'title',
+          courseName,
+        )
         if (view === 'pages') {
-          await verify(page.getByLabel('Change course', { exact: true })).toHaveAttribute(
-            'title',
-            courseName,
-          )
           await field(page, 'From page or surah').fill(pageNumber)
           await field(page, 'To page or surah').fill(pageNumber)
         } else if (view === 'manual') {
@@ -269,7 +267,10 @@ function rosterCreate(inCourse) {
           await open(page, inCourse ? course('students') : `${workspace}&tab=roster&course=all`)
           await findStudent(page).fill(name)
           if (inCourse) await verify(membership(page, name)).toBeChecked()
-          else await verify(exact(page, value).first()).toBeVisible()
+          else
+            await verify(
+              button(page, `Open student: ${name}`).or(button(page, value)),
+            ).toBeVisible()
         },
       }
     },
@@ -305,6 +306,8 @@ function enrollmentMutation(id, control, submit, verifyValue, studentName = lear
     const load = async (page) => {
       await open(page, course('students'))
       await findStudent(page).fill(studentName)
+      if (page.viewportSize().width <= 1024 && !['course-enroll', 'course-withdraw'].includes(id))
+        await button(page, 'Group and materials · ' + studentName).click()
     }
     return {
       async setup(page, verify) {
@@ -451,12 +454,14 @@ export const scenarios = [
     }
     return {
       disconnected: waitForOffline,
-      async setup(page) {
+      async setup(page, verify) {
         await open(page, url)
         await button(page, /^Edit (student|phone)$/).click()
         await field(page, 'First name').fill('Updated fixture learner')
         await field(page, 'Location').fill(value)
-        await field(page, 'WhatsApp number').fill('+12025550183')
+        await page.getByRole('combobox', { name: 'Phone label' }).selectOption('motherPhone')
+        await field(page, 'Phone number: Mother’s phone').fill('+12025550183')
+        await verify(page.getByRole('radio', { name: 'Primary: Mother’s phone' })).toBeChecked()
         await field(page, 'Birth year').fill('2005')
       },
       submit: save,
@@ -489,11 +494,20 @@ export const scenarios = [
     },
     (page, verify) => verify(button(page, 'Export attendance chart')).toBeVisible(),
   ),
-  cached('roster-search', 'teacher', `${workspace}&tab=roster&course=all`, async (page, verify) => {
-    await findStudent(page).fill(learner)
-    await verify(button(page, /^[Oo]pen student/).first()).toBeVisible()
-    await verify(exact(page, '0001').or(exact(page, learner)).first()).toBeVisible()
-  }),
+  cached(
+    'roster-search',
+    'teacher',
+    `${workspace}&tab=roster&course=${courseId}`,
+    async (page, verify) => {
+      await findStudent(page).fill(learner)
+      await verify(page.getByLabel('Change course', { exact: true })).toHaveAttribute(
+        'title',
+        courseName,
+      )
+      await verify(button(page, /^[Oo]pen student/).first()).toBeVisible()
+      await verify(exact(page, '0001').or(exact(page, learner)).first()).toBeVisible()
+    },
+  ),
   cached('student-profile-history', 'teacher', student(), async (page, verify) => {
     await verify(heading(page, 'Student information')).toBeVisible()
     await verify(field(page, 'Session date')).toHaveValue(fixtureDate)
@@ -505,7 +519,7 @@ export const scenarios = [
   }),
   cached('student-portal', 'student', workspace, async (page, verify) => {
     await verify(heading(page, 'My attendance')).toBeVisible()
-    await verify(exact(page, fixtureDate).first()).toBeVisible()
+    await verify(studentCalendarDay(page)).toBeVisible()
     await verify(button(page, 'Students')).toHaveCount(0)
     await verify(notes(page)).toHaveCount(0)
   }),

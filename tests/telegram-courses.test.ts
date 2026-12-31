@@ -68,7 +68,7 @@ describe('Telegram courses', () => {
       tools: new Set(['get_notebook', 'get_admin_board', 'save_grades']),
       website: 'https://example.test',
       call: async (name, args) => {
-        calls.push({ name, args })
+        calls.push(args !== undefined ? { name, args } : { name })
         return name === 'get_notebook' ? data : board
       },
     }

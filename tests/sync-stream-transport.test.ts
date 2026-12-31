@@ -24,7 +24,10 @@ test('workspace transport delivers, reconnects, falls back from a blackhole, and
   http.on('upgrade', (request, socket, head) => {
     upgrades++
     if (websocketMode === 'blackhole') return
-    if (websocketMode === 'reject') return socket.destroy()
+    if (websocketMode === 'reject') {
+      socket.destroy()
+      return
+    }
     for (const handler of upgradeHandlers) handler.call(http, request, socket, head)
   })
   const requestHandlers = http.listeners('request')

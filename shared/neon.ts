@@ -1,4 +1,11 @@
 import { z } from 'zod'
+import {
+  courseIdSchema,
+  enrollmentIdSchema,
+  isoDateTimeSchema,
+  studentIdSchema,
+  teacherIdSchema,
+} from './ids'
 import { invitationProfileSchema } from './invitations'
 import { eventSchema, statusSchema } from './ledger'
 
@@ -16,6 +23,7 @@ export const studentContactPhoneSchema = z.object({
   motherPhone: optionalContactText(40),
   otherPhone: optionalContactText(40),
   otherPhoneLabel: optionalContactText(60),
+  unspecifiedPhone: optionalContactText(40),
 })
 export const studentContactPhoneFields = studentContactPhoneSchema.keyof().options
 export const studentContactPhoneMask = {
@@ -24,6 +32,7 @@ export const studentContactPhoneMask = {
   motherPhone: true,
   otherPhone: true,
   otherPhoneLabel: true,
+  unspecifiedPhone: true,
 } as const
 
 export const neonTeacherSchema = z.object({
@@ -76,14 +85,14 @@ const validStudentName = ({ firstName, lastName }: { firstName: string; lastName
   [firstName, lastName].filter(Boolean).join(' ').length <= 200
 export const legacyTeacherStudentUpdateSchema = teacherStudentFieldsSchema
   .extend({
-    studentId: z.uuid(),
+    studentId: studentIdSchema,
     expected: legacyStudentProfileVersionSchema,
   })
   .refine(validStudentName)
 export const teacherStudentUpdateSchema = teacherStudentFieldsSchema
   .extend({
     ...studentContactPhoneSchema.shape,
-    studentId: z.uuid(),
+    studentId: studentIdSchema,
     expected: studentProfileVersionSchema,
   })
   .refine(validStudentName)
@@ -101,7 +110,7 @@ export const courseInputSchema = z.object({
 })
 const percentage = z.number().min(0).max(100)
 export const courseSettingsSchema = z.strictObject({
-  id: z.uuid(),
+  id: courseIdSchema,
   attendanceMinimum: percentage,
   practicalMinimum: percentage,
   theoryMinimum: percentage,
@@ -117,17 +126,17 @@ export const courseSchema = courseInputSchema.extend({
   theoryMinimum: percentage.default(80),
 })
 export const courseStatusSchema = z.strictObject({ id: z.uuid(), open: z.boolean() })
-export const courseDefaultSchema = z.strictObject({ courseId: z.uuid().nullable() })
+export const courseDefaultSchema = z.strictObject({ courseId: courseIdSchema.nullable() })
 export const gradeDecisionSchema = z.strictObject({
   requestId: z.uuid(),
   result: z.enum(['pass', 'fail', 'calculated']),
   note: z.string().trim().min(1).max(2000),
   actor: z.string().min(1),
-  at: z.iso.datetime(),
+  at: isoDateTimeSchema,
 })
 export const gradeDecisionInputSchema = gradeDecisionSchema
   .pick({ requestId: true, result: true, note: true })
-  .extend({ id: z.uuid() })
+  .extend({ id: enrollmentIdSchema })
 export const enrollmentSchema = z.object({
   groupId: z.uuid().nullable().optional(),
   groupName: z.string().nullable().optional(),
@@ -155,7 +164,7 @@ export const enrollmentMaterialsSchema = z.strictObject({
   received: z.boolean(),
 })
 export const enrollmentHandbookSchema = z.strictObject({
-  id: z.uuid(),
+  id: enrollmentIdSchema,
   handbookReceived: z.boolean(),
 })
 export const enrollmentMembershipSchema = z.strictObject({
@@ -185,7 +194,7 @@ export const enrollmentAssignmentSchema = z
   )
 export type EnrollmentAssignment = z.infer<typeof enrollmentAssignmentSchema>
 export const enrollmentGradesSchema = z.strictObject({
-  id: z.uuid(),
+  id: enrollmentIdSchema,
   notes: z.string().optional(),
   practical: z.number().min(0).max(100).nullable(),
   theory: z.number().min(0).max(100).nullable(),
@@ -215,6 +224,7 @@ const authUserId = z.string().min(1).max(256)
 const accountRole = z.enum(['administrator', 'teacher', 'student'])
 const expiry = z.iso.datetime().nullable()
 export const neonStudentAccountSchema = z.object({
+  guardian: z.literal(true).optional(),
   role: z.literal('student'),
   invitationProfile: invitationProfileSchema.optional(),
   id: z.uuid(),
@@ -241,7 +251,7 @@ export const neonStudentAttendanceSchema = z.object({
           open: true,
           globalDefault: true,
         })
-        .extend({ pointsEnabled: z.boolean().optional() }),
+        .extend({ pointsEnabled: z.boolean().optional(), enrolled: z.boolean().optional() }),
     )
     .optional(),
   attendance: z.array(
@@ -269,7 +279,7 @@ export const neonAdminGrantSchema = z.discriminatedUnion('role', [
   z.strictObject({
     role: z.literal('student'),
     authUserId,
-    studentId: z.uuid(),
+    studentId: studentIdSchema,
     expiresAt: expiry,
   }),
 ])
@@ -344,17 +354,19 @@ export const neonAdminBoardSchema = z.object({
       role: accountRole.nullable(),
       active: z.boolean(),
       expiresAt: expiry,
-      teacherId: z.uuid().nullable(),
-      studentId: z.uuid().nullable(),
+      teacherId: teacherIdSchema.nullable(),
+      studentId: studentIdSchema.nullable(),
       rosterProvisioned: z.boolean().optional(),
       accessActive: z.boolean().optional(),
     }),
   ),
-  teachers: z.array(z.object({ teacherId: z.uuid(), name: z.string(), active: z.boolean() })),
+  teachers: z.array(
+    z.object({ teacherId: teacherIdSchema, name: z.string(), active: z.boolean() }),
+  ),
   teacherDirectory: z
     .array(
       z.object({
-        teacherId: z.uuid(),
+        teacherId: teacherIdSchema,
         revision: z.string().regex(/^\d+$/).optional(),
         authUserId: authUserId.nullish(),
         role: accountRole.nullish(),

@@ -206,8 +206,13 @@ pub(super) async fn observe(
                     | "list_qr_card_status"
                     | "update_profile"
                     | "record_teacher_memorization"
+                    | "record_awqaf_assessments"
                     | "set_student_flag"
                     | "clear_student_flag"
+                    | "list_homework_programs"
+                    | "preview_homework_program"
+                    | "get_homework_preview"
+                    | "confirm_homework_program"
             )
     });
     metadata.tools.truncate(16);

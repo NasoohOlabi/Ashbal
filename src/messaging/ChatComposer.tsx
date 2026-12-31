@@ -6,7 +6,7 @@ import './chat.css'
 
 type ComposerProps = Pick<
   ComponentProps<'textarea'>,
-  'onKeyDown' | 'maxLength' | 'aria-invalid'
+  'onKeyDown' | 'maxLength' | 'aria-invalid' | 'enterKeyHint'
 > & {
   tab: string
   label: string

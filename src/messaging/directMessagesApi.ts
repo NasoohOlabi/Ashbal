@@ -1,7 +1,18 @@
+import {
+  maximumMessageLength,
+  messagePageSize,
+  MessagingRequestError,
+  readDirectContacts as contacts,
+  readDirectHistory as history,
+  readDirectRoom as room,
+  readDirectRooms as rooms,
+  sendDirectMessage as send,
+  type MessageDraft,
+} from '@nasooholabi/sanad-core/messaging'
 import { z } from 'zod'
 import { AccessDeniedEvent, NeonRequestError } from '../neon'
 
-export const maximumMessageLength = 2000
+export { maximumMessageLength }
 
 const directRoomSchema = z.object({
   peerId: z.uuid(),
@@ -20,75 +31,104 @@ const messageSchema = z.object({
   mine: z.boolean(),
   createdAt: z.iso.datetime(),
 })
-const historySchema = z.object({ messages: z.array(messageSchema).max(50), hasMore: z.boolean() })
-const roomsSchema = z.object({ rooms: z.array(directRoomSchema) })
-const contactsSchema = z.object({ rooms: z.array(directContactSchema) })
-const roomSchema = z.object({ room: directRoomSchema })
-const sentSchema = z.object({ message: messageSchema })
+const historySchema = z.object({
+  messages: z.array(messageSchema).max(messagePageSize),
+  hasMore: z.boolean(),
+})
+const roomsSchema = z.array(directRoomSchema)
+const contactsSchema = z.array(directContactSchema)
+const pushConfigSchema = z.object({ publicKey: z.base64url().nullable() })
+const pushStatusSchema = z.object({ enabled: z.boolean() })
 
 export type DirectMessage = z.infer<typeof messageSchema>
 export type DirectRoom = z.infer<typeof directRoomSchema>
 export type DirectContact = z.infer<typeof directContactSchema>
-export type MessageDraft = { id: string; body: string }
+export type { MessageDraft }
 
 type Session = { userId: string; signal: AbortSignal }
 
-async function request<Schema extends z.ZodType>(
-  { userId, signal }: Session,
-  path: string,
-  schema: Schema,
-  body?: object,
-): Promise<z.output<Schema>> {
+// Losing one conversation (403) is local to the inbox. Only a missing
+// session (401) should retire the entire workspace.
+function unauthorized(userId: string) {
+  window.dispatchEvent(new AccessDeniedEvent(userId, 401))
+}
+
+async function project<T>({ signal }: Session, response: Promise<unknown>, schema: z.ZodType<T>) {
+  const raw = await response.catch((cause: unknown) => {
+    if (cause instanceof MessagingRequestError) throw new NeonRequestError(cause.status)
+    throw cause
+  })
+  signal.throwIfAborted()
+  return schema.parse(raw)
+}
+
+export function readDirectRooms(session: Session) {
+  return project(session, rooms({ ...session, onUnauthorized: unauthorized }), roomsSchema)
+}
+
+export function readDirectContacts(session: Session) {
+  return project(session, contacts({ ...session, onUnauthorized: unauthorized }), contactsSchema)
+}
+
+export function readDirectRoom(session: Session, peerId: string) {
+  return project(
+    session,
+    room({ ...session, onUnauthorized: unauthorized }, peerId),
+    directRoomSchema,
+  )
+}
+
+type HistoryPage = { before: number } | { after: number }
+
+export function readDirectHistory(session: Session, peerId: string, page?: HistoryPage) {
+  return project(
+    session,
+    history({ ...session, onUnauthorized: unauthorized }, peerId, page),
+    historySchema,
+  )
+}
+
+export function sendDirectMessage(session: Session, peerId: string, draft: MessageDraft) {
+  return project(
+    session,
+    send({ ...session, onUnauthorized: unauthorized }, peerId, draft),
+    messageSchema,
+  )
+}
+
+// Keep the full browser subscription, including its expiration, and the
+// existing opt-in/status/disable contract for this installation.
+async function pushRequest({ userId, signal }: Session, body?: object): Promise<unknown> {
   const headers = new Headers({ 'X-User-Id': userId })
   if (body) headers.set('Content-Type', 'application/json')
-  const response = await fetch(`/api/messages/direct/${path}`, {
+  const response = await fetch('/api/messages/direct/push', {
     method: body ? 'POST' : 'GET',
     headers,
-    body: body && JSON.stringify(body),
+    ...(body ? { body: JSON.stringify(body) } : {}),
     cache: 'no-store',
     credentials: 'same-origin',
     redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
   })
   signal.throwIfAborted()
-  if (response.status === 401) window.dispatchEvent(new AccessDeniedEvent(userId, 401))
+  if (response.status === 401) unauthorized(userId)
   if (!response.ok) throw new NeonRequestError(response.status)
-  const result = schema.parse(await response.json())
+  const raw: unknown = await response.json()
   signal.throwIfAborted()
-  return result
+  return raw
 }
 
-export async function readDirectRooms(session: Session) {
-  return (await request(session, 'rooms', roomsSchema)).rooms
+export async function readPushKey(session: Session) {
+  return pushConfigSchema.parse(await pushRequest(session)).publicKey
 }
 
-export async function readDirectContacts(session: Session) {
-  return (await request(session, 'contacts', contactsSchema)).rooms
-}
-
-export async function readDirectRoom(session: Session, peerId: string) {
-  const query = new URLSearchParams({ peerId })
-  const { room } = await request(session, `room?${query}`, roomSchema)
-  if (room.peerId !== peerId) throw new Error('Unexpected direct conversation')
-  return room
-}
-
-type HistoryPage = { before: number } | { after: number }
-
-export function readDirectHistory(session: Session, peerId: string, page?: HistoryPage) {
-  const query = new URLSearchParams({ peerId })
-  if (page && 'before' in page) query.set('before', String(page.before))
-  if (page && 'after' in page) {
-    query.set('after', String(page.after))
-    query.set('wait', '1')
-  }
-  return request(session, `history?${query}`, historySchema)
-}
-
-export async function sendDirectMessage(session: Session, peerId: string, draft: MessageDraft) {
-  const { message } = await request(session, 'send', sentSchema, { peerId, ...draft })
-  if (message.id !== draft.id || !message.mine) throw new Error('Unexpected direct message')
-  return message
+export async function setPushSubscription(
+  session: Session,
+  action:
+    | { action: 'status' | 'disable'; endpoint: string }
+    | { action: 'enable'; subscription: PushSubscriptionJSON; language: 'en' | 'ar' },
+) {
+  return pushStatusSchema.parse(await pushRequest(session, action)).enabled
 }
 
 export function accessDenied(cause: unknown) {

@@ -8,6 +8,7 @@ use tokio_postgres::Transaction;
 
 pub(crate) const RECORD: &str = "/api/memorization/record";
 pub(crate) const TELEGRAM_STATUS: &str = "/mcp/teacher-memorization";
+pub(crate) const AWQAF: &str = "/mcp/awqaf-assessments";
 
 // Course Points starts at 10 per page. Its editable factors apply only to that view and export.
 const DEFAULT_POINTS_PER_PAGE: u32 = 10;
@@ -77,6 +78,29 @@ const EFFECTIVE: &str = r#"
     FROM events
     WHERE student_id=$1::text::uuid AND payload->>'kind' IN ('memorization','memorization_correction')
     ORDER BY (payload->>'page')::int, sequence DESC"#;
+
+pub(crate) async fn achievements(tx: &Transaction<'_>, student: &str) -> Result<Value, Error> {
+    let pages: Vec<i32> = tx
+        .query(EFFECTIVE, &[&student])
+        .await?
+        .iter()
+        .filter(|row| !row.get::<_, bool>(4) && !row.get::<_, bool>(6))
+        .map(|row| row.get(1))
+        .collect();
+    let assessments: Vec<Value> = tx
+        .query(
+            "SELECT jsonb_build_object('date', payload->>'date', 'sabr', payload->>'sabr',
+                                   'mark', COALESCE(payload->>'mark', ''))
+         FROM events WHERE student_id=$1::text::uuid AND payload->>'kind'='cst'
+         ORDER BY payload->>'date' DESC, sequence DESC",
+            &[&student],
+        )
+        .await?
+        .iter()
+        .map(|row| row.get(0))
+        .collect();
+    Ok(json!({"pages": pages, "assessments": assessments}))
+}
 
 pub(crate) async fn telegram_status(
     tx: &Transaction<'_>,
@@ -411,7 +435,7 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                               AND NOT COALESCE((payload->>'partial')::boolean,false)
                             ORDER BY page
                         ),
-                        public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year)
+                        public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year), s.first_name, s.last_name
                  FROM members m JOIN students s ON s.id=m.student_id ORDER BY s.name,s.id",
                 &[&id],
             ).await?;
@@ -421,6 +445,8 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
                     "id":row.get::<_,String>(0),
                     "name":row.get::<_,String>(1),
                     "pages":row.get::<_,Vec<i32>>(2),
+                    "firstName":row.get::<_,Option<String>>(4),
+                    "lastName":row.get::<_,Option<String>>(5),
                 });
                 if let Some(qualifier) = row.get::<_, Option<String>>(3) {
                     student["nameQualifier"] = json!(qualifier);
@@ -499,6 +525,9 @@ pub(crate) async fn write(
             .filter(|d| date(d))
             .ok_or(Error::Invalid)?;
         let en = optional_uuid(v, "enrollmentId")?;
+        if en.is_none() && !grant.is_admin() {
+            return Err(Error::Forbidden);
+        }
         enrollment(tx, student, en).await?;
         if let Some(verses) = v.get("verses") {
             strict(verses, &["surah", "from", "to"])?;
@@ -574,7 +603,11 @@ pub(crate) async fn write(
             .find(|r| r.get::<_, String>(0) == target && !r.get::<_, bool>(4))
             .ok_or(Error::Conflict)?;
         let en = if kind == "credit" {
-            optional_uuid(v, "enrollmentId")?
+            let credit = optional_uuid(v, "enrollmentId")?;
+            if credit.is_none() && !grant.is_admin() {
+                return Err(Error::Forbidden);
+            }
+            credit
         } else {
             None
         };
@@ -645,6 +678,32 @@ pub(crate) async fn points_options(tx: &Transaction<'_>, grant: &Grant) -> Resul
         })
         .collect();
     Ok(json!({"students":students,"teachers":teachers,"enrollments":enrollments}))
+}
+
+pub(crate) async fn record_awqaf(
+    tx: &Transaction<'_>,
+    actor: &str,
+    grant: &Grant,
+    input: &Value,
+) -> Result<Value, Error> {
+    strict(input, &["records"])?;
+    let records = input["records"]
+        .as_array()
+        .filter(|rows| (1..=20).contains(&rows.len()))
+        .ok_or(Error::Invalid)?;
+    // Take student locks in a consistent order across concurrent batches.
+    let mut students = std::collections::BTreeMap::new();
+    for record in records {
+        uuid(record, "enrollmentId")?;
+        let student = uuid(record, "studentId")?.to_ascii_lowercase();
+        if students.insert(student, record).is_some() {
+            return Err(Error::Invalid);
+        }
+    }
+    for record in students.values() {
+        points_write(tx, "/api/points/cst", actor, grant, record).await?;
+    }
+    Ok(json!({"saved":records.len()}))
 }
 
 pub(crate) async fn points_write(
@@ -724,7 +783,12 @@ pub(crate) async fn points_write(
     if let Some(teacher) = teacher {
         approved_teacher(tx, teacher).await?;
     }
-    enrollment(tx, student, course_credit).await?;
+    // Honor exact retries of legacy entries above, but require a course for new awards.
+    let credit = course_credit.ok_or(Error::Invalid)?;
+    enrollment(tx, student, Some(credit)).await?;
+    if tx.query_opt("SELECT 1 FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.id=$1::text::uuid AND c.points_enabled FOR SHARE OF c", &[&credit]).await?.is_none() {
+        return Err(Error::Forbidden);
+    }
     let instructor = teacher.unwrap_or(grant.id());
     let inserted = tx.execute("INSERT INTO events(id,teacher_id,student_id,actor,client_time,payload,enrollment_id) VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,now(),$5,$6::text::uuid) ON CONFLICT (id) DO NOTHING", &[&id,&instructor,&student,&actor,&payload,&course_credit]).await?;
     if inserted == 0 {

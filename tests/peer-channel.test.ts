@@ -1,6 +1,6 @@
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { expect, test, vi } from 'vitest-runner'
-import { connectChannel } from '../src/peers/channel'
+import { channelPolicy, connectChannel } from '../src/peers/channel'
 import type { Claims, Identity } from '../src/peers/identity'
 import { acceptsTotal, scanCounter, scanKey, scanMessage, scanSchema } from '../src/peers/scans'
 
@@ -40,7 +40,7 @@ function connected(offer = 'first', role: Claims['role'] = 'administrator') {
   const hostIdentity = device(role)
   const participant = device('teacher')
   const host = connectChannel({
-    identity: hostIdentity,
+    ...channelPolicy(hostIdentity),
     hosting: true,
     offer: 'first',
     answer: 'answer',
@@ -53,7 +53,7 @@ function connected(offer = 'first', role: Claims['role'] = 'administrator') {
     },
   })
   const peer = connectChannel({
-    identity: participant,
+    ...channelPolicy(participant),
     hosting: false,
     offer,
     answer: 'answer',

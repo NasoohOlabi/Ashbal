@@ -24,7 +24,10 @@ async function openPageEntry(page: Page, testInfo: TestInfo, language: 'en' | 'a
           teacherId: index === 0 ? teacher.id : null,
         })),
         teachers: [teacher],
-        enrollments: [{ ...enrollments[0], courseName: ar ? 'دورة الشتاء' : 'Winter course' }],
+        enrollments: enrollments.map((entry) => ({
+          ...entry,
+          courseName: ar ? 'دورة الشتاء' : 'Winter course',
+        })),
       },
     }),
   )
@@ -189,7 +192,7 @@ export async function verifyPageEntry(page: Page, testInfo: TestInfo, language: 
   expect(writes).toHaveLength(2)
   expect(writes[1]).toMatchObject({
     studentId: students[1].studentId,
-    enrollmentId: null,
+    enrollmentId: enrollments[1].id,
     fromPage: 604,
     toPage: 604,
   })

@@ -1,12 +1,22 @@
 import { StudentQrCard } from './StudentQrCard'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
+import { bilingual, isNumericValueInRange, NumericField } from './ui'
 import { Toggle } from '@base-ui/react/toggle'
 import { PhoneNumber } from './PhoneNumber'
 import { StudentContactPhoneList, StudentContactPhones } from './StudentContactPhones'
-import { studentContactPhoneValues } from './studentContactPhoneValues'
-import { attendanceStudentName, studentDisplayName } from './studentSearch'
+import {
+  studentContactPhoneValues,
+  studentPhoneDraft,
+  studentPhoneLabel,
+  studentPhoneRows,
+  studentPhoneSaveValues,
+  studentPrimaryPhone,
+  type PhoneField,
+} from './studentContactPhoneValues'
+import { studentDisplayName } from './studentSearch'
 import {
   BookOpen,
+  BookOpenCheck,
   Cake,
   CircleMinus,
   ClipboardCheck,
@@ -16,7 +26,7 @@ import {
   StickyNote,
 } from 'lucide-react'
 import { useLanguage } from './useLanguage'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { studentMemorizationReplica } from './memorizationModel'
 import { useRoleReplica } from './useRoleReplica'
 import {
@@ -26,7 +36,7 @@ import {
   type Payload,
   type Status,
 } from '../shared/ledger'
-import { navigateNotebook, openChildView, setQuery } from './queryState'
+import { navigateNotebook, openChildView, queryHref, setQuery } from './queryState'
 import { courseAttendance } from '../shared/courseGrading'
 import type { SaveStudentProfile } from './useLedger'
 import { StudentAttendanceCalendar } from './StudentAttendanceCalendar'
@@ -149,7 +159,20 @@ export function StudentDetails({
   const editInSettings = administrator && !offline && !student.deleted
   const editLabel = ar ? 'تعديل الطالب' : 'Edit student'
   const historyLabel = ar ? 'سجل الحضور' : 'Attendance history'
+  const followUp = {
+    view: 'messages',
+    messageView: 'whatsapp',
+    messagePeer: '',
+    waPage: 'contact',
+    waStudent: student.studentId,
+    waCourse:
+      courseId ||
+      memberships.find((m) => m.active && courses.some((c) => c.id === m.courseId && c.open))
+        ?.courseId ||
+      '',
+  }
   const fatherName = student.fatherName?.trim()
+  const primaryPhone = studentPhoneRows(student)[0]
   return (
     <div className="student-details">
       <section className="panel student-details-overview" aria-labelledby="student-details-title">
@@ -164,6 +187,23 @@ export function StudentDetails({
           }
           actions={
             <>
+              {selectedCourse && selectedCourse.pointsEnabled !== false && !offline && (
+                <button
+                  className="icon-button"
+                  aria-label={ar ? 'الواجبات' : 'Homework'}
+                  title={ar ? 'الواجبات' : 'Homework'}
+                  onClick={() =>
+                    openChildView({
+                      view: 'homework',
+                      homeworkView: 'summary',
+                      course: courseId,
+                      student: student.studentId,
+                    })
+                  }
+                >
+                  <BookOpenCheck size={20} aria-hidden="true" />
+                </button>
+              )}
               {administrator && userId && !offline && student.active && !student.deleted && (
                 <StudentQrCard
                   key={student.studentId}
@@ -258,9 +298,11 @@ export function StudentDetails({
           )}
           <div className="student-detail-meta">
             <span>
-              <span className="sr-only">
-                {ar ? '\u0631\u0642\u0645 \u0627\u0644\u0647\u0627\u062a\u0641' : 'Phone'}:{' '}
-              </span>
+              {student.whatsapp && primaryPhone && (
+                <span className={primaryPhone.field === 'unspecifiedPhone' ? 'sr-only' : undefined}>
+                  {studentPhoneLabel(student, primaryPhone.field, ar)}:{' '}
+                </span>
+              )}
               {student.whatsapp ? (
                 <PhoneNumber value={student.whatsapp} part="dial" />
               ) : ar ? (
@@ -269,6 +311,21 @@ export function StudentDetails({
                 'Not provided'
               )}
             </span>
+            {canWrite && !offline && (
+              <a
+                className="course-name-link inline-flex min-h-11 min-w-11 items-center"
+                aria-label={ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp'}
+                title={ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp'}
+                href={queryHref(followUp)}
+                onClick={(event) => {
+                  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+                  event.preventDefault()
+                  openChildView(followUp)
+                }}
+              >
+                {ar ? 'متابعة' : 'Follow up'}
+              </a>
+            )}
             <span className="student-detail-meta-item">
               <MapPin size={14} aria-hidden="true" />
               <span className="sr-only">
@@ -286,70 +343,40 @@ export function StudentDetails({
               </span>
               <bdi>{student.birthYear ?? '\u2014'}</bdi>
             </span>
-            <StudentCourseMemberships
-              key={student.studentId}
-              studentId={student.studentId}
-              courses={courses}
-              enrollments={memberships}
-              administrator={administrator}
-            />
+            <div className="flex min-w-0 flex-auto items-center justify-between gap-2">
+              <StudentCourseMemberships
+                key={student.studentId}
+                studentId={student.studentId}
+                courses={courses}
+                enrollments={memberships}
+                administrator={administrator}
+              />
+              {userId && (!offline || savedMemorization) && (
+                <button
+                  className="student-details-memorization inline-flex min-h-11 shrink-0 items-center gap-1 font-semibold"
+                  aria-label={
+                    ar
+                      ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                      : 'Open memorization'
+                  }
+                  title={
+                    ar
+                      ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
+                      : 'Open memorization'
+                  }
+                  onClick={() =>
+                    openChildView({ view: 'memorization', student: student.studentId })
+                  }
+                >
+                  <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
+                  {ar ? 'الحفظ' : 'Memorization'}
+                </button>
+              )}
+            </div>
           </div>
           <StudentContactPhoneList student={student} ar={ar} />
-          {canWrite && !offline && (
-            <button
-              className="secondary student-detail-follow-up"
-              onClick={() =>
-                openChildView({
-                  view: 'messages',
-                  messageView: 'whatsapp',
-                  messagePeer: '',
-                  waPage: 'contact',
-                  waStudent: student.studentId,
-                  waCourse:
-                    courseId ||
-                    memberships.find(
-                      (m) => m.active && courses.some((c) => c.id === m.courseId && c.open),
-                    )?.courseId ||
-                    '',
-                })
-              }
-            >
-              {ar ? 'متابعة عبر واتساب' : 'Follow up in WhatsApp'}
-            </button>
-          )}
         </div>
       </section>
-      <div className="student-details-sections">
-        {flagsUserId && (
-          <StudentFlags
-            key={`${flagsUserId}:${student.studentId}:${profileRefresh}`}
-            studentId={student.studentId}
-            userId={flagsUserId}
-            ar={ar}
-          />
-        )}
-        {userId && (!offline || savedMemorization) && (
-          <section className="panel student-details-memorization flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">{ar ? 'الحفظ' : 'Memorization'}</h2>
-            <button
-              className="icon-button"
-              aria-label={
-                ar
-                  ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
-                  : 'Open memorization'
-              }
-              title={
-                ar
-                  ? '\u0641\u062a\u062d \u0633\u062c\u0644 \u0627\u0644\u062d\u0641\u0638'
-                  : 'Open memorization'
-              }
-              onClick={() => openChildView({ view: 'memorization', student: student.studentId })}
-            >
-              <BookOpen size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-            </button>
-          </section>
-        )}
-      </div>
       <div className="student-details-activity">
         <section
           className="panel student-details-attendance"
@@ -362,7 +389,7 @@ export function StudentDetails({
                 className="primary inline-flex min-h-11 items-center gap-2"
                 onClick={() =>
                   navigateNotebook('attendance', courseId, {
-                    q: administrator ? '' : attendanceStudentName(student),
+                    q: administrator ? '' : studentDisplayName(student),
                     group: '',
                     student: '',
                   })
@@ -562,6 +589,7 @@ export function StudentDetails({
                 records={detailRecords}
                 courses={courses}
                 memberships={memberships}
+                showDayDetails
                 onEdit={
                   canEditAttendance && student.active && !student.deleted
                     ? (value, status) => save([{ ...value, status }])
@@ -609,6 +637,14 @@ export function StudentDetails({
           <p className="muted">{ar ? 'لا يوجد' : 'None'}</p>
         )}
       </section>
+      {flagsUserId && (
+        <StudentFlags
+          key={`${flagsUserId}:${student.studentId}:${profileRefresh}`}
+          studentId={student.studentId}
+          userId={flagsUserId}
+          ar={ar}
+        />
+      )}
     </div>
   )
 }
@@ -628,6 +664,11 @@ function TeacherStudentForm({
 }) {
   const { language } = useLanguage()
   const ar = language === 'ar'
+  const birthYearInput = useRef<HTMLInputElement>(null)
+  const birthYearRangeError = bilingual(language, {
+    en: `Enter a birth year between 1900 and ${maximumBirthYear}.`,
+    ar: `أدخل سنة ميلاد بين 1900 و${maximumBirthYear}.`,
+  })
   const [expected] = useState(() => ({
     firstName: student.firstName ?? student.name,
     lastName: student.lastName ?? '',
@@ -640,27 +681,41 @@ function TeacherStudentForm({
   const [firstName, setFirstName] = useState(student.firstName ?? student.name)
   const [lastName, setLastName] = useState(student.lastName ?? '')
   const group = student.group
-  const [whatsapp, setWhatsapp] = useState(student.whatsapp ?? '')
-  const [contactPhones, setContactPhones] = useState(() => studentContactPhoneValues(student))
+  const [primaryPhone, setPrimaryPhone] = useState<PhoneField | null>(
+    () => studentPhoneRows(student).find((row) => row.primary)?.field ?? null,
+  )
+  const [contactPhones, setContactPhones] = useState(() => studentPhoneDraft(student))
   const [location, setLocation] = useState(student.location ?? '')
   const [birthYear, setBirthYear] = useState(student.birthYear?.toString() ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   return (
     <form
-      className="role-editor"
+      className="role-editor teacher-student-form"
       onSubmit={(event) => {
         event.preventDefault()
         if (disabled || busy) return
+        const trimmedBirthYear = birthYear.trim()
+        if (
+          !isNumericValueInRange(trimmedBirthYear, {
+            mode: 'integer',
+            min: 1900,
+            max: maximumBirthYear,
+          })
+        ) {
+          setError(birthYearRangeError)
+          birthYearInput.current?.focus()
+          return
+        }
         const input = teacherStudentUpdateSchema.safeParse({
           studentId: student.studentId,
           firstName,
           lastName,
           group,
-          whatsapp: whatsapp.trim() || null,
-          ...studentContactPhoneValues(contactPhones),
+          whatsapp: studentPrimaryPhone(contactPhones, primaryPhone),
+          ...studentPhoneSaveValues(contactPhones, primaryPhone, student),
           location: location.trim() || null,
-          birthYear: birthYear ? Number(birthYear) : null,
+          birthYear: trimmedBirthYear ? Number(trimmedBirthYear) : null,
           expected,
         })
         if (!input.success) {
@@ -715,17 +770,6 @@ function TeacherStudentForm({
           />
         </label>
         <label>
-          {ar ? '\u0631\u0642\u0645 \u0648\u0627\u062a\u0633\u0627\u0628' : 'WhatsApp number'}
-          <input
-            placeholder="09xx xxx xxx"
-            type="tel"
-            maxLength={40}
-            dir="ltr"
-            value={whatsapp}
-            onChange={(e) => setWhatsapp(e.target.value)}
-          />
-        </label>
-        <label>
           {ar ? '\u0627\u0644\u0645\u0646\u0637\u0642\u0629' : 'Location'}
           <input
             placeholder={ar ? 'المدينة أو الحي' : 'City or neighborhood'}
@@ -735,20 +779,21 @@ function TeacherStudentForm({
             onChange={(e) => setLocation(e.target.value)}
           />
         </label>
-        <label>
-          {ar ? '\u0633\u0646\u0629 \u0627\u0644\u0645\u064a\u0644\u0627\u062f' : 'Birth year'}
-          <input
-            placeholder="2012"
-            type="number"
-            min={1900}
-            max={maximumBirthYear}
-            value={birthYear}
-            onChange={(e) => setBirthYear(e.target.value)}
-          />
-        </label>
+        <NumericField
+          ref={birthYearInput}
+          label={bilingual(language, { en: 'Birth year', ar: 'سنة الميلاد' })}
+          placeholder="2012"
+          min={1900}
+          max={maximumBirthYear}
+          rangeError={birthYearRangeError}
+          value={birthYear}
+          onChange={(e) => setBirthYear(e.target.value)}
+        />
       </div>
       <StudentContactPhones
         phones={contactPhones}
+        preferred={primaryPhone}
+        onPrimaryChange={setPrimaryPhone}
         onChange={setContactPhones}
         ar={ar}
         readOnly={disabled || busy}

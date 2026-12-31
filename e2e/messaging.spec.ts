@@ -324,7 +324,18 @@ for (const language of ['en', 'ar'] as const) {
       await page.getByRole('link', { name: new RegExp(fixture.learner.peerName, 'u') }).click()
       await expect(page).toHaveURL(new RegExp(`messagePeer=${fixture.learner.peerId}$`))
       const transcript = page.getByRole('log')
-      await expect(transcript).toContainText(fixture.message.body)
+      const received = transcript.getByRole('button', { name: fixture.message.body, exact: true })
+      await expect(received).toBeVisible()
+      await expect(transcript).not.toContainText(fixture.learner.peerName)
+      const timestamp = transcript.locator('time')
+      await expect(timestamp).toHaveCount(0)
+      await received.press('Enter')
+      await expect(received).toHaveAttribute('aria-expanded', 'true')
+      await expect(timestamp).toHaveAttribute('datetime', fixture.message.createdAt)
+      await expect(received).not.toContainText(await timestamp.innerText())
+      await received.press('Space')
+      await expect(received).toHaveAttribute('aria-expanded', 'false')
+      await expect(timestamp).toHaveCount(0)
       await page
         .getByRole('button', { name: t('Load earlier messages', 'تحميل الرسائل السابقة') })
         .click()
@@ -335,7 +346,8 @@ for (const language of ['en', 'ar'] as const) {
       const send = page.getByRole('button', { name: t('Send message', 'إرسال الرسالة') })
       await expect(send).toBeDisabled()
       await expect(send).toBeInViewport({ ratio: 1 })
-      const received = transcript.getByRole('article').last()
+      await input.press('Enter')
+      await expect(input).toHaveValue('')
       await expect(received).toHaveCSS(
         'background-color',
         dark ? 'rgb(48, 46, 38)' : 'rgb(255, 255, 255)',
@@ -345,20 +357,52 @@ for (const language of ['en', 'ar'] as const) {
       await expect(send).toBeDisabled()
       await expect(send).toBeInViewport({ ratio: 1 })
       await expect(received).toBeInViewport({ ratio: 1 })
-      const reply = t('Synthetic reply <b>safe text</b>', 'رد تجريبي <b>نص آمن</b>')
-      await input.fill(reply)
+      await input.press('Enter')
+      await expect(input).toHaveValue('a'.repeat(2001))
+      const firstLine = t('Synthetic reply', 'رد تجريبي')
+      const secondLine = t('<b>safe text</b>', '<b>نص آمن</b>')
+      const reply = `${firstLine}\n${secondLine}`
+      await input.fill(firstLine)
+      await input.press('Shift+Enter')
+      await expect(input).toHaveValue(`${firstLine}\n`)
+      await page.keyboard.insertText(secondLine)
+      await input.dispatchEvent('keydown', {
+        key: 'Enter',
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      await expect(input).toHaveValue(reply)
+      expect(fixture.draftRequests).toHaveLength(0)
       const accent = dark ? 'rgb(224, 200, 121)' : 'rgb(98, 93, 48)'
       await expect(send).toHaveCSS('background-color', accent)
-      await send.click()
+      // Another tab's first grant notice may arrive after this tab already
+      // verified the same grant. Keep the pending draft and its retry ID.
+      await page.route(
+        '**/api/messages/direct/send',
+        async (route) => {
+          await page.evaluate(() => {
+            const key = 'ashbal-local-grant'
+            const newValue = localStorage.getItem(key)
+            if (!newValue) throw new Error('Expected the verified grant')
+            window.dispatchEvent(new StorageEvent('storage', { key, oldValue: null, newValue }))
+          })
+          await route.fallback()
+        },
+        { times: 1 },
+      )
+      await input.press('Enter')
       await expect(tab).toHaveText(t('Retry sending', 'إعادة الإرسال'))
       await expect(page.getByRole('alert')).toBeVisible()
       await expect(input).not.toBeEditable()
       await page.getByRole('button', { name: t('Retry sending', 'إعادة الإرسال') }).click()
       await expect(transcript.getByText(reply, { exact: true })).toHaveCount(1)
       await expect(transcript.locator('b')).toHaveCount(0)
-      const sent = transcript.getByRole('article').last()
+      const sent = transcript.getByRole('button', { name: reply, exact: true })
       await expect(sent).toHaveCSS('background-color', accent)
       await expect(sent).toBeInViewport({ ratio: 1 })
+      await expect(transcript).not.toContainText(fixture.teacher.peerName)
+      await expect(timestamp).toHaveCount(0)
       await expect(input).toHaveValue('')
       await expect(send).toBeDisabled()
       await page.screenshot({ path: testInfo.outputPath(`private-${language}.png`), scale: 'css' })

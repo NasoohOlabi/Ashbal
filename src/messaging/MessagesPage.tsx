@@ -24,10 +24,9 @@ import {
   useCoursePreference,
   useQueryState,
 } from '../queryState'
-import type { AssistantRole } from '../SiteAssistant'
 import { useLanguage } from '../useLanguage'
 import { WorkspaceBackButton } from '../WorkspaceBackButton'
-import { WorkspaceNavigation } from '../WorkspaceNavigation'
+import { WorkspaceNavigation, type WorkspaceAudience } from '../WorkspaceNavigation'
 import { WorkspacePageHeader } from '../WorkspacePageHeader'
 import { DirectChat } from './DirectChat'
 import {
@@ -37,6 +36,7 @@ import {
   type DirectRoom,
 } from './directMessagesApi'
 import { InboxAssistant } from './InboxAssistant'
+import { MessageNotifications, NotificationPrompt } from './MessageNotifications'
 import type { InboxPreview } from './inboxPreview'
 import { messageLabels, type MessageLabels } from './messageLabels'
 import './messages.css'
@@ -56,46 +56,48 @@ export default function MessagesPage({
   preview,
   returnCourse,
   userId,
-  role,
   canWrite,
   profile,
   signOut,
   cached,
-}: {
+  ...audience
+}: Exclude<WorkspaceAudience, { workspaceRole: 'guardian' }> & {
   preview: InboxPreview
   returnCourse: string
   userId: string
-  role: AssistantRole
   canWrite: boolean
   profile: Profile
   signOut: () => void
   cached?: CachedAccess
 }) {
+  const { workspaceRole: role } = audience
   const { language, t } = useLanguage()
   const assistant = useRef<HTMLDialogElement>(null)
   const labels = messageLabels(language)
   const query = useQueryState()
   const { messagePeer, messageView, q } = query
   const ledger = useContext(StaffLedgerContext)
+  const courses = ledger?.courses ?? []
   const { defaultCourse } = useCoursePreference(
     ledger ? userId : undefined,
     {
       loaded: !!ledger?.loaded,
       defaultsReady: !!ledger?.serverLoaded || !!ledger?.offline,
     },
-    ledger?.courses ?? [],
+    courses,
     query,
   )
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine)
   const course =
-    ledger?.courses.find(({ id }) => id === returnCourse) ??
+    courses.find(({ id }) => id === returnCourse) ??
     (returnCourse === 'all' || returnCourse === 'none'
       ? undefined
-      : ledger?.courses.find(({ id }) => id === defaultCourse))
+      : courses.find(({ id }) => id === defaultCourse))
   const connected = online && !cached
   const canStart = canWrite && role !== 'student'
   const picker = messageView === 'new'
   const inbox = !messagePeer && !picker
+  const [managedNotifications, setManagedNotifications] = useState(false)
   const whatsapp = messageView === 'whatsapp'
   const ar = language === 'ar'
   const back = {
@@ -109,15 +111,16 @@ export default function MessagesPage({
   }
 
   return (
-    <div className="workspace">
+    <div className="workspace messages-workspace assistant-workspace">
       <WorkspaceNavigation
         defaultCourse={
           course?.id ??
           (returnCourse === 'all' || returnCourse === 'none' ? returnCourse : undefined)
         }
-        pointsEnabled={course?.pointsEnabled !== false}
-        administrator={role === 'administrator'}
-        student={role === 'student'}
+        currentCourse={returnCourse}
+        {...(audience.workspaceRole === 'student'
+          ? audience
+          : { ...audience, pointsEnabled: course?.pointsEnabled !== false })}
         offline={!connected}
         profile={profile}
         leave={signOut}
@@ -132,17 +135,25 @@ export default function MessagesPage({
             actions={
               inbox &&
               connected &&
-              canStart &&
               !whatsapp && (
-                <Button
-                  type="button"
-                  className="icon-button"
-                  aria-label={labels.newMessage}
-                  title={labels.newMessage}
-                  onClick={() => openChildView({ ...messagesInbox, messageView: 'new' })}
-                >
-                  <Plus size={22} aria-hidden="true" />
-                </Button>
+                <>
+                  <MessageNotifications
+                    userId={userId}
+                    language={language}
+                    onManage={() => setManagedNotifications(true)}
+                  />
+                  {canStart && (
+                    <Button
+                      type="button"
+                      className="icon-button"
+                      aria-label={labels.newMessage}
+                      title={labels.newMessage}
+                      onClick={() => openChildView({ ...messagesInbox, messageView: 'new' })}
+                    >
+                      <Plus size={22} aria-hidden="true" />
+                    </Button>
+                  )}
+                </>
               )
             }
             toolbar={
@@ -213,6 +224,7 @@ export default function MessagesPage({
             key={picker ? 'contacts' : 'rooms'}
             userId={userId}
             picker={picker}
+            showPrompt={inbox && !managedNotifications}
             search={q}
           />
         )}
@@ -257,11 +269,13 @@ type ListedRoom = DirectRoom & { peerRole?: 'teacher' | 'student' }
 type ListState = { kind: 'loading' | 'error' | 'denied' } | { kind: 'ready'; rooms: ListedRoom[] }
 
 function DirectRoomList({
+  showPrompt,
   preview,
   userId,
   picker,
   search,
 }: {
+  showPrompt: boolean
   preview?: InboxPreview['rooms']
   userId: string
   picker: boolean
@@ -315,33 +329,36 @@ function DirectRoomList({
     return <p role="status">{search.trim() ? labels.noMatches : labels.noContacts}</p>
   if (!rooms.length) return null
   return (
-    <ul className="panel messages-list">
-      {rooms.map(({ peerId, peerName, peerRole }) => {
-        const destination = { ...messagesInbox, messagePeer: peerId }
-        return (
-          <li key={peerId}>
-            <a
-              href={queryHref(destination)}
-              onClick={(event) => {
-                if (
-                  event.button !== 0 ||
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.shiftKey ||
-                  event.altKey
-                )
-                  return
-                event.preventDefault()
-                openChildView(destination)
-              }}
-            >
-              <MessageCircle size={20} aria-hidden="true" />
-              <bdi>{peerName}</bdi>
-              {peerRole && <span>{labels[peerRole]}</span>}
-            </a>
-          </li>
-        )
-      })}
-    </ul>
+    <>
+      <ul className="panel messages-list">
+        {rooms.map(({ peerId, peerName, peerRole }) => {
+          const destination = { ...messagesInbox, messagePeer: peerId }
+          return (
+            <li key={peerId}>
+              <a
+                href={queryHref(destination)}
+                onClick={(event) => {
+                  if (
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  )
+                    return
+                  event.preventDefault()
+                  openChildView(destination)
+                }}
+              >
+                <MessageCircle size={20} aria-hidden="true" />
+                <bdi>{peerName}</bdi>
+                {peerRole && <span>{labels[peerRole]}</span>}
+              </a>
+            </li>
+          )
+        })}
+      </ul>
+      {showPrompt && <NotificationPrompt userId={userId} language={language} />}
+    </>
   )
 }

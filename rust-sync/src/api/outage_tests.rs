@@ -1,6 +1,8 @@
 use super::*;
 use crate::{mcp_http, oauth};
 use axum::{body::to_bytes, routing::post};
+use deadpool_postgres::{Manager, Runtime};
+use tokio_postgres::NoTls;
 use tower::ServiceExt;
 
 const SECRET: &str = "synthetic auth outage signing secret";
@@ -39,6 +41,45 @@ async fn requests_without_a_session_do_not_check_out_a_connection() {
         .await
         .unwrap();
     assert_eq!(notebook.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn write_routes_require_a_single_matching_origin() {
+    const ORIGIN: &str = "http://localhost";
+    let api = create(
+        "postgresql://127.0.0.1/unused",
+        ORIGIN,
+        "synthetic origin verification signing secret".into(),
+        None,
+    )
+    .unwrap();
+    api.pool.close();
+
+    let app = api.router();
+    for (origins, status) in [
+        (vec![ORIGIN], StatusCode::UNAUTHORIZED),
+        (vec![], StatusCode::FORBIDDEN),
+        (vec![""], StatusCode::FORBIDDEN),
+        (vec![ORIGIN, ORIGIN], StatusCode::FORBIDDEN),
+        (vec![ORIGIN, "http://other.test"], StatusCode::FORBIDDEN),
+    ] {
+        let mut request = Request::builder().method(Method::POST).uri("/api/events");
+        for origin in origins {
+            request = request.header(header::ORIGIN, origin);
+        }
+        let response = app
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        if status == StatusCode::UNAUTHORIZED {
+            assert_eq!(
+                response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+                ORIGIN
+            );
+        }
+    }
 }
 
 #[tokio::test]

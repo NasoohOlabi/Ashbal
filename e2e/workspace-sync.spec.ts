@@ -115,7 +115,12 @@ test(
       await teacher.reload()
       await expect(mark).toHaveAttribute('aria-pressed', 'true')
       await staff.setOffline(false)
-      await expect(student.getByRole('cell', { name: 'present', exact: true })).toBeVisible({
+      const day = student
+        .locator('.student-calendar-grid')
+        .getByRole('cell')
+        .filter({ has: student.locator('time[datetime="2026-11-18"]') })
+      const present = day.locator('[data-status="present"]')
+      await expect(present).toBeVisible({
         timeout: 12000,
       })
       const result = await db.query(
@@ -131,7 +136,7 @@ test(
       })
       try {
         await student.reload()
-        await expect(student.getByRole('cell', { name: 'present', exact: true })).toBeVisible()
+        await expect(present).toBeVisible()
       } finally {
         held.resolve()
       }
@@ -145,7 +150,7 @@ test(
       await teacher.reload()
       await expect(mark).toHaveAttribute('aria-pressed', 'false')
       await staff.setOffline(false)
-      await expect(student.getByRole('cell', { name: 'present', exact: true })).toHaveCount(0, {
+      await expect(present).toHaveCount(0, {
         timeout: 12000,
       })
       const cleared = await db.query(
@@ -160,7 +165,7 @@ test(
       await expect(mark).toHaveAttribute('aria-pressed', 'false')
       await mark.click()
       await teacher.getByRole('button', { name: 'Record for this date', exact: true }).click()
-      await expect(student.getByRole('cell', { name: 'present', exact: true })).toBeVisible({
+      await expect(present).toBeVisible({
         timeout: 12000,
       })
       if (rustBinary) {
@@ -189,7 +194,7 @@ test(
         await confirm.click()
         const confirmation = await submitted
         expect(confirmation.ok()).toBe(true)
-        await expect(student.getByRole('cell', { name: 'excused', exact: true })).toBeVisible({
+        await expect(day.locator('[data-status="excused"]')).toBeVisible({
           timeout: 12000,
         })
         const replay = await staff.request.post('/api/assistant', {

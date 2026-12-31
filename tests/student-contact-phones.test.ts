@@ -13,10 +13,65 @@ import {
 } from '../shared/neon'
 import {
   offlineProfileOperationSchema,
+  changedProfileFields,
   offlineStudentOutcomeSchema,
   profileConflicts,
 } from '../shared/offlineStudent'
 import { applyStudentProfile, overlayNotebook } from '../src/offlineNotebookData'
+import {
+  studentPhoneDraft,
+  studentPhoneRows,
+  studentPhoneSaveValues,
+  studentPrimaryPhone,
+  studentContactPhoneChanges,
+  studentContactPhoneValues,
+} from '../src/studentContactPhoneValues'
+
+test('a sole phone is primary and its selection survives additions and edits', () => {
+  const motherPhone = '0990000001'
+  const phones = studentPhoneDraft({ motherPhone })
+  expect(studentPhoneRows(phones)).toEqual([
+    { field: 'motherPhone', value: motherPhone, primary: true },
+  ])
+  phones.personalPhone = '0990000002'
+  expect(studentPrimaryPhone(phones, 'motherPhone')).toBe(motherPhone)
+  phones.motherPhone = '0990000003'
+  expect(studentPrimaryPhone(phones, 'motherPhone')).toBe(phones.motherPhone)
+  phones.motherPhone = null
+  expect(studentPrimaryPhone(phones, 'motherPhone')).toBe(phones.personalPhone)
+  phones.personalPhone = null
+  expect(studentPrimaryPhone(phones, 'motherPhone')).toBeNull()
+})
+
+test('relabeling a primary as unspecified is distinct from deleting it', () => {
+  const saved = { whatsapp: '0990000001', motherPhone: '0990000001', personalPhone: '0990000002' }
+  const draft = {
+    ...studentPhoneDraft(saved),
+    unspecifiedPhone: saved.motherPhone,
+    motherPhone: null,
+  }
+  expect(studentPhoneSaveValues(draft, 'unspecifiedPhone', saved).unspecifiedPhone).toBe(
+    saved.whatsapp,
+  )
+})
+
+test('switching a legacy primary keeps its unlabeled number and collapses equivalent formats', () => {
+  const legacy = { whatsapp: '0990000001', fatherPhone: '0990000002' }
+  const draft = studentPhoneDraft(legacy)
+  const saved = studentContactPhoneValues(legacy)
+  expect(
+    studentContactPhoneChanges(studentPhoneSaveValues(draft, 'unspecifiedPhone'), saved),
+  ).toEqual({})
+  const changes = studentContactPhoneChanges(studentPhoneSaveValues(draft, 'fatherPhone'), saved)
+  expect(changes).toEqual({ unspecifiedPhone: legacy.whatsapp })
+  const switched = { ...legacy, ...changes, whatsapp: studentPrimaryPhone(draft, 'fatherPhone') }
+  expect(studentPhoneRows(switched)).toEqual([
+    { field: 'fatherPhone', value: legacy.fatherPhone, primary: true },
+    { field: 'unspecifiedPhone', value: legacy.whatsapp, primary: false },
+  ])
+  expect(studentPhoneRows({ ...legacy, whatsapp: '+963 990 000 002' })).toHaveLength(1)
+  expect(studentPhoneRows({ ...legacy, whatsapp: '+963 990 000 002' })[0].field).toBe('fatherPhone')
+})
 
 const studentId = '123e4567-e89b-42d3-a456-426614174001'
 const operation = {
@@ -38,6 +93,7 @@ const contact = {
   motherPhone: '00003',
   otherPhone: '00004',
   otherPhoneLabel: 'Home',
+  unspecifiedPhone: '00005',
 }
 const student = {
   ...profile,
@@ -47,6 +103,21 @@ const student = {
   active: true,
 }
 const rosterStudent = { kind: 'student', name: 'Synthetic Student', ...student, ...contact }
+
+test('switching primary offline detects a concurrent change to the selected number', () => {
+  const before = { ...profile, motherPhone: '00003' }
+  const after = { ...before, whatsapp: before.motherPhone }
+  const fields = changedProfileFields(after, before)
+  expect(fields).toEqual(['whatsapp', 'motherPhone'])
+  const switchPhone = offlineProfileOperationSchema.parse({
+    ...operation,
+    expected: { whatsapp: before.whatsapp, motherPhone: before.motherPhone },
+    changes: { whatsapp: after.whatsapp, motherPhone: after.motherPhone },
+  })
+  expect(profileConflicts({ ...before, motherPhone: '00007' }, switchPhone)).toEqual([
+    'motherPhone',
+  ])
+})
 
 test('staff profile contracts preserve omission and accept trimmed values and clears', () => {
   const legacy = neonAdminStudentSchema.parse(student)

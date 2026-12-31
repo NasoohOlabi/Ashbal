@@ -1,4 +1,6 @@
-use ring::rand::{SecureRandom, SystemRandom};
+use sanad_core::auth::{
+    credentials::session_token as generate_session_token, session::LIFETIME_MS,
+};
 use serde_json::Value;
 use tokio_postgres::{Row, Transaction};
 
@@ -34,22 +36,7 @@ impl From<tokio_postgres::Error> for SignInError {
 }
 
 pub(crate) fn session_token() -> Result<String, SignInError> {
-    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    let random = SystemRandom::new();
-    let mut token = String::with_capacity(32);
-    while token.len() < 32 {
-        let mut bytes = [0; 64];
-        random.fill(&mut bytes).map_err(|_| SignInError::Random)?;
-        for byte in bytes {
-            if byte < 248 {
-                token.push(ALPHABET[(byte % 62) as usize] as char);
-                if token.len() == 32 {
-                    break;
-                }
-            }
-        }
-    }
-    Ok(token)
+    generate_session_token().map_err(|_| SignInError::Random)
 }
 
 pub(crate) async fn lock_auth_mutations(tx: &Transaction<'_>) -> Result<(), SignInError> {
@@ -72,7 +59,7 @@ pub(crate) async fn sign_in(
 ) -> Result<SignInOutcome, SignInError> {
     let tx = db.transaction().await?;
     lock_auth_mutations(&tx).await?;
-    let row = eligible_account(&tx, phone, false).await?;
+    let row = browser_account(&tx, phone, false).await?;
     // Perform the same expensive derivation when no eligible credential exists.
     const DUMMY: &str = "195481588d82f3a3f1c05d7546f5fddf:2b0f4f9a0f46e3a7ec5cf693db034684e395b98a0eac74c88d0c6aaa6e9f4b168677cd6c09aff9e2cc6863c3ac68d3f08c9a3b80e9da2ee4219deabdd21cc0a6";
     let stored = row.as_ref().and_then(|r| r.get::<_, Option<String>>(1));
@@ -124,7 +111,7 @@ pub(crate) async fn redeem_invitation(
         return Ok(SignInOutcome::InvalidCredentials);
     };
     let user_id: &str = receipt.get(0);
-    let Some(account) = eligible_account(&tx, user_id, true).await?.filter(|row| {
+    let Some(account) = browser_account(&tx, user_id, true).await?.filter(|row| {
         row.get::<_, bool>(7) && !row.get::<_, bool>(5) && row.get::<_, Option<&str>>(1).is_none()
     }) else {
         return Ok(SignInOutcome::InvalidCredentials);
@@ -139,6 +126,25 @@ pub(crate) async fn redeem_invitation(
     }
     tx.commit().await?;
     Ok(outcome)
+}
+
+async fn browser_account(
+    tx: &Transaction<'_>,
+    lookup: &str,
+    by_user: bool,
+) -> Result<Option<Row>, SignInError> {
+    if let Some(row) = eligible_account(tx, lookup, by_user).await? {
+        return Ok(Some(row));
+    }
+    Ok(tx.query_opt(r#"SELECT u.id::text,c.password,jsonb_build_object(
+        'id',u.id::text,'name',u.name,'email',u.email,'emailVerified',u."emailVerified",'image',u.image,
+        'createdAt',to_char(u."createdAt" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'updatedAt',to_char(u."updatedAt" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),u.name,
+        g.phone,false,true,true
+        FROM guardian_access g JOIN neon_auth."user" u ON u.id=g.user_id
+        JOIN neon_auth.account c ON c."userId"=u.id AND c."providerId"='credential' AND c."accountId"=u.id::text
+        WHERE (($2 AND g.user_id::text=$1) OR (NOT $2 AND g.phone=$1))
+        AND EXISTS(SELECT 1 FROM guardian_students WHERE user_id=g.user_id) FOR UPDATE OF g"#,&[&lookup,&by_user]).await?)
 }
 
 async fn eligible_account(
@@ -185,7 +191,11 @@ async fn issue_session(
     }
     let user: Value = row.get(2);
     let token = session_token()?;
-    let lifetime: i32 = if remember { 604800 } else { 86400 };
+    let lifetime: i32 = if remember {
+        (LIFETIME_MS / 1000) as i32
+    } else {
+        86400
+    };
     let session = tx.query_one(r#"
         INSERT INTO neon_auth.session (id, "userId", token, "expiresAt", "createdAt", "updatedAt", "ipAddress", "userAgent")
         VALUES (gen_random_uuid(), $1::text::uuid, $2, date_trunc('milliseconds', statement_timestamp()) + $3::int * interval '1 second',

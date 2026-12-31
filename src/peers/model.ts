@@ -6,8 +6,8 @@ export type PeerView = {
   role: Claims['role']
   mode: 'idle' | 'host' | 'join'
   busy: boolean
-  issue?: 'authorization' | 'unavailable' | 'pairing' | 'expired' | 'notebook'
-  pairing?: { slot: number; code?: string }
+  issue?: 'authorization' | 'unavailable' | 'pairing' | 'expired' | 'notebook' | undefined
+  pairing?: { slot: number; code?: string | undefined } | undefined
   devices: { slot: number; role?: Claims['role']; phase: 'pairing' | 'connected' | 'failed' }[]
   updates: {
     author: string

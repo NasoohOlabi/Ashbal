@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { startDeploymentFixture } from './deploymentFixture'
+import { startDeploymentFixture, waitForActivation } from './deploymentFixture'
 import { mockSiteMessages } from './siteMessagesFixture'
 import { courseId } from './syntheticNotebook'
 
@@ -25,9 +25,7 @@ for (const language of ['en', 'ar'] as const) {
           exact: true,
         })
         await expect(attendance).toBeVisible()
-        await page.waitForFunction(
-          async () => (await navigator.serviceWorker.ready).active?.state === 'activated',
-        )
+        await waitForActivation(page, activationTimeout)
         await expect.poll(() => fixture.connections).toBeGreaterThan(0)
         const connections = fixture.connections
         await page.evaluate(() => {
@@ -67,9 +65,7 @@ test(
       const dashboard = page.getByRole('button', { name: 'Dashboard', exact: true })
       const messages = page.getByRole('link', { name: 'Messages', exact: true })
       await expect(attendance).toBeVisible()
-      await page.waitForFunction(
-        async () => (await navigator.serviceWorker.ready).active?.state === 'activated',
-      )
+      await waitForActivation(page, activationTimeout)
       await expect.poll(() => fixture.connections).toBeGreaterThan(0)
       if (isMobile) {
         const connections = fixture.connections
@@ -160,9 +156,7 @@ test(
       await page.goto(url)
       const attendance = page.getByRole('button', { name: 'Attendance', exact: true })
       await expect(attendance).toBeVisible()
-      await page.waitForFunction(
-        async () => (await navigator.serviceWorker.ready).active?.state === 'activated',
-      )
+      await waitForActivation(page, activationTimeout)
       await expect.poll(() => fixture.connections).toBeGreaterThan(0)
       const release = fixture.holdDownload({ failures: 2 })
       fixture.deploy()
@@ -257,11 +251,7 @@ async function openSignedInHome(
   )
   await page.goto(fixture.origin)
   await expect(page.locator('html')).toHaveAttribute('data-deployment-asset-version', 'one')
-  await page.waitForFunction(
-    async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated',
-    null,
-    { timeout: activationTimeout },
-  )
+  await waitForActivation(page, activationTimeout)
   await expect.poll(() => fixture.connections).toBe(1)
 }
 
@@ -354,9 +344,7 @@ test('the anonymous homepage skips the authenticated socket', async ({ page }) =
     await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'en'))
     await page.goto(fixture.origin)
     await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible()
-    await page.waitForFunction(
-      async () => !!(await navigator.serviceWorker.getRegistration())?.active,
-    )
+    await waitForActivation(page, activationTimeout)
     expect(fixture.requests.some(({ path }) => path === '/api/auth/get-session')).toBe(true)
     expect(fixture.requests.filter(({ path }) => path.startsWith('/socket.io'))).toEqual([])
   } finally {

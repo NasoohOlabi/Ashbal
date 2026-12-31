@@ -16,6 +16,17 @@ railway logs --service ashbal --environment production --since 1h --lines 5000 -
 
 The summary separates staff and station endpoints. Check the station row first. If a deployment changed during the session, repeat the command with each earlier deployment ID immediately after `railway logs`.
 
+### Where did the time go?
+
+1. On a station, compare `meanFirstHostMs`, `meanFirstAttemptMs` and `meanFirstLinkMs`. Each clock starts when the tab takes ownership of discovery, including idle time before another device arrives. Each milestone counts once per discovery run and only when reached. Check the sample counts (`firstHosts`, `firstAttempts`, `firstLinks`) before comparing averages. `meanSetupMs` covers only the successful attempt.
+2. `noHostPolls` counts station responses without a host while disconnected. `waitingOfferPolls` counts responses with a host but no usable offer or active attempt. On the host, `busyPolls` means another eligible peer was waiting while an attempt was active. `cooldownPolls` means all remaining peers were waiting for retry. Poll intervals vary, so these counts cannot establish elapsed time.
+3. `meanTimeToAnswerMs` covers the host's attempt start through receipt of a matching answer. `failedBeforeAnswer` and `failedAfterAnswer` count attempts abandoned for retry, including replaced offers. The boundary is a matching answer at the host or a successful answer submission at the joining device. `meanFailedSetupMs` measures time spent in those attempts. Check the ICE counters below before attributing failures to connectivity.
+4. `capturesWaiting` and `capturesReady` count new station queue entries without and with a matching scan listener. The listener starts after receiving the host's scan key material. `captureReadyPercent` measures coverage at capture time. Replaying a backlog does not add captures. Look for `scansAccepted` on staff and `totalsAccepted` on receiving devices to confirm actual sharing. These are messages, not unique students or server receipts.
+
+Older clients omit these measurements. Report times are batch arrival times. No extra requests are made.
+
+### Discovery and transport
+
 - `polls` counts successful discovery responses. Polls without attempts can mean no other eligible device was found. A common public address does not prove that Wi-Fi clients can reach each other.
 - `networkReports` counts reports grouped by network. On Railway, discovery uses one valid `X-Real-IP`. If that header is absent, a single valid `X-Forwarded-For` address also works. A missing or ambiguous address limits discovery to the same account (`sameAccountOnlyReports`). The address is only a discovery hint. Live access checks and device verification still apply.
 - `attempts`, `offers`, `answers` and `offerReplaced` describe setup. `noCandidate` means there was no usable local address. Its subset `hostFiltered` means the browser supplied host candidates but none passed the local UDP checks. `mdnsOnly` means only local names were available.

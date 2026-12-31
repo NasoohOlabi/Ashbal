@@ -38,7 +38,7 @@ function setup(
     async query(sql: string, values: unknown[] = []) {
       if (sql.startsWith('UPDATE students SET whatsapp')) {
         whatsapp = typeof values[1] === 'string' ? values[1] : null
-        return { rows: [], rowCount: 1 }
+        return { rows: [{ whatsapp }], rowCount: 1 }
       }
       if (sql.startsWith('SELECT whatsapp FROM students'))
         return { rows: options.assigned === false ? [] : [{ whatsapp }] }
@@ -94,8 +94,18 @@ function setup(
         }
       if (sql.startsWith('SELECT c.id, c.name, c.open'))
         return { rows: [{ id: courseId, name: 'Course', open: true }] }
-      if (sql.startsWith('SELECT ce.id, c.name FROM course_enrollments'))
-        return { rows: studentCourses }
+      if (sql.startsWith('SELECT ce.id AS enrollment_id, c.id'))
+        return {
+          rows: studentCourses.map(({ id, name }) => ({
+            enrollment_id: id,
+            id: courseId,
+            name,
+            open: true,
+            enrolled: true,
+            flagged: false,
+            points_enabled: true,
+          })),
+        }
       if (sql.startsWith('WITH own AS MATERIALIZED')) {
         expect(values).toEqual([studentId])
         return { rows: peerDates }
@@ -151,7 +161,7 @@ function setup(
       new Request(`https://api.example${path}`, {
         method: body ? 'POST' : 'GET',
         headers: { Authorization: `Bearer ${token}`, Origin: 'https://app.example' },
-        body: body ? JSON.stringify(body) : undefined,
+        ...(body ? { body: JSON.stringify(body) } : {}),
       }),
     )
   return { call, rows, handler, studentCourses, peerDates }
@@ -342,6 +352,7 @@ describe('Neon API boundary', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
       student: { studentId, name: 'Student', group: '' },
+      courses: [],
       attendance: [{ date: '2026-11-13', status: 'present' }],
     })
     rows.push({
@@ -374,9 +385,22 @@ describe('Neon API boundary', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
       student: { studentId, name: 'Student', group: '' },
+      courses: [{ id: courseId, name: 'Synthetic course', open: true, enrolled: true }],
       attendance: [
-        { date: '2026-11-13', status: 'excused', enrollmentId, course: 'Synthetic course' },
-        { date: '2026-11-12', status: 'absent', enrollmentId, course: 'Synthetic course' },
+        {
+          date: '2026-11-13',
+          status: 'excused',
+          enrollmentId,
+          courseId,
+          course: 'Synthetic course',
+        },
+        {
+          date: '2026-11-12',
+          status: 'absent',
+          enrollmentId,
+          courseId,
+          course: 'Synthetic course',
+        },
       ],
     })
     expect(rows).toHaveLength(1)

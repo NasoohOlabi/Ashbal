@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest-runner'
 import { noExpiry, type Claims, type Identity } from '../src/peers/identity'
-import { scheduleExpiry } from '../src/peers/expiry'
+import { schedulePeerExpiry as scheduleExpiry } from '@nasooholabi/sanad-core/peer'
 import type { PeerView } from '../src/peers/model'
 
 vi.doMock(import('../src/peers/transport'), async (original) => ({
@@ -8,7 +8,10 @@ vi.doMock(import('../src/peers/transport'), async (original) => ({
   createCoordinator: vi.fn(),
   createParticipant: vi.fn(),
 }))
-vi.doMock('../src/peers/channel', () => ({ connectChannel: vi.fn() }))
+vi.doMock(import('../src/peers/channel'), async (original) => ({
+  ...(await original()),
+  connectChannel: vi.fn(),
+}))
 
 const { connectChannel } = await import('../src/peers/channel')
 const { createRoom } = await import('../src/peers/room')

@@ -1,5 +1,3 @@
-import { withNameQualifier } from './studentSearch'
-
 type Instructor = { id: string; name: string; role: 'administrator' | 'teacher' }
 
 export function instructorLabels(people: Instructor[], ar: boolean) {
@@ -18,7 +16,7 @@ export function instructorLabels(people: Instructor[], ar: boolean) {
   return new Map(
     people.map(({ id, name, role }) => [
       id,
-      withNameQualifier(name, duplicates.has(nameKey(name)) ? roles[role] : undefined),
+      duplicates.has(nameKey(name)) ? `${name} (${roles[role]})` : name,
     ]),
   )
 }

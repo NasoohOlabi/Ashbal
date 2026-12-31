@@ -14,10 +14,11 @@ import { expectMobileBack } from './headerLayout'
 
 const accountId = 'offline-teacher'
 const courseId = '40000000-0000-4000-8000-000000000001'
+const otherCourseId = '40000000-0000-4000-8000-000000000002'
 const studentIds = ['20000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002']
 const names = ['Offline Student One', 'Offline Student Two']
-const unenrolledId = '20000000-0000-4000-8000-000000000003'
-const unenrolledName = 'Offline Student Without Enrollment'
+const otherCourseStudentId = '20000000-0000-4000-8000-000000000003'
+const otherCourseStudentName = 'Offline Second Course Student'
 const oldPhone = '+15550101010'
 const otherPhone = '+15550101011'
 const updatedPhone = '+15550101012'
@@ -41,18 +42,21 @@ test(
     const now = new Date().toISOString()
     const snapshot = {
       teacher,
-      students: [...studentIds, unenrolledId].map((studentId, index) => ({
+      students: [...studentIds, otherCourseStudentId].map((studentId, index) => ({
         kind: 'student',
         studentId,
-        name: names[index] ?? unenrolledName,
+        name: names[index] ?? otherCourseStudentName,
         group: '',
         active: true,
-        whatsapp: studentId === unenrolledId ? oldPhone : null,
+        whatsapp: studentId === otherCourseStudentId ? oldPhone : null,
       })),
-      courses: [{ id: courseId, name: 'Offline Test Course', open: true }],
-      enrollments: studentIds.map((studentId) => ({
+      courses: [
+        { id: courseId, name: 'Offline Test Course', open: true },
+        { id: otherCourseId, name: 'Other Course', open: true },
+      ],
+      enrollments: [...studentIds, otherCourseStudentId].map((studentId) => ({
         id: studentId,
-        courseId,
+        courseId: studentId === otherCourseStudentId ? otherCourseId : courseId,
         studentId,
         level: '',
         practical: null,
@@ -89,7 +93,7 @@ test(
       releaseProfileWrite = resolve
     })
     let serverProfile: EditableProfile = {
-      firstName: unenrolledName,
+      firstName: otherCourseStudentName,
       lastName: '',
       whatsapp: oldPhone,
       location: null,
@@ -107,6 +111,8 @@ test(
       if (path === '/api/device-accounts') return route.fulfill({ json: { accounts: [] } })
       expect(route.request().headers()['x-user-id']).toBe(accountId)
       if (path === '/api/me') return route.fulfill({ json: { account: teacher, teacher } })
+      if (path === '/api/homework/notifications')
+        return route.fulfill({ json: { rows: [], next: null, unread: 0, outstanding: 0 } })
       if (path === '/api/roster-photos') {
         expect(route.request().method()).toBe('GET')
         return route.fulfill({ json: searchParams.has('id') ? { image: null } : { ids: [] } })
@@ -121,7 +127,7 @@ test(
           json: {
             ...snapshot,
             students: snapshot.students.map((student) =>
-              student.studentId === unenrolledId
+              student.studentId === otherCourseStudentId
                 ? {
                     ...student,
                     ...serverProfile,
@@ -165,7 +171,11 @@ test(
                 profileConflicts: conflicts,
               },
             })
-          serverProfile = { ...serverProfile, ...changes }
+          const nextProfile = { ...serverProfile }
+          for (const [key, value] of Object.entries(changes)) {
+            if (value !== undefined) Object.assign(nextProfile, { [key]: value })
+          }
+          serverProfile = nextProfile
           contactReceipts.add(id)
         }
         return route.fulfill({
@@ -322,15 +332,15 @@ test(
     await secondRow.getByRole('button', { name: /present/i }).click()
     await expect(offlinePage.getByText(/2 pending changes/)).toBeVisible()
 
-    const rosterUrl = '/?page=app&tab=roster&course=all'
-    const openUnenrolledStudent = async () => {
+    const rosterUrl = `/?page=app&tab=roster&course=${otherCourseId}`
+    const openOtherCourseStudent = async () => {
       await offlinePage.goto(rosterUrl)
       const mobileOpen = offlinePage.getByRole('button', {
-        name: `Open student: ${unenrolledName}`,
+        name: `Open student: ${otherCourseStudentName}`,
       })
       const desktopOpen = offlinePage
         .getByRole('row')
-        .filter({ hasText: unenrolledName })
+        .filter({ hasText: otherCourseStudentName })
         .getByRole('button', { name: 'Open student', exact: true })
       await mobileOpen.or(desktopOpen).filter({ visible: true }).click()
     }
@@ -340,14 +350,14 @@ test(
     await expect(offlinePage.getByRole('button', { name: 'Save changes' })).toBeEnabled()
     await expect(offlinePage.getByLabel('Choose photo')).toHaveCount(0)
     await expect(offlinePage).toHaveURL(/view=profile/)
-    await openUnenrolledStudent()
+    await openOtherCourseStudent()
     const profile = offlinePage.getByRole('button', { name: 'Profile', exact: true })
     await profile.click()
     await expect(offlinePage.getByRole('button', { name: 'Profile settings' })).toBeEnabled()
     await offlinePage.keyboard.press('Escape')
     const noteField = offlinePage.getByRole('textbox', { name: 'Note', exact: true })
     const savedNotes = offlinePage.getByRole('list', { name: 'Student notes' })
-    const phone = offlinePage.getByRole('textbox', { name: 'WhatsApp number' })
+    const phone = offlinePage.getByRole('textbox', { name: 'Phone number: Unspecified' })
     for (const note of ['First offline note', 'Second offline note']) {
       await offlinePage.getByRole('button', { name: 'Add note', exact: true }).click()
       await noteField.fill(note)
@@ -362,12 +372,13 @@ test(
     await offlinePage
       .getByRole('textbox', { name: 'Location', exact: true })
       .fill('Synthetic location')
-    await offlinePage.getByRole('spinbutton', { name: 'Birth year' }).fill('2010')
+    await offlinePage.getByRole('textbox', { name: 'Birth year' }).fill('2010')
     await phone.fill(updatedPhone)
-    const additionalPhones = offlinePage.getByRole('button', { name: 'Additional phone numbers' })
-    await additionalPhones.click()
-    await offlinePage.getByLabel('Other phone', { exact: true }).fill('0900000004')
-    await offlinePage.getByLabel('Phone label', { exact: true }).fill('Sister')
+    await offlinePage.getByRole('button', { name: 'Add number' }).click()
+    const otherRow = offlinePage.locator('.student-contact-phone-row').last()
+    await otherRow.getByRole('combobox').selectOption('otherPhone')
+    await otherRow.getByRole('textbox', { name: 'Phone number: Other phone' }).fill('0900000004')
+    await offlinePage.getByLabel('Custom label', { exact: true }).fill('Sister')
     await offlinePage.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(offlinePage.getByText(/5 pending changes/)).toBeVisible()
     expect(
@@ -380,15 +391,16 @@ test(
     await expect(offlinePage.locator('a[href="tel:0900000004"]')).toBeVisible()
     await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
     await expect(phone).toHaveValue(updatedPhone)
-    await additionalPhones.click()
-    await expect(offlinePage.getByLabel('Phone label', { exact: true })).toHaveValue('Sister')
+    await expect(offlinePage.getByLabel('Custom label', { exact: true })).toHaveValue('Sister')
     await expect(offlinePage.getByRole('textbox', { name: 'Last name', exact: true })).toHaveValue(
       'Student',
     )
     await expect(offlinePage.getByRole('textbox', { name: 'Location', exact: true })).toHaveValue(
       'Synthetic location',
     )
-    await expect(offlinePage.getByRole('spinbutton', { name: 'Birth year' })).toHaveValue('2010')
+    const birthYearInput = offlinePage.getByRole('textbox', { name: 'Birth year' })
+    await expect(birthYearInput).toHaveValue('2010')
+    await expect(birthYearInput).toHaveAttribute('inputmode', 'numeric')
     await offlinePage.goto(courseUrl)
     await expect(firstRow.getByRole('button', { name: /present/i })).toHaveAttribute(
       'aria-pressed',
@@ -487,7 +499,9 @@ test(
     ).toHaveAttribute('aria-current', 'page')
 
     await test.step('closes the online profile form after local commit while the write is held', async () => {
-      await offlinePage.goto(`/?page=app&view=student&course=all&student=${unenrolledId}`)
+      await offlinePage.goto(
+        `/?page=app&view=student&course=${otherCourseId}&student=${otherCourseStudentId}`,
+      )
       await offlinePage.getByRole('button', { name: /^Edit (student|phone)$/ }).click()
       const location = offlinePage.getByRole('textbox', { name: 'Location', exact: true })
       await location.fill('Slow link location')
@@ -523,7 +537,9 @@ test(
     const clockStart = Date.now()
     await offlinePage.clock.install({ time: clockStart })
     await offlinePage.clock.pauseAt(clockStart + 1_000)
-    await offlinePage.goto(`/?page=app&view=student&course=all&student=${unenrolledId}`)
+    await offlinePage.goto(
+      `/?page=app&view=student&course=${otherCourseId}&student=${otherCourseStudentId}`,
+    )
     await offlinePage.clock.runFor(500)
     await expect(offlinePage.getByText('First offline note', { exact: true })).toHaveCount(1)
     await offlinePage.evaluate(() => {

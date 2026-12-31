@@ -1,5 +1,6 @@
 import { RefreshCw } from 'lucide-react'
 import { useEffect } from 'react'
+import { usePwaRegistration } from './pwa'
 import { AshbalLogo } from './brand/components'
 import { LanguageSwitch } from './i18n'
 import { useLanguage } from './useLanguage'
@@ -30,6 +31,7 @@ export function DownloadRecovery(
   const { t, language } = useLanguage()
   const ar = language === 'ar'
   const { page } = props
+  usePwaRegistration()
   useEffect(() => {
     // A pairing link has already been removed from the address bar. Never
     // put it back or reload the page as if this were a paired station.

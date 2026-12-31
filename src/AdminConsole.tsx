@@ -1,3 +1,4 @@
+import { GuardianAccess } from './GuardianAccess'
 import { newEditVersion } from './accountRequest'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { QrCards } from './QrCards'
@@ -6,9 +7,17 @@ import { CopyableInvitation, InviteAccounts, type Invitation } from './InviteAcc
 import { PhoneNumber } from './PhoneNumber'
 import { StudentContactPhones } from './StudentContactPhones'
 import { StudentCourseMemberships } from './StudentCourseMemberships'
-import { studentContactPhoneChanges, studentContactPhoneValues } from './studentContactPhoneValues'
+import {
+  studentContactPhoneChanges,
+  studentContactPhoneValues,
+  studentPhoneDraft,
+  studentPhoneRows,
+  studentPhoneSaveValues,
+  studentPrimaryPhone,
+  type PhoneField,
+} from './studentContactPhoneValues'
 import { TableHeader, TableToolbar } from './DataTable'
-import { matchesText, studentDisplayName, withNameQualifier } from './studentSearch'
+import { matchesText, studentDisplayName, studentNameColumns } from './studentSearch'
 import { useDataTable } from './useDataTable'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import {
@@ -321,11 +330,15 @@ export function AdminConsole({
         matchesText(studentDisplayName(student), query.adminStudentSearch),
     ),
     [
-      { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
+      {
+        id: 'first',
+        label: ar ? 'الاسم الأول' : 'First name',
+        value: (s) => studentNameColumns(s).first,
+      },
       {
         id: 'last',
         label: ar ? 'اسم العائلة' : 'Last name',
-        value: (s) => withNameQualifier(s.lastName, s.nameQualifier),
+        value: (s) => studentNameColumns(s).last,
       },
       {
         id: 'groupName',
@@ -461,7 +474,7 @@ export function AdminConsole({
         <OfflineAdministrationWarning cached={cached} />
       )}
       <WorkspaceNavigation
-        administrator
+        workspaceRole="administrator"
         pointsEnabled={
           ledger.courses.find((course) => course.id === query.course)?.pointsEnabled !== false
         }
@@ -517,8 +530,7 @@ export function AdminConsole({
                       studentId: activeEditing.studentId,
                       name: activeEditing.name,
                     }}
-                    studentName={activeEditing.name}
-                    nameQualifier={activeEditing.nameQualifier}
+                    studentName={studentDisplayName(activeEditing)}
                     disabled={busy || offline || !canWrite}
                     changeTrash={changeTrash}
                     onConfirmed={() => {
@@ -806,11 +818,11 @@ export function AdminConsole({
                                       refresh={photoRefresh}
                                     />
                                   )}
-                                  <bdi>{student.firstName}</bdi>
+                                  <bdi>{studentNameColumns(student).first}</bdi>
                                 </span>
                               </td>
                               <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                                {withNameQualifier(student.lastName || '—', student.nameQualifier)}
+                                {studentNameColumns(student).last || '—'}
                               </td>
                               <td data-label={ar ? 'اسم المجموعة' : 'Group name'}>
                                 <bdi className={student.groupName ? 'table-pill' : undefined}>
@@ -915,6 +927,14 @@ function AccountAccess(props: AccountAccessProps) {
         <>
           {roster && direct && <strong dir="auto">{accountProfileLabel(account)}</strong>}
           <AccountForm {...props} />
+          {roster && account.studentId && (
+            <GuardianAccess
+              studentId={account.studentId}
+              students={props.students}
+              userId={userId}
+              disabled={props.busy || props.offline}
+            />
+          )}
         </>
       )}
     </section>
@@ -1448,11 +1468,11 @@ function StudentForm({
       firstName,
       lastName,
       fatherName,
-      whatsapp,
       location,
       birthYear,
       active,
       contactPhones,
+      primaryPhone,
     },
     change,
   ] = useRecordDraft({
@@ -1460,11 +1480,11 @@ function StudentForm({
     firstName: record?.firstName ?? '',
     lastName: record?.lastName ?? '',
     fatherName: record?.fatherName ?? '',
-    whatsapp: record?.whatsapp ?? '',
     location: record?.location ?? '',
     birthYear: record?.birthYear?.toString() ?? '',
     active: record?.active ?? true,
-    contactPhones: studentContactPhoneValues(record),
+    contactPhones: studentPhoneDraft(record),
+    primaryPhone: studentPhoneRows(record).find((row) => row.primary)?.field ?? null,
   })
   const [requirement, setRequirement] = useState<'father' | 'year' | null>(null)
   const [nameError, setNameError] = useState<
@@ -1547,8 +1567,11 @@ function StudentForm({
           lastName,
           fatherName: father || (student?.fatherName ? null : undefined),
           group,
-          whatsapp: whatsapp || null,
-          ...studentContactPhoneChanges(contactPhones, savedContactPhones),
+          whatsapp: studentPrimaryPhone(contactPhones, primaryPhone),
+          ...studentContactPhoneChanges(
+            studentPhoneSaveValues(contactPhones, primaryPhone, student),
+            savedContactPhones,
+          ),
           location: location || null,
           birthYear: year ? Number(year) : null,
           teacherId: student?.teacherId ?? null,
@@ -1650,17 +1673,6 @@ function StudentForm({
           />
         </label>
         <label>
-          {ar ? 'رقم واتساب' : 'WhatsApp number'}
-          <input
-            placeholder="09xx xxx xxx"
-            type="tel"
-            dir="ltr"
-            maxLength={40}
-            value={whatsapp}
-            onChange={(e) => change({ whatsapp: e.target.value })}
-          />
-        </label>
-        <label>
           {ar ? 'المنطقة' : 'Location'}
           <input
             placeholder={ar ? 'المدينة أو الحي' : 'City or neighborhood'}
@@ -1682,6 +1694,8 @@ function StudentForm({
       </div>
       <StudentContactPhones
         phones={contactPhones}
+        preferred={primaryPhone}
+        onPrimaryChange={(primaryPhone: PhoneField) => change({ primaryPhone })}
         onChange={(contactPhones) => change({ contactPhones })}
         ar={ar}
         readOnly={Boolean(submitDisabled)}

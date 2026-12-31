@@ -1,3 +1,4 @@
+import { studentDisplayName } from '../shared/studentNames'
 import { Button } from '@base-ui/react/button'
 import { Dialog } from '@base-ui/react/dialog'
 import { ChevronDown, ChevronRight, Play, RotateCcw, Square, X } from 'lucide-react'
@@ -688,7 +689,7 @@ function JourneyChart({
               {selection?.details.kind === 'ready' && (
                 <>
                   <p className="dawn-journey-student-name">
-                    <bdi>{selection.details.student.name}</bdi>
+                    <bdi>{studentDisplayName(selection.details.student)}</bdi>
                   </p>
                   {selection.details.student.group && (
                     <dl className="dawn-journey-group">

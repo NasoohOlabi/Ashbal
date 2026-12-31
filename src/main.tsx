@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ApplicationEntry } from './Entry'
 import { initializeInstallPrompt } from './installPrompt'
-import { registerPwa } from './pwa'
+import { schedulePwaRegistration } from './pwa'
 import './workspace.css'
 import './attendance.css'
 import './roles.css'
@@ -35,7 +35,7 @@ if (station) {
   if (title) title.content = document.title
 }
 initializeInstallPrompt(station ? location.origin + location.pathname : undefined)
-registerPwa()
+schedulePwaRegistration()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Root element missing')

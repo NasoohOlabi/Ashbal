@@ -13,6 +13,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { projectEvents } from '../shared/ledger'
 import { recentAttendance } from './workspaceStudentSearch'
@@ -35,7 +36,8 @@ import {
 } from './queryState'
 import { useAttendanceDateConfirmation } from './useAttendanceDateConfirmation'
 import { NotebookDashboard } from './NotebookDashboard'
-import { WorkspaceNavigation } from './WorkspaceNavigation'
+import { WorkspaceNavigation, type WorkspaceAudience } from './WorkspaceNavigation'
+import { useStudentWorkspace } from './useStudentWorkspace'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { CopyViewLink } from './CopyViewLink'
 import { SettingsHub } from './SettingsHub'
@@ -52,7 +54,10 @@ import { NotebookRecovery, RecoveryHeader } from './NotebookRecovery'
 import { summaryAttendance } from './notebookSummary'
 import { AdminConsole, OfflineAdministrationWarning, type NewStudentContext } from './AdminConsole'
 import { InvitationMessageViewer } from './InvitationMessageViewer'
+import { FamilyAttendance } from './FamilyAttendance'
 import { StudentAttendance } from './StudentAttendance'
+import { StaffHomework } from './homework/StaffHomework'
+import type { Drafts } from './homework/drafts'
 import { CoursePageHeader, Courses, dawnCourseName } from './Courses'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
 import type { Profile } from './ProfileMenu'
@@ -63,7 +68,7 @@ import type { NeonAccount, NeonTeacher } from '../shared/neon'
 import { OfflineAttendance } from './OfflineAttendance'
 import { TelegramConversationsPage } from './TelegramConversationsPage'
 import { StudentMemorization } from './Memorization'
-import { TeacherStudentScope } from './TeacherStudentScope'
+import { StudentScopeRow, TeacherStudentScope } from './TeacherStudentScope'
 import { AttendanceView } from './WorkspaceAttendance'
 import { StudentDetails } from './WorkspaceStudentDetails'
 import { RosterView } from './WorkspaceRoster'
@@ -91,6 +96,14 @@ const QrScanner = lazy(() =>
     () => ({ default: ScannerUnavailable }),
   ),
 )
+
+const compactRosterFilters = '(max-width: 480px)'
+
+function subscribeToRosterFilterWidth(update: () => void) {
+  const media = window.matchMedia(compactRosterFilters)
+  media.addEventListener('change', update)
+  return () => media.removeEventListener('change', update)
+}
 
 function isAdminStudentEdit(query: ReturnType<typeof useQueryState>) {
   return (
@@ -144,9 +157,14 @@ type WorkspaceProps = {
 }
 
 export default function Workspace(props: WorkspaceProps) {
+  if (props.account.role === 'student' && props.account.guardian)
+    return <FamilyAttendance key={props.userId} {...props} />
   return (
     <WorkspaceEditsProvider userId={props.userId}>
-      <WorkspaceContent {...props} />
+      <WorkspaceContent
+        key={`${props.userId}:${props.account.role}:${props.account.id}`}
+        {...props}
+      />
     </WorkspaceEditsProvider>
   )
 }
@@ -187,15 +205,43 @@ function useLocalProfile(profile: Profile, userId: string, cached?: CachedAccess
 function WorkspaceContent({
   userId,
   account,
-  signOut,
+  signOut: leaveAccount,
   profile: serverProfile,
   cached,
   invitedCourse,
 }: WorkspaceProps) {
-  const profile = useLocalProfile(serverProfile, userId, cached)
+  const localProfile = useLocalProfile(serverProfile, userId, cached)
   const query = useQueryState()
   const { language, t } = useLanguage()
   const administrator = account.role === 'administrator'
+  const [homeworkDrafts] = useState<Drafts>(() => new Map())
+  const confirmHomeworkExit = () =>
+    !homeworkDrafts.size ||
+    window.confirm(
+      language === 'ar'
+        ? 'لديك واجب غير محفوظ. هل تريد المغادرة؟'
+        : 'You have unsaved homework. Leave this account?',
+    )
+  const signOut = () => {
+    if (confirmHomeworkExit()) leaveAccount()
+  }
+  const profile =
+    account.role === 'student' && localProfile.accounts
+      ? {
+          ...localProfile,
+          accounts: { ...localProfile.accounts, beforeChange: confirmHomeworkExit },
+        }
+      : localProfile
+  useEffect(() => {
+    function beforeUnload(event: BeforeUnloadEvent) {
+      if (homeworkDrafts.size) {
+        event.preventDefault()
+        event.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => window.removeEventListener('beforeunload', beforeUnload)
+  }, [homeworkDrafts])
   const messages = query.view === 'messages'
   const backgroundPoints =
     !cached && account.role !== 'student' && account.canWrite && query.view !== 'points'
@@ -220,7 +266,18 @@ function WorkspaceContent({
   }, [backgroundPoints, userId])
   const preview = useInboxPreview(!cached, !!query.messagePeer)
   const [returnCourse, setReturnCourse] = useState('')
-  if (!messages && query.courseScope !== returnCourse) setReturnCourse(query.courseScope)
+  if (account.role !== 'student' && !messages && query.courseScope !== returnCourse)
+    setReturnCourse(query.courseScope)
+  const student = useStudentWorkspace(
+    userId,
+    account.role === 'student' ? account.id : undefined,
+    query,
+    cached,
+  )
+  const audience: Exclude<WorkspaceAudience, { workspaceRole: 'guardian' }> =
+    account.role === 'student'
+      ? { workspaceRole: 'student', studentCourse: student.navigation }
+      : { workspaceRole: account.role }
   const liveOnly =
     query.view === 'profile' ||
     (administrator && ['invitation-message', 'telegram'].includes(query.view))
@@ -240,13 +297,7 @@ function WorkspaceContent({
             : 'Private invitation message'
     return (
       <div className="workspace">
-        <WorkspaceNavigation
-          administrator={administrator}
-          student={account.role === 'student'}
-          offline
-          profile={profile}
-          leave={signOut}
-        />
+        <WorkspaceNavigation {...audience} offline profile={profile} leave={signOut} />
         <main id="main-content" tabIndex={-1} className="workspace-main">
           <RecoveryHeader title={title} retry={cached.offline ? cached.reconnect : undefined} />
           <p role="status">
@@ -282,7 +333,7 @@ function WorkspaceContent({
       returnCourse={returnCourse}
       key={`${userId}:${account.role}:${account.id}:${account.canWrite}`}
       userId={userId}
-      role={account.role}
+      {...audience}
       canWrite={account.canWrite}
       profile={profile}
       signOut={signOut}
@@ -290,7 +341,9 @@ function WorkspaceContent({
     />
   ) : (
     <>
-      <CopyViewLink />
+      {!(query.view === 'courses' && query.courseView === 'students' && query.course) && (
+        <CopyViewLink />
+      )}
       {!cached && query.view === 'telegram' && account.role === 'administrator' ? (
         <TelegramConversationsPage
           key={userId}
@@ -309,19 +362,21 @@ function WorkspaceContent({
       ) : query.view === 'profile' ? (
         <ProfileSettings
           key={userId}
+          studentUserId={account.role === 'student' ? userId : undefined}
           profile={profile}
           signOut={signOut}
-          role={account.role}
+          {...audience}
           offline={!!cached}
         />
       ) : account.role === 'student' ? (
         <StudentAttendance
           key={`${userId}:${account.id}`}
-          accountId={account.id}
+          workspace={student}
           userId={userId}
           signOut={signOut}
           profile={profile}
           cached={cached}
+          drafts={homeworkDrafts}
         />
       ) : settingsHub ? (
         <AdministratorSettingsHub
@@ -415,7 +470,7 @@ function AdministratorSettingsHub({
     <div className="workspace">
       <OfflineAdministrationWarning cached={cached} />
       <WorkspaceNavigation
-        administrator
+        workspaceRole="administrator"
         courseName={selectedCourse?.name}
         defaultCourse={ledger.loaded ? preference.defaultCourse : undefined}
         pointsEnabled={selectedCourse?.pointsEnabled !== false}
@@ -468,7 +523,11 @@ function Notebook({
   const { refresh } = ledger
   const preference = useCoursePreference(
     userId,
-    { loaded: ledger.catalogReady, defaultsReady: ledger.serverLoaded || ledger.offline },
+    {
+      required: access.role === 'teacher',
+      loaded: ledger.catalogReady,
+      defaultsReady: ledger.serverLoaded || ledger.offline,
+    },
     ledger.courses,
     route,
     invitedCourse && {
@@ -476,16 +535,16 @@ function Notebook({
       confirmed: !cached && !ledger.offline && ledger.serverLoaded && access.role === 'teacher',
     },
   )
-  // Show the saved global choice immediately, leaving an implicit URL free
-  // to follow a newer default when the server responds.
+  // Preview the cached choice without rewriting the URL until the server responds.
+  // Legacy all/none links also need a course for teachers, even on a stalled connection.
   const previewDefault =
     ledger.loaded &&
     !ledger.serverLoaded &&
     !ledger.offline &&
     !invitedCourse &&
     route.view === 'notebook' &&
-    route.courseParam === null &&
-    !preference.personalDefault
+    ((route.courseParam === null && !preference.personalDefault) ||
+      (access.role === 'teacher' && !route.course && !!preference.entryCourse))
   const query = previewDefault
     ? { ...route, course: preference.entryCourse, courseScope: preference.entryCourse }
     : route
@@ -496,6 +555,10 @@ function Notebook({
   const qrAttendance = query.view === 'qr-scanner'
   const tab = history ? 'history' : qrAttendance ? 'attendance' : query.tab
   const attendancePage = tab === 'attendance' || tab === 'summary'
+  const compactFilters = useSyncExternalStore(
+    subscribeToRosterFilterWidth,
+    () => window.matchMedia(compactRosterFilters).matches,
+  )
   useEffect(() => {
     if (query.view === 'history') {
       if (!administrator) setQuery({ view: 'notebook', tab: '' })
@@ -584,14 +647,8 @@ function Notebook({
   const { isConfirmedEvent } = ledger
   const selectedCourse = ledger.courses.find((course) => course.id === query.course)
   const pointsEnabled = selectedCourse?.pointsEnabled !== false
-  const pointsDisabledCourses = useMemo(
-    () =>
-      new Set(
-        ledger.courses.filter((course) => course.pointsEnabled === false).map(({ id }) => id),
-      ),
-    [ledger.courses],
-  )
-  const disabledNotebookPoints = !pointsEnabled && query.view === 'points'
+  const disabledNotebookPoints =
+    !pointsEnabled && (query.view === 'points' || query.view === 'homework')
   const disabledCourseSection =
     !pointsEnabled &&
     administrator &&
@@ -810,13 +867,13 @@ function Notebook({
     <TeacherStudentScope
       value={query.studentScope}
       includeInactive={tab === 'roster'}
+      studentCount={rosterStudentCount}
       onChange={(studentScope) =>
         setQuery({
           studentScope,
           q: '',
           group: '',
           student: '',
-          ...(studentScope === 'inactive' && { course: 'all' }),
         })
       }
     />
@@ -880,6 +937,7 @@ function Notebook({
   const studentPendingMark = pendingMarks?.[query.student]
   const showToast = useWorkspaceToast()
   const lastNotifiedError = useRef('')
+  const homeworkMain = useRef<HTMLElement>(null)
   const requestFailed = ledger.error === 'The request failed. Please try again.'
   const loadedError = ledger.loaded && preference.ready && requestFailed ? ledger.error : ''
   useEffect(() => {
@@ -899,7 +957,10 @@ function Notebook({
       </main>
     )
   const switchingSection =
-    !reviewChanges && (!ledger.loaded || (!preference.ready && !previewDefault))
+    !reviewChanges &&
+    (!ledger.loaded ||
+      (!preference.ready && !previewDefault) ||
+      (!administrator && ledger.courses.length > 0 && !selectedCourse))
   if (
     !switchingSection &&
     (disabledNotebookPoints ||
@@ -1006,17 +1067,18 @@ function Notebook({
       }
       personalDefault={preference.personalDefault}
       courses={
-        showCourseSwitcher && (!switchingSection || ledger.courses.length > 0)
+        showCourseSwitcher && ((administrator && !switchingSection) || ledger.courses.length > 0)
           ? ledger.courses
               .filter((course) => query.view !== 'points' || course.pointsEnabled !== false)
               .map((course) => ({ id: course.id, name: course.name, closed: !course.open }))
           : undefined
       }
+      noCourses={!administrator && ledger.loaded && !ledger.courses.length}
       currentCourse={query.courseScope}
       chooseDefault={showCourseSwitcher ? preference.chooseDefault : undefined}
       courseName={selectedCourse?.name}
       pointsEnabled={pointsEnabled}
-      administrator={administrator}
+      workspaceRole={administrator ? 'administrator' : 'teacher'}
       offline={ledger.offline || cached?.offline}
       profile={
         canCacheOffline && ledger.offlinePendingCount > 0
@@ -1032,6 +1094,7 @@ function Notebook({
       leave={leave}
       disabled={ledger.busy}
       deferUpdate={unsettled || !!cached || switchingSection}
+      contentReady={!switchingSection || !!ledger.error || ledger.offline}
     />
   )
   const needsConnection = ['profile', 'invitation-message', 'telegram'].includes(query.view)
@@ -1050,6 +1113,25 @@ function Notebook({
           ) : (
             <p role="status">{t('Loading records…')}</p>
           )}
+        </main>
+      </div>
+    )
+  if (
+    (!administrator && !ledger.courses.length && !reviewChanges) ||
+    (query.view === 'points' && !preference.pointsCourse)
+  )
+    return (
+      <div className="workspace">
+        {navigation}
+        <main id="main-content" className="workspace-main" tabIndex={-1}>
+          <section className="panel">
+            <p role="status">
+              {language === 'ar' ? 'لا توجد دورات متاحة حالياً.' : 'No courses available yet.'}
+            </p>
+            <button className="secondary" disabled={ledger.busy} onClick={() => void refresh()}>
+              {t('Refresh')}
+            </button>
+          </section>
         </main>
       </div>
     )
@@ -1103,6 +1185,22 @@ function Notebook({
         </main>
       </div>
     )
+  if (query.view === 'homework')
+    return (
+      <div className="workspace assistant-workspace">
+        {navigation}
+        <main ref={homeworkMain} id="main-content" tabIndex={-1} className="workspace-main">
+          <StaffHomework
+            assistantHost={homeworkMain}
+            userId={neon.userId}
+            course={query.course}
+            administrator={administrator}
+            canWrite={neon.teacher.canWrite}
+            offline={ledger.offline || !!cached}
+          />
+        </main>
+      </div>
+    )
   if (query.view === 'points')
     return (
       <div className="workspace">
@@ -1124,7 +1222,6 @@ function Notebook({
             userId={userId}
             canWrite={access.canWrite}
             course={preference.pointsCourse}
-            pointsDisabledCourses={pointsDisabledCourses}
             back={pointsBack}
             teacherId={administrator ? undefined : access.id}
             administrator={administrator ? access : undefined}
@@ -1140,12 +1237,13 @@ function Notebook({
         <main id="main-content" tabIndex={-1} className="workspace-main">
           {student ? (
             <StudentMemorization
-              key={student.studentId}
+              key={student.studentId + query.course}
               studentId={student.studentId}
               studentName={studentDisplayName(student)}
               userId={userId}
               courseId={query.course}
-              preselectCourse={fromCourseMemorization}
+              administrator={administrator}
+              preselectCourse={!administrator || fromCourseMemorization}
               canWrite={student.active && access.canWrite}
               mode={query.view === 'record-pages' ? 'record' : 'list'}
               onRecord={() => openChildView({ view: 'record-pages' })}
@@ -1180,12 +1278,13 @@ function Notebook({
         {tab === 'dashboard' && query.view !== 'courses' && query.view !== 'student' && (
           <WorkspacePageHeader
             title={t('Attendance & notes')}
-            toolbar={scopePicker}
             actions={
-              <div className="workspace-count">
-                <strong>{rosterStudentCount}</strong>
-                <span>{t('Students')}</span>
-              </div>
+              scopePicker || (
+                <div className="workspace-count">
+                  <strong>{rosterStudentCount}</strong>
+                  <span>{t('Students')}</span>
+                </div>
+              )
             }
           />
         )}
@@ -1198,6 +1297,7 @@ function Notebook({
           </p>
         )}
         <div
+          data-teacher-roster={tab === 'roster' && !administrator && query.view === 'notebook'}
           className={`workspace-course-filters flex flex-wrap items-end gap-3 ${tab === 'roster' ? 'mb-3' : 'mb-6'}`}
           hidden={
             tab === 'dashboard' ||
@@ -1207,7 +1307,8 @@ function Notebook({
             query.view === 'student'
           }
         >
-          <div className="flex min-w-0 grow basis-64 items-end gap-3">
+          {tab === 'roster' && language === 'en' && scopePicker}
+          <div className="workspace-course-filter-fields flex min-w-0 grow basis-64 items-end gap-3">
             <label className="flex-1">
               <span className={tab === 'roster' ? 'sr-only' : undefined}>
                 {t('Find a student')}
@@ -1227,6 +1328,7 @@ function Notebook({
                 }
               />
             </label>
+            {tab === 'roster' && language === 'ar' && compactFilters && scopePicker}
             <label className="max-w-[45%]">
               <span className={tab === 'roster' ? 'sr-only' : undefined}>{t('Group')}</span>
               <select
@@ -1254,7 +1356,7 @@ function Notebook({
               <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
             </button>
           </div>
-          {tab === 'roster' && scopePicker}
+          {tab === 'roster' && language === 'ar' && !compactFilters && scopePicker}
           {administrator && query.view === 'notebook' && tab === 'roster' && !query.course && (
             <label>
               {language === 'ar' ? 'حالة الطلاب' : 'Student status'}
@@ -1281,7 +1383,6 @@ function Notebook({
             </button>
           )}
         </div>
-        {attendancePage && scopePicker && <div className="mb-3">{scopePicker}</div>}
         {ledger.storageBlocked && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">
             {errorMessage(ledger.storageBlocked)}
@@ -1410,6 +1511,59 @@ function Notebook({
           }
           className={tab === 'attendance' && !qrAttendance ? 'workspace-content' : ''}
         >
+          {attendancePage && (
+            <StudentScopeRow scope={scopePicker}>
+              <WorkspaceSections
+                className="attendance-sections"
+                label={
+                  language === 'ar'
+                    ? '\u0635\u0641\u062d\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'
+                    : 'Attendance pages'
+                }
+              >
+                <button
+                  type="button"
+                  aria-current={tab === 'attendance' && !qrAttendance ? 'page' : undefined}
+                  onClick={() => {
+                    if (tab !== 'attendance' || qrAttendance)
+                      returnToParent({ view: 'notebook', tab: 'attendance' })
+                  }}
+                >
+                  {language === 'ar' ? '\u0627\u0644\u062c\u0644\u0633\u0629' : 'Session'}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('Summary')}
+                  aria-current={tab === 'summary' ? 'page' : undefined}
+                  onClick={() => {
+                    if (qrAttendance) replaceWorkspaceView({ view: 'notebook', tab: 'summary' })
+                    else if (tab !== 'summary') openChildView({ view: 'notebook', tab: 'summary' })
+                  }}
+                >
+                  <span className="attendance-summary-full">
+                    {language === 'ar' ? 'ملخص الدورة' : 'Course summary'}
+                  </span>
+                  <span className="attendance-summary-short">{t('Summary')}</span>
+                </button>
+                {!disabled && !ledger.offline && (
+                  <a
+                    href={queryHref({ view: 'qr-scanner', tab: 'attendance' })}
+                    aria-current={qrAttendance ? 'page' : undefined}
+                    onClick={(event) => {
+                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+                      event.preventDefault()
+                      if (tab === 'summary')
+                        replaceWorkspaceView({ view: 'qr-scanner', tab: 'attendance' })
+                      else if (!qrAttendance)
+                        openChildView({ view: 'qr-scanner', tab: 'attendance' })
+                    }}
+                  >
+                    QR
+                  </a>
+                )}
+              </WorkspaceSections>
+            </StudentScopeRow>
+          )}
           <fieldset
             disabled={disabled && (tab === 'roster' || tab === 'history')}
             className="min-w-0"
@@ -1449,56 +1603,6 @@ function Notebook({
                   openChildView({ view: 'add-student', course: '', courseView: '', student: '' })
                 }
               />
-            )}
-            {attendancePage && (
-              <WorkspaceSections
-                className="attendance-sections mb-3"
-                label={
-                  language === 'ar'
-                    ? '\u0635\u0641\u062d\u0627\u062a \u0627\u0644\u062d\u0636\u0648\u0631'
-                    : 'Attendance pages'
-                }
-              >
-                <button
-                  type="button"
-                  aria-current={tab === 'attendance' && !qrAttendance ? 'page' : undefined}
-                  onClick={() => {
-                    if (tab !== 'attendance' || qrAttendance)
-                      returnToParent({ view: 'notebook', tab: 'attendance' })
-                  }}
-                >
-                  {language === 'ar' ? '\u0627\u0644\u062c\u0644\u0633\u0629' : 'Session'}
-                </button>
-                <button
-                  type="button"
-                  aria-label={t('Summary')}
-                  aria-current={tab === 'summary' ? 'page' : undefined}
-                  onClick={() => {
-                    if (qrAttendance) replaceWorkspaceView({ view: 'notebook', tab: 'summary' })
-                    else if (tab !== 'summary') openChildView({ view: 'notebook', tab: 'summary' })
-                  }}
-                >
-                  {language === 'ar'
-                    ? '\u0645\u0644\u062e\u0635 \u0627\u0644\u062f\u0648\u0631\u0629'
-                    : 'Course summary'}
-                </button>
-                {!disabled && !ledger.offline && (
-                  <a
-                    href={queryHref({ view: 'qr-scanner', tab: 'attendance' })}
-                    aria-current={qrAttendance ? 'page' : undefined}
-                    onClick={(event) => {
-                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-                      event.preventDefault()
-                      if (tab === 'summary')
-                        replaceWorkspaceView({ view: 'qr-scanner', tab: 'attendance' })
-                      else if (!qrAttendance)
-                        openChildView({ view: 'qr-scanner', tab: 'attendance' })
-                    }}
-                  >
-                    QR
-                  </a>
-                )}
-              </WorkspaceSections>
             )}
             {qrAttendance &&
               selectedCourse?.open &&
@@ -1646,6 +1750,7 @@ function Notebook({
             {tab === 'history' && (
               <History
                 key={query.course}
+                query={query}
                 projected={projected}
                 students={students}
                 allStudents={projected.students}

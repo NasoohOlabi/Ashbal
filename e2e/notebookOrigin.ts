@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { json } from 'node:stream/consumers'
+import { isDeepStrictEqual } from 'node:util'
 import { createSyntheticNotebook } from './syntheticNotebook'
 import { acceptSyntheticSync } from './syntheticSync'
 
@@ -7,13 +8,20 @@ import { acceptSyntheticSync } from './syntheticSync'
 // Browser route interception and "offline" emulation can bypass the worker.
 export function createNotebookOrigin() {
   const { snapshot, teacher, session } = createSyntheticNotebook({ role: 'teacher' })
+  const writes: {
+    path: string
+    method?: string | undefined
+    origin?: string | undefined
+    referer?: string | undefined
+  }[] = []
   const device = {
     snapshot,
+    signedIn: true,
     unavailable: true,
     resumeRead: Promise.resolve(),
     disconnected: false,
     dropped: 0,
-    uploads: 0,
+    writes,
     async serve(request: IncomingMessage, response: ServerResponse, path: string) {
       function send(data: unknown, status = 200) {
         response.writeHead(status, {
@@ -22,9 +30,16 @@ export function createNotebookOrigin() {
         })
         response.end(JSON.stringify(data))
       }
+      if (path === '/api/device-accounts/switch' || path === '/api/attendance/sync') {
+        const { origin, referer } = request.headers
+        writes.push({ path, method: request.method, origin, referer })
+        if (request.method !== 'POST' || origin !== 'http://' + request.headers.host) {
+          return send({}, 403)
+        }
+      }
       switch (path) {
         case '/api/auth/get-session':
-          return send(session)
+          return send(device.signedIn ? session : null)
         case '/api/me':
           return send({ account: teacher })
         case '/api/notebook':
@@ -32,13 +47,20 @@ export function createNotebookOrigin() {
           await device.resumeRead
           return send(snapshot)
         case '/api/device-accounts':
-          return send({ accounts: [] })
+          return send({
+            accounts: device.signedIn
+              ? []
+              : [{ userId: teacher.id, name: teacher.name, identifier: 'synthetic@example.test' }],
+          })
+        case '/api/device-accounts/switch':
+          if (!isDeepStrictEqual(await json(request), { userId: teacher.id })) return send({}, 400)
+          device.signedIn = true
+          return send({ ok: true })
         case '/api/roster-photos':
           return send({ ids: [] })
         case '/api/student-search':
           return send({ hints: [] })
         case '/api/attendance/sync':
-          device.uploads++
           return send(acceptSyntheticSync(path, await json(request), snapshot.events))
         default:
           return send({}, 404)

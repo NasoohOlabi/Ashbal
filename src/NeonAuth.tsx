@@ -8,6 +8,7 @@ import {
   AccessDeniedEvent,
   authClient,
   getAccount,
+  isStaleAccountRead,
   NeonRequestError,
   request,
   announceSessionChange,
@@ -29,17 +30,20 @@ import {
   grantStorageKey,
   localGrant,
   offlineAccess,
+  unchangedGrantNotice,
   type CachedAccess,
 } from './offlineAccess'
 import { subscribeWorkspaceChanges, subscribeWorkspaceReconnect } from './syncStream'
 import { onNetworkRecovery } from './networkRecovery'
-import { checkForPwaUpdate } from './pwa'
+import { prepareOfflineQueues } from './offlineDatabase'
+import { checkForPwaUpdate, usePwaRegistration } from './pwa'
 import './auth.css'
 
 const offlineSignIn = 'Connect to the internet to sign in.'
 const deviceLimitMessage = 'Five accounts are signed in. Sign out of one to add another.'
 
 function AuthHeader() {
+  usePwaRegistration()
   const { language } = useLanguage()
   return (
     <header className="workspace-auth-header">
@@ -143,7 +147,7 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
   const sessionName = useEffectEvent(() => session.data?.user.name)
   const [account, setAccount] = useState<
     | { kind: 'ready'; userId: string; value: NeonAccount }
-    | { kind: 'denied' | 'error'; userId: string; message: string }
+    | { kind: 'denied' | 'error' | 'storage'; userId: string; message: string }
     | null
   >(null)
   const confirmedName = session.data?.user.name
@@ -190,12 +194,15 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
   }
   useEffect(() => {
     const changed = (event: StorageEvent) => {
-      if (event.key === grantStorageKey && event.oldValue && !event.newValue) {
-        validation.current += 1
-        setOfflineSession(null)
-        setAccount(null)
-        setAccountAttempt((value) => value + 1)
-      }
+      if (event.key !== null && (event.key !== grantStorageKey || unchangedGrantNotice(event)))
+        return
+      // Another tab's first grant can be readable before its storage event.
+      // If the event invalidates our retry, start a new validation for the
+      // current session instead of leaving the access screen pending.
+      validation.current += 1
+      setOfflineSession(null)
+      setAccount(null)
+      setAccountAttempt((value) => value + 1)
     }
     window.addEventListener('storage', changed)
     return () => window.removeEventListener('storage', changed)
@@ -280,10 +287,33 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
     const refresh = async () => {
       const attempt = ++validation.current
       try {
-        const value = await getAccount(userId)
+        const value = await getAccount(userId, () => !cancelled && attempt === validation.current)
         if (cancelled || attempt !== validation.current) return
         if (value.expiresAt !== null && Date.parse(value.expiresAt) <= Date.now())
           throw new NeonRequestError(403)
+        try {
+          await prepareOfflineQueues()
+        } catch {
+          if (cancelled || attempt !== validation.current) return
+          const previous = localGrant(userId)?.account
+          if (
+            !previous ||
+            previous.id !== value.id ||
+            previous.role !== value.role ||
+            previous.canWrite !== value.canWrite ||
+            previous.expiresAt !== value.expiresAt
+          )
+            clearOfflineAccess()
+          setOfflineSession(null)
+          // A student can use the live, server-projected view without a new
+          // persistent grant while an older tab holds the notebook database.
+          if (value.role === 'student') {
+            setConnectionLost(!navigator.onLine)
+            setAccount({ kind: 'ready', userId, value })
+          } else setAccount({ userId, kind: 'storage', message: '' })
+          return
+        }
+        if (cancelled || attempt !== validation.current) return
         authorizeLocalGrant(userId, value, sessionName())
         setOfflineSession(cachedAccount())
         // A refresh started online can finish after the browser disconnects.
@@ -291,6 +321,9 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
         setAccount({ kind: 'ready', userId, value })
       } catch (cause: unknown) {
         if (cancelled || attempt !== validation.current) return
+        // A superseded validation already returned above. If the current
+        // one lost its scope, offer Retry without publishing a cached grant.
+        if (isStaleAccountRead(cause)) setOfflineSession(null)
         const denied =
           cause instanceof NeonRequestError && (cause.status === 401 || cause.status === 403)
         if (denied) {
@@ -397,6 +430,7 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
     offlineSession &&
     (!userId || userId === offlineSession.userId) &&
     account?.kind !== 'denied' &&
+    account?.kind !== 'storage' &&
     (account?.kind !== 'ready' || Boolean(session.error) || connectionLost)
   ) {
     return children(
@@ -478,12 +512,21 @@ function ActiveSession({ children, onSignOut, prepareWorkspace }: NeonAuthProps)
         <main id="main-content" tabIndex={-1} className="workspace-auth panel space-y-3">
           <AuthHeader />
           <p role="alert">
-            {account.kind === 'error'
+            {account.kind === 'storage'
               ? language === 'ar'
-                ? 'اتصل بالإنترنت للتحقق من صلاحية حسابك على هذا الجهاز.'
-                : 'Connect to verify your account on this device.'
-              : errorMessage(account.message)}
+                ? 'أغلق علامات التبويب الأخرى للتطبيق، ثم أعد تحميل الصفحة لتحديث العمل المحفوظ. لا تمسح بيانات الموقع.'
+                : 'Close other tabs running the app, then reload to update saved work. Keep this site’s data.'
+              : account.kind === 'error'
+                ? language === 'ar'
+                  ? 'اتصل بالإنترنت للتحقق من صلاحية حسابك على هذا الجهاز.'
+                  : 'Connect to verify your account on this device.'
+                : errorMessage(account.message)}
           </p>
+          {account.kind === 'storage' && (
+            <button className="secondary" onClick={() => window.location.reload()}>
+              {language === 'ar' ? 'إعادة تحميل الصفحة' : 'Reload'}
+            </button>
+          )}
           {account.kind === 'error' && (
             <button
               className="secondary"

@@ -39,7 +39,7 @@ test('one invitation click opens the notebook and the profile can create a passw
   await expect(page.locator('.dashboard-actions')).toBeVisible()
   expect(invite.submissions()).toBe(1)
 
-  const otherDevice = await browser.newContext({ baseURL })
+  const otherDevice = await browser.newContext(baseURL ? { baseURL } : {})
   try {
     const otherPage = await otherDevice.newPage()
     await otherPage.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'en'))
@@ -174,8 +174,22 @@ async function checkInvitedProfile(page: Page, role: 'teacher' | 'student', isMo
   const unrelatedReads: string[] = []
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname
-    if (path === '/api/student/attendance' || path === '/api/notebook') unrelatedReads.push(path)
+    if (
+      path === '/api/notebook' ||
+      (path === '/api/student/attendance' && (setup || role !== 'student'))
+    )
+      unrelatedReads.push(path)
   })
+  if (role === 'student')
+    await page.route('**/api/student/attendance', (route) =>
+      route.fulfill({
+        json: {
+          student: { studentId: userId, name: 'Synthetic Student', group: '' },
+          courses: [],
+          attendance: [],
+        },
+      }),
+    )
   await page.goto('/?page=app&view=profile&login=phone')
   const phoneInput = page.getByRole('textbox', { name: 'Phone number', exact: true })
   await phoneInput.fill(verifiedPhone)

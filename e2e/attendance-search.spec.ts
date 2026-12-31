@@ -88,7 +88,7 @@ for (const language of ['en', 'ar']) {
         page.viewportSize()?.width,
       )
 
-      await page.getByText(ar ? 'ملخص الدورة' : 'Course summary', { exact: true }).click()
+      await page.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }).click()
       await expect(lantern).toHaveCount(0)
       await page.getByRole('button', { name: ar ? 'الجلسة' : 'Session', exact: true }).click()
       await expect(lantern).toBeVisible()
@@ -96,7 +96,7 @@ for (const language of ['en', 'ar']) {
       await page.locator('.workspace-course-switcher summary').click()
       await page
         .locator('.workspace-course-menu')
-        .getByRole('button', { name: otherCourse.name })
+        .getByRole('button', { name: otherCourse.name, exact: true })
         .click()
       await expect(page.getByRole('heading', { level: 1 })).toContainText(otherCourse.name)
       await expect(lantern).toHaveCount(0)

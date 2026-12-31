@@ -1,3 +1,4 @@
+pub(crate) use ashbal_common::ids::{valid_date as date, valid_uuid};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -27,56 +28,6 @@ pub(crate) fn js_trim(value: &str) -> &str {
     })
 }
 
-pub(crate) fn valid_uuid(s: &str) -> bool {
-    let b = s.as_bytes();
-    (s == "00000000-0000-0000-0000-000000000000" || s == "ffffffff-ffff-ffff-ffff-ffffffffffff")
-        || b.len() == 36
-            && b.iter().enumerate().all(|(i, c)| {
-                if [8, 13, 18, 23].contains(&i) {
-                    *c == b'-'
-                } else {
-                    c.is_ascii_hexdigit()
-                }
-            })
-            && matches!(b[14], b'1'..=b'8')
-            && matches!(b[19], b'8' | b'9' | b'a' | b'b' | b'A' | b'B')
-}
-pub(crate) fn date(s: &str) -> bool {
-    let b = s.as_bytes();
-    if b.len() != 10
-        || b[4] != b'-'
-        || b[7] != b'-'
-        || !b
-            .iter()
-            .enumerate()
-            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
-    {
-        return false;
-    }
-    let year: u32 = s[0..4].parse().unwrap_or(0);
-    let month: usize = s[5..7].parse().unwrap_or(0);
-    let day: u32 = s[8..10].parse().unwrap_or(0);
-    let days = [
-        0,
-        31,
-        if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) {
-            29
-        } else {
-            28
-        },
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    month > 0 && month <= 12 && day > 0 && day <= days[month]
-}
 pub(crate) fn iso_datetime(value: &str) -> bool {
     let Some((day, time)) = value.strip_suffix('Z').and_then(|v| v.split_once('T')) else {
         return false;
@@ -432,7 +383,7 @@ pub(crate) async fn attach_student_courses(
 ) -> Result<(), Error> {
     let rows = tx
         .query(
-            "SELECT course_id, name, open, flagged, enrollment_id, points_enabled FROM (SELECT c.id::text AS course_id, c.name, c.open, c.points_enabled, (c.global_default AND c.open) AS flagged, ce.id::text AS enrollment_id FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.student_id = $1::text::uuid UNION ALL SELECT c.id::text, c.name, c.open, c.points_enabled, true, NULL::text FROM courses c WHERE c.global_default AND c.open AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id = c.id AND ce.student_id = $1::text::uuid)) listed ORDER BY name, course_id",
+            "SELECT course_id, name, open, flagged, enrollment_id, points_enabled, enrolled FROM (SELECT c.id::text AS course_id, c.name, c.open, c.points_enabled, (c.global_default AND c.open) AS flagged, ce.id::text AS enrollment_id, ce.active AS enrolled FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.student_id = $1::text::uuid UNION ALL SELECT c.id::text, c.name, c.open, c.points_enabled, true, NULL::text, false FROM courses c WHERE c.global_default AND c.open AND NOT EXISTS (SELECT 1 FROM course_enrollments ce WHERE ce.course_id = c.id AND ce.student_id = $1::text::uuid)) listed ORDER BY name, course_id",
             &[&student_id],
         )
         .await?;
@@ -448,6 +399,7 @@ pub(crate) async fn attach_student_courses(
             "id": course_id,
             "name": name,
             "open": row.get::<_, bool>("open"),
+            "enrolled": row.get::<_, bool>("enrolled"),
         });
         if !row.get::<_, bool>("points_enabled") {
             course["pointsEnabled"] = json!(false);

@@ -57,6 +57,8 @@ test(
       const path = new URL(route.request().url()).pathname
       if (path.startsWith('/api/auth/')) return route.fallback()
       if (path === '/api/me') return route.fulfill({ json: { account: teacher } })
+      if (path === '/api/homework/notifications')
+        return route.fulfill({ json: { rows: [], next: null, unread: 0, outstanding: 0 } })
       if (path === '/api/admin')
         return route.fulfill({ json: { accounts: [], teachers: [], students: [] } })
       if (path === '/api/admin/courses/default') {
@@ -99,7 +101,7 @@ test(
     await expect(switcher).toHaveAccessibleDescription(branded)
     await expect(page).toHaveURL(new RegExp(`course=${first}`))
     await switcher.click()
-    await page.getByRole('button', { name: 'Make default', exact: true }).click()
+    await page.getByRole('button', { name: `Make default: ${branded}`, exact: true }).click()
     await page.goto(`/?page=app&tab=attendance&course=${second}`)
     await expect(label).toHaveText(longName)
     await expect(switcher).toHaveAccessibleDescription(longName)
@@ -232,9 +234,17 @@ test(
         if (!badgeTrigger || !avatar) throw new Error('Missing course selector or profile control')
         expect(badgeTrigger.width).toBeGreaterThanOrEqual(44)
         expect(badgeTrigger.height).toBeGreaterThanOrEqual(44)
-        expect(
-          language === 'ar' ? avatar.x + avatar.width : badgeTrigger.x + badgeTrigger.width,
-        ).toBeLessThanOrEqual(language === 'ar' ? badgeTrigger.x : avatar.x)
+        const controls = [badgeTrigger, avatar]
+        if (!offline) {
+          const bell = await page.locator('.homework-bell > summary').boundingBox()
+          if (!bell) throw new Error('Missing activity bell')
+          expect(Math.min(bell.width, bell.height)).toBeGreaterThanOrEqual(44)
+          controls.splice(1, 0, bell)
+        }
+        if (language === 'ar') controls.reverse()
+        for (const [index, control] of controls.slice(1).entries()) {
+          expect(controls[index].x + controls[index].width).toBeLessThanOrEqual(control.x)
+        }
       }
     }
     if (offline) await reconnect(page)
@@ -242,6 +252,12 @@ test(
       teacher.role = role
       await page.evaluate(() => localStorage.setItem('halaqa-language-preference', 'en'))
       await page.goto('/?page=app&tab=roster&course=none')
+      if (role === 'teacher') {
+        await expect(page).toHaveURL(/course=[a-f0-9-]{36}/)
+        await page.getByLabel(/Change course/).click()
+        await expect(page.getByRole('button', { name: 'All students', exact: true })).toHaveCount(0)
+        continue
+      }
       await expect(label).toHaveText('All students')
       // A warm reload may still show the previous role until the new grant arrives.
       const settings = page
@@ -295,7 +311,7 @@ test(
     await page.getByLabel(/Change course/).click()
     await page.getByRole('button', { name: branded, exact: true }).click()
     await page.getByLabel(/Change course/).click()
-    await page.getByRole('button', { name: 'Make default' }).click()
+    await page.getByRole('button', { name: `Make default: ${branded}` }).click()
     await page.goto('/?page=app')
     await expect(label).toHaveText('Choose course')
   },

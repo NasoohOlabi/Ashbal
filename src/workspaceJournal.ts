@@ -1,7 +1,15 @@
+import { openDatabase } from '@nasooholabi/sanad-core/indexeddb'
+import {
+  followAcceptedEdits as advanceEdit,
+  parseEditReceipt,
+  settleEdit as applyReceipt,
+  type JournalEntry,
+  type PendingEdit,
+} from '@nasooholabi/sanad-core/journal'
 import { z } from 'zod'
 import { studentNameErrorSchema } from '../shared/neon'
 import { workspaceChangeSchema, type WorkspaceChange } from '../shared/workspaceEdits'
-import { newEditVersion, observedRevisions } from './accountRequest'
+import { newEditVersion } from './accountRequest'
 import { localGrant } from './offlineAccess'
 import { attendanceToday } from './queryState'
 
@@ -31,11 +39,11 @@ const storedRows = z.array(z.object({ sequence: z.number().int().positive(), ent
 export type WorkspaceEntry = z.infer<typeof entrySchema>
 export type Journal = { version: number; entries: WorkspaceEntry[]; unreadable?: boolean }
 export type EditOptions = {
-  base?: string
-  partialBase?: (string | null)[]
-  create?: boolean
-  enrollmentIds?: string[]
-  groupName?: string
+  base?: string | undefined
+  partialBase?: readonly (string | null)[] | undefined
+  create?: boolean | undefined
+  enrollmentIds?: string[] | undefined
+  groupName?: string | undefined
 }
 export type WorkspaceScope = { userId: string; generation: string }
 export const emptyJournal: Journal = { version: 0, entries: [] }
@@ -121,36 +129,38 @@ export function prepareEdit(change: WorkspaceChange, options: EditOptions = {}):
   })
 }
 
-// A queued follow-up was made against the visible local edit. Advance only
-// those exact row versions, never a base obtained from another writer.
-function follow(entry: WorkspaceEntry, previous: WorkspaceEntry) {
-  if (entry.state !== 'pending' || entry.create) return
-  const known = entry.base?.split(',') ?? entry.partialBase
-  const bases = entry.targets.map((_, index) => known?.[index] ?? undefined)
-  let changed = false
-  entry.targets.forEach((id, index) => {
-    const row = previous.targets.indexOf(id)
-    if (row === -1) return
-    if (previous.state === 'review') {
-      entry.state = 'review'
-      entry.failure = { status: 409 }
-    } else if (
-      previous.revision &&
-      ((previous.create && !bases[index]) || bases[index] === previous.base?.split(',')[row])
-    ) {
-      bases[index] = previous.revision
-      changed = true
-    }
-  })
-  if (changed) {
-    const observed = observedRevisions(bases)
-    entry.base = observed.base
-    entry.partialBase = observed.partialBase
+// The v1 journal stores fully qualified row keys (e.g. "course:<id>") and
+// Ashbal-specific metadata. Only pass the dependency graph to Sanad, retaining
+// the original row for IndexedDB, projections and exact delivery retries.
+function asPending(entry: WorkspaceEntry): PendingEdit<WorkspaceEntry> {
+  const { id, time, create, remaining, targets, base, partialBase } = entry
+  return {
+    id,
+    time,
+    create,
+    remaining,
+    targets: targets.map((key) => ['workspace', key]),
+    change: entry,
+    state: 'pending',
+    ...(base ? { base } : partialBase !== undefined ? { partialBase } : {}),
   }
 }
 
+function updateBase(next: JournalEntry<WorkspaceEntry>) {
+  next.change.base = next.base
+  next.change.partialBase = next.partialBase && [...next.partialBase]
+}
+
 export function followAcceptedEdits(entries: readonly WorkspaceEntry[], edit: WorkspaceEntry) {
-  for (const previous of entries) if (previous.state === 'accepted') follow(edit, previous)
+  if (edit.state !== 'pending' || edit.create) return
+  const accepted = entries
+    .filter((entry) => entry.state === 'accepted')
+    .map((entry) => ({
+      ...asPending(entry),
+      state: 'accepted' as const,
+      ...(entry.revision !== undefined ? { revision: entry.revision } : {}),
+    }))
+  updateBase(advanceEdit(accepted, asPending(edit)))
 }
 
 export function settleEdit(
@@ -158,34 +168,40 @@ export function settleEdit(
   id: string,
   result: { revision?: string; failure?: WorkspaceEntry['failure'] },
 ) {
-  const index = entries.findIndex((item) => item.id === id && item.state === 'pending')
-  if (index < 0) return
-  const current = entries[index]
-  current.state = result.failure ? 'review' : 'accepted'
-  current.failure = result.failure
-  current.revision = result.revision
-  for (const next of entries.slice(index + 1)) follow(next, current)
+  const pending = entries.filter((entry) => entry.state === 'pending').map(asPending)
+  const receipt = result.failure
+    ? parseEditReceipt({ state: 'review', status: result.failure.status })
+    : parseEditReceipt({
+        state: 'accepted',
+        ...(result.revision !== undefined && { revision: result.revision }),
+      })
+  const settled = applyReceipt(pending, id, receipt)
+  settled.forEach((next, index) => {
+    if (next === pending[index]) return
+    updateBase(next)
+    const entry = next.change
+    entry.state = next.state
+    if (next.state === 'accepted') entry.revision = next.revision
+    if (next.state === 'review')
+      entry.failure = next.id === id ? result.failure : { status: next.status }
+  })
 }
 
 // Keep the connection open while the authorized workspace is mounted. A
 // single append can be issued and committed in the submit handler, before a
 // user closes the tab. IndexedDB assigns order across tabs, not device clocks.
 export function openJournal() {
-  return new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open('ashbal-workspace-edits', 1)
-    open.onupgradeneeded = () => {
-      const store = open.result.createObjectStore('edits', {
+  return openDatabase({
+    name: 'ashbal-workspace-edits',
+    version: 1,
+    stores: [],
+    upgrade(db) {
+      const store = db.createObjectStore('edits', {
         keyPath: 'sequence',
         autoIncrement: true,
       })
       store.createIndex('by-grant', 'scope')
-    }
-    open.onerror = () => reject(open.error)
-    open.onsuccess = () => {
-      const db = open.result
-      db.onversionchange = () => db.close()
-      resolve(db)
-    }
+    },
   })
 }
 

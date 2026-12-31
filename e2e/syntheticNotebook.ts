@@ -142,11 +142,13 @@ export async function mockSyntheticNotebook(
       case '/api/auth/sign-out':
         signedIn = false
         return route.fulfill({ json: { success: true } })
+      case '/api/homework/notifications':
+        return route.fulfill({ json: { rows: [], next: null, unread: 0, outstanding: 0 } })
       case '/api/device-accounts':
         return route.fulfill({ json: { accounts: [] } })
       case '/api/me':
         return route.fulfill({
-          headers: supportsPeers ? { 'x-ashbal-peers': '1' } : undefined,
+          ...(supportsPeers ? { headers: { 'x-ashbal-peers': '1' } } : {}),
           json: { account: teacher },
         })
       case '/api/student-search':

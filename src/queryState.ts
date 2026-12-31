@@ -1,19 +1,59 @@
+import {
+  queryHref as buildQueryHref,
+  readTableStates,
+  updateTableState,
+  viewLinkFrom as buildViewLink,
+  type TableState,
+} from '@nasooholabi/sanad-core/navigation'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { z } from 'zod'
-import { appViewQueryKeys } from './appViewQueryKeys'
-import { telegramConversationIdSchema } from '../shared/telegram-conversations'
+import {
+  accountIdSchema,
+  attendanceRecordsSchema,
+  beforeCursorSchema,
+  courseScopeSchema,
+  courseViewSchema,
+  historyEndSchema,
+  homeworkFilterSchema,
+  homeworkMetricSchema,
+  homeworkRangeSchema,
+  homeworkViewSchema,
+  isSettingsHub,
+  isoDateSchema,
+  memoPageSchema,
+  memoViewSchema,
+  messageViewSchema,
+  pageSchema,
+  pointsActionSchema,
+  pointsViewSchema,
+  qrCardFilterSchema,
+  qrCourseStudentsSchema,
+  qrScopeSchema,
+  rosterGroupViewSchema,
+  rosterTeacherViewSchema,
+  rosterViewSchema,
+  routeSearchPolicy,
+  sanitizeRouteSearch,
+  settingsSectionSchema,
+  studentModeSchema,
+  studentScopeSchema,
+  studentStatusSchema,
+  tabSchema,
+  uuidSchema,
+  waPageSchema,
+  workspaceViewSchema,
+  type RosterGroupView,
+  type RosterTeacherView,
+  type Tab,
+} from './navigation'
 
-export const memoViewSchema = z.enum(['surahs', 'pages', 'map'])
-const tabSchema = z.enum(['dashboard', 'attendance', 'roster', 'summary'])
-const settingsSectionSchema = z
-  .enum(['hub', 'students', 'teachers', 'teacher-invites', 'student-trash', 'qr-cards'])
-  .catch('students')
-const rosterGroupViewSchema = z.enum(['list', 'new', 'group', 'teacher', 'transfer', 'remove'])
-const rosterTeacherViewSchema = z.enum(['list', 'new', 'edit', 'remove'])
-export const studentStatusSchema = z.enum(['active', 'inactive', 'all'])
-export type RosterGroupView = z.infer<typeof rosterGroupViewSchema>
-export type RosterTeacherView = z.infer<typeof rosterTeacherViewSchema>
-export type Tab = z.infer<typeof tabSchema>
+export {
+  memoViewSchema,
+  studentStatusSchema,
+  type RosterGroupView,
+  type RosterTeacherView,
+  type Tab,
+}
 export function today() {
   const date = new Date()
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -38,52 +78,38 @@ export function useQueryState() {
   const search = useSyncExternalStore(subscribe, workspaceSearch)
   const query = sanitizedSearch(search)
   const explicitTab = tabSchema.safeParse(query.get('tab')).data
-  const explicitDate = z.iso.date().safeParse(query.get('date')).data
-  const view =
-    z
-      .enum([
-        'invitation-message',
-        'settings',
-        'administration',
-        'add-student',
-        'add-attendance-student',
-        'edit-student',
-        'notebook',
-        'qr-scanner',
-        'courses',
-        'points',
-        'student',
-        'memorization',
-        'record-pages',
-        'profile',
-        'history',
-        'telegram',
-        'messages',
-        'changes',
-      ])
-      .safeParse(query.get('view')).data ?? 'notebook'
+  const explicitDate = isoDateSchema.safeParse(query.get('date')).data
+  const view = workspaceViewSchema.safeParse(query.get('view')).data ?? 'notebook'
   return {
-    page: z.enum(['home', 'app']).safeParse(query.get('page')).data ?? 'home',
+    page: pageSchema.safeParse(query.get('page')).data ?? 'home',
     view: view === 'notebook' && query.get('tab') === 'history' ? 'history' : view,
     messagePeer: query.get('messagePeer') ?? '',
-    messageView:
-      z.enum(['new', 'whatsapp']).safeParse(query.get('messageView') ?? undefined).data ?? '',
-    waPage: waPages.safeParse(query.get('waPage')).data ?? '',
-    waStudent: z.uuid().safeParse(query.get('waStudent')).data ?? '',
-    waCourse: z.uuid().safeParse(query.get('waCourse')).data ?? '',
-    waDate: z.iso.date().safeParse(query.get('waDate')).data ?? '',
+    messageView: messageViewSchema.safeParse(query.get('messageView') ?? undefined).data ?? '',
+    waPage: waPageSchema.safeParse(query.get('waPage')).data ?? '',
+    waStudent: uuidSchema.safeParse(query.get('waStudent')).data ?? '',
+    waCourse: uuidSchema.safeParse(query.get('waCourse')).data ?? '',
+    waDate: isoDateSchema.safeParse(query.get('waDate')).data ?? '',
     waTask: query.get('waTask') ?? '',
     telegramConversation: query.get('telegramConversation') ?? '',
     settingsSection: settingsSectionSchema.parse(query.get('settingsSection')),
     settingsHub: isSettingsHub(query),
     settingsSearch: query.get('settingsSearch') ?? '',
-    pointsAction: z.literal('add').safeParse(query.get('pointsAction')).data ?? '',
-    pointsView:
-      z.enum(['pages', 'manual', 'cst']).safeParse(query.get('pointsView')).data ?? 'pages',
-    rosterView: z.enum(['list', 'groups']).safeParse(query.get('rosterView')).data ?? 'list',
-    rosterGroup: z.uuid().safeParse(query.get('rosterGroup')).data ?? '',
+    pointsAction: pointsActionSchema.safeParse(query.get('pointsAction')).data ?? '',
+    pointsView: pointsViewSchema.safeParse(query.get('pointsView')).data ?? 'pages',
+    homeworkView: homeworkViewSchema.parse(query.get('homeworkView')),
+    homeworkAssignment: uuidSchema.safeParse(query.get('homeworkAssignment')).data ?? '',
+    homeworkOccurrence: uuidSchema.safeParse(query.get('homeworkOccurrence')).data ?? '',
+    homeworkDate: isoDateSchema.safeParse(query.get('homeworkDate')).data ?? '',
+    homeworkFrom: isoDateSchema.safeParse(query.get('homeworkFrom')).data ?? '',
+    homeworkGroup: uuidSchema.safeParse(query.get('homeworkGroup')).data ?? '',
+    homeworkType: z.enum(['', 'new', 'changed']).catch('').parse(query.get('homeworkType')),
+    homeworkFilter: homeworkFilterSchema.catch('all').parse(query.get('homeworkFilter')),
+    homeworkMetric: homeworkMetricSchema.catch('all').parse(query.get('homeworkMetric')),
+    homeworkRange: homeworkRangeSchema.catch('all').parse(query.get('homeworkRange')),
+    rosterView: rosterViewSchema.safeParse(query.get('rosterView')).data ?? 'list',
+    rosterGroup: uuidSchema.safeParse(query.get('rosterGroup')).data ?? '',
     rosterGroupView: rosterGroupViewSchema.safeParse(query.get('rosterGroupView')).data ?? 'list',
-    rosterTeacher: z.uuid().safeParse(query.get('rosterTeacher')).data ?? '',
+    rosterTeacher: uuidSchema.safeParse(query.get('rosterTeacher')).data ?? '',
     rosterTeacherView:
       rosterTeacherViewSchema.safeParse(query.get('rosterTeacherView')).data ?? 'list',
     rosterStudentStatus:
@@ -92,141 +118,51 @@ export function useQueryState() {
     explicitTab,
     date: explicitDate ?? attendanceToday(),
     explicitDate,
-    recordingDay: z.iso.date().safeParse(query.get('recordingDay')).data ?? '',
-    from: z.iso.date().safeParse(query.get('from')).data ?? today().slice(0, 7) + '-01',
-    to: z.iso.date().safeParse(query.get('to')).data ?? today(),
+    recordingDay: isoDateSchema.safeParse(query.get('recordingDay')).data ?? '',
+    from: isoDateSchema.safeParse(query.get('from')).data ?? today().slice(0, 7) + '-01',
+    to: isoDateSchema.safeParse(query.get('to')).data ?? today(),
     q: query.get('q') ?? '',
     adminStudentSearch: query.get('adminStudentSearch') ?? '',
-    qrScope: z
-      .enum(['all', 'group', 'course', 'selection'])
-      .catch('selection')
-      .parse(query.get('qrScope')),
+    qrScope: qrScopeSchema.catch('selection').parse(query.get('qrScope')),
     qrGroup: query.get('qrGroup') ?? '',
-    qrCourse: z.uuid().safeParse(query.get('qrCourse')).data ?? '',
-    qrCourseStudents: z
-      .enum(['active', 'enrolled'])
-      .catch('active')
-      .parse(query.get('qrCourseStudents')),
+    qrCourse: uuidSchema.safeParse(query.get('qrCourse')).data ?? '',
+    qrCourseStudents: qrCourseStudentsSchema.catch('active').parse(query.get('qrCourseStudents')),
     qrIncludeInactive: query.get('qrIncludeInactive') === '1',
-    qrCardFilter: z
-      .enum(['unprinted', 'printed', 'all'])
-      .catch('unprinted')
-      .parse(query.get('qrCardFilter')),
+    qrCardFilter: qrCardFilterSchema.catch('unprinted').parse(query.get('qrCardFilter')),
     qrAttended: query.get('qrAttended') !== '0',
     group: query.get('group') ?? '',
     student: query.get('student') ?? '',
-    studentScope: z.enum(['all', 'inactive']).safeParse(query.get('studentScope')).data ?? '',
+    studentScope: studentScopeSchema.safeParse(query.get('studentScope')).data ?? '',
     memoView: memoViewSchema.safeParse(query.get('memoView')).data,
-    memoPage: z.coerce.number().int().min(1).max(604).safeParse(query.get('memoPage')).data,
-    memoScope: z.uuid().safeParse(query.get('memoScope')).data ?? '',
+    memoPage: memoPageSchema.safeParse(query.get('memoPage')).data,
+    memoScope: uuidSchema.safeParse(query.get('memoScope')).data ?? '',
     memoSearch: query.get('memoSearch') ?? '',
     studentStatus: studentStatusSchema.safeParse(query.get('studentStatus')).data ?? 'active',
-    inviteMessage: z.uuid().safeParse(query.get('inviteMessage')).data ?? '',
-    account: z.string().min(1).max(256).safeParse(query.get('account')).data ?? '',
+    inviteMessage: uuidSchema.safeParse(query.get('inviteMessage')).data ?? '',
+    account: accountIdSchema.safeParse(query.get('account')).data ?? '',
     courseParam: query.get('course'),
-    course: z.uuid().safeParse(query.get('course')).data ?? '',
-    courseScope:
-      z.union([z.uuid(), z.literal('none'), z.literal('all')]).safeParse(query.get('course'))
-        .data ?? '',
+    course: uuidSchema.safeParse(query.get('course')).data ?? '',
+    courseScope: courseScopeSchema.safeParse(query.get('course')).data ?? '',
     courseView:
-      z
-        .enum([
-          'create',
-          'edit',
-          'students',
-          'groups',
-          'group-assignments',
-          'whatsapp',
-          'whatsapp-groups',
-          'whatsapp-diff',
-          'whatsapp-invites',
-
-          'points',
-          'grades',
-          'history',
-          'memorization',
-        ])
-        .transform((view) => (view === 'grades' ? 'points' : view))
-        .safeParse(query.get('courseView')).data ??
+      courseViewSchema.safeParse(query.get('courseView')).data ??
       (query.get('view') === 'add-student' &&
       query.has('course') &&
       !query.has('settingsSection') &&
       !query.has('tab')
         ? 'students'
         : ''),
-    studentMode:
-      z.enum(['all', 'groups', 'books']).safeParse(query.get('studentMode')).data ?? 'all',
+    studentMode: studentModeSchema.safeParse(query.get('studentMode')).data ?? 'all',
     all: query.get('all') === '1',
     missingScores: query.get('missing') === '1',
     attendanceRecords:
-      z.enum(['all', 'with', 'without']).safeParse(query.get('attendanceRecords')).data ??
+      attendanceRecordsSchema.safeParse(query.get('attendanceRecords')).data ??
       (query.get('unmarked') === '1' ? 'without' : 'all'),
-    before:
-      z
-        .string()
-        .regex(/^[1-9]\d{0,18}$/)
-        .safeParse(query.get('before')).data ?? '',
+    before: beforeCursorSchema.safeParse(query.get('before')).data ?? '',
+    historyEnd: historyEndSchema.safeParse(query.get('historyEnd')).data,
   }
 }
-const allowedKeys = new Set([...appViewQueryKeys, 'inviteMessage', 'login', 'dawnPeriod'])
-const dawnPeriodSchema = z.union([z.literal('all'), z.string().regex(/^[1-9]\d{0,5}$/)])
-const waKeys = ['waPage', 'waTask', 'waStudent', 'waCourse', 'waDate']
-const waPages = z.enum([
-  'new',
-  'contact',
-  'absences',
-  'history',
-  'tasks',
-  'announcement',
-  'community',
-  'conversations',
-])
-const messageKeys = new Set(['page', 'view', 'login', 'messagePeer', 'messageView', 'q'])
 
 export const messagesInbox = { view: 'messages', messagePeer: '', messageView: '', q: '' }
-
-function sanitizeMessageNavigation(query: URLSearchParams) {
-  if (
-    query.get('view') !== 'telegram' ||
-    !telegramConversationIdSchema.safeParse(query.get('telegramConversation')).success
-  )
-    query.delete('telegramConversation')
-  if (
-    query.get('view') === 'messages' &&
-    query.get('messageView') === 'whatsapp' &&
-    !query.has('messagePeer')
-  ) {
-    for (const key of [...query.keys()])
-      if (!['page', 'view', 'login', 'messageView', ...waKeys].includes(key)) query.delete(key)
-    for (const key of ['waStudent', 'waCourse'])
-      if (!z.uuid().safeParse(query.get(key)).success) query.delete(key)
-    if (!waPages.safeParse(query.get('waPage')).success) query.delete('waPage')
-    if (!z.iso.date().safeParse(query.get('waDate')).success) query.delete('waDate')
-    if (
-      !z
-        .union([z.iso.date(), z.enum(['general', 'invite', 'announcement'])])
-        .safeParse(query.get('waTask')).success
-    )
-      query.delete('waTask')
-    return
-  }
-  for (const key of waKeys) query.delete(key)
-  if (query.get('view') === 'messages') {
-    for (const key of [...query.keys()]) if (!messageKeys.has(key)) query.delete(key)
-    const peer = z.uuid().safeParse(query.get('messagePeer')).data
-    if (peer) {
-      query.set('messagePeer', peer.toLowerCase())
-      query.delete('messageView')
-      query.delete('q')
-      return
-    }
-    query.delete('messagePeer')
-    if (query.get('messageView') === 'new') return
-    query.delete('q')
-  }
-  query.delete('messagePeer')
-  query.delete('messageView')
-}
 
 export function useDawnPeriod() {
   const search = useSyncExternalStore(subscribe, workspaceSearch)
@@ -238,51 +174,10 @@ export function useDawnPeriod() {
   return [period, selectPeriod] as const
 }
 
+const searchPolicy = routeSearchPolicy
+
 export function sanitizedSearch(search: string) {
-  const query = new URLSearchParams(search)
-  for (const key of [...query.keys()]) if (!allowedKeys.has(key)) query.delete(key)
-  if (!['memorization', 'record-pages'].includes(query.get('view') ?? ''))
-    for (const key of ['memoView', 'memoPage', 'memoScope', 'memoSearch']) query.delete(key)
-  sanitizeMessageNavigation(query)
-  if (
-    query.has('dawnPeriod') &&
-    (query.get('page') === 'app' || !dawnPeriodSchema.safeParse(query.get('dawnPeriod')).success)
-  )
-    query.delete('dawnPeriod')
-  if (query.get('settingsSection') === 'accounts') query.delete('settingsSection')
-  if (query.get('view') === 'settings' && query.get('settingsSection') === 'groups') {
-    query.set('view', 'courses')
-    for (const key of ['settingsSection', 'course', 'courseView', 'rosterGroup', 'rosterGroupView'])
-      query.delete(key)
-  }
-  if (query.get('view') === 'diagnostics') {
-    query.set('view', 'settings')
-    query.delete('account')
-  }
-  clearSettingsSearchOutsideHub(query)
-  if (!['username', 'phone'].includes(query.get('login') ?? '')) query.delete('login')
-  if (query.get('tab') === 'notes') {
-    query.set('tab', 'attendance')
-    for (const key of ['from', 'to', 'student', 'q', 'group']) query.delete(key)
-  }
-  const tables = query.get('tables')
-  if (tables && tables.length <= maxTableStateLength && isLegacyTableState(tables))
-    query.set('tables', encodeTableState(tables))
-  return query
-}
-
-function isSettingsHub(query: URLSearchParams) {
-  return (
-    query.get('view') === 'settings' &&
-    query.get('settingsSection') === 'hub' &&
-    query.get('rosterTeacherView') !== 'new' &&
-    !query.get('account') &&
-    !query.get('student')
-  )
-}
-
-function clearSettingsSearchOutsideHub(query: URLSearchParams) {
-  if (!isSettingsHub(query)) query.delete('settingsSearch')
+  return sanitizeRouteSearch(search)
 }
 
 // A direct link has no visited parent. Use its explicit context to build one.
@@ -294,6 +189,7 @@ function workspaceParent(query: URLSearchParams): URLSearchParams | undefined {
   const fromHub = section === 'hub'
   function parent(values: Record<string, string>) {
     const next = new URLSearchParams(query)
+    next.delete('historyEnd')
     for (const [key, value] of Object.entries(values)) {
       if (value) next.set(key, value)
       else next.delete(key)
@@ -378,7 +274,10 @@ function workspaceParent(query: URLSearchParams): URLSearchParams | undefined {
     case 'add-attendance-student':
       return parent({ view: 'notebook', tab: 'attendance', student: '' })
     case 'points':
+      if (query.has('homeworkOccurrence')) return parent({ homeworkOccurrence: '' })
       return query.get('pointsAction') === 'add' ? parent({ pointsAction: '' }) : notebook()
+    case 'homework':
+      return query.has('homeworkOccurrence') ? parent({ homeworkOccurrence: '' }) : notebook()
     case 'messages':
       if (query.has('waPage')) return parent({ waPage: '', waStudent: '', waTask: '' })
       return query.has('messagePeer') || query.has('messageView')
@@ -445,15 +344,8 @@ export function settingsDestination(
   }
 }
 
-function publicHash(hash: string) {
-  const value = hash.startsWith('#') ? hash.slice(1) : hash
-  if (!value || new URLSearchParams(value).has('access')) return ''
-  return `#${value}`
-}
-
 export function viewLinkFrom(url: URL) {
-  const search = sanitizedSearch(url.search).toString()
-  return `${url.origin}${url.pathname}${search ? `?${search}` : ''}${publicHash(url.hash)}`
+  return buildViewLink(url, searchPolicy)
 }
 
 export function currentViewLink() {
@@ -461,43 +353,7 @@ export function currentViewLink() {
 }
 
 export function queryHref(values: Record<string, string>) {
-  const query = sanitizedSearch(window.location.search)
-  if (
-    ['view', 'tab', 'course', 'courseView', 'student', 'q', 'group'].some(
-      (key) => key in values && (query.get(key) ?? '') !== values[key],
-    )
-  )
-    query.delete('before')
-  if (
-    ['view', 'course', 'courseView'].some(
-      (key) => key in values && (query.get(key) ?? '') !== values[key],
-    )
-  ) {
-    query.delete('rosterGroup')
-    query.delete('rosterGroupView')
-  }
-  for (const [key, value] of Object.entries(values)) {
-    if (!allowedKeys.has(key)) continue
-    if (value) query.set(key, value)
-    else query.delete(key)
-  }
-  sanitizeMessageNavigation(query)
-  clearSettingsSearchOutsideHub(query)
-  if (query.get('settingsSection') !== 'qr-cards') {
-    for (const key of [
-      'qrScope',
-      'qrGroup',
-      'qrCourse',
-      'qrCourseStudents',
-      'qrIncludeInactive',
-      'qrMissingCard',
-      'qrCardFilter',
-      'qrAttended',
-    ])
-      query.delete(key)
-  }
-  const search = query.toString()
-  return window.location.pathname + (search ? `?${search}` : '')
+  return buildQueryHref(new URL(window.location.href), values, searchPolicy)
 }
 
 function workspaceChain(query: URLSearchParams) {
@@ -685,7 +541,12 @@ export type InvitedCoursePreference = { courseId: string; clear: () => void }
 
 export function useCoursePreference(
   accountId: string | undefined,
-  { loaded, defaultsReady }: { loaded: boolean; defaultsReady: boolean },
+  {
+    loaded,
+    defaultsReady,
+    required = false,
+    syncQuery = true,
+  }: { loaded: boolean; defaultsReady: boolean; required?: boolean; syncQuery?: boolean },
   courses: { id: string; open: boolean; globalDefault?: boolean; pointsEnabled?: boolean }[],
   {
     view,
@@ -707,29 +568,50 @@ export function useCoursePreference(
     invitedCourse || (courses.some((entry) => entry.id === savedCourse) ? savedCourse : '')
   const globalDefault = courses.find((entry) => entry.open && entry.globalDefault)?.id ?? ''
   // Cached views can render immediately, but the URL must wait for the confirmed global choice.
-  const defaultCourse = personalDefault || (defaultsReady ? globalDefault : '')
+  const fallback = courses.find((entry) => entry.open)?.id ?? courses[0]?.id ?? ''
+  const defaultCourse =
+    personalDefault || (defaultsReady ? globalDefault || (required ? fallback : '') : '')
+  const selected = courses.find((entry) => entry.id === course)
   const pointsCourse =
-    view === 'points' && courseScope !== 'all'
-      ? ((
-          courses.find((entry) => entry.id === course) ??
-          courses.find((entry) => entry.open && entry.pointsEnabled !== false)
-        )?.id ?? '')
+    view === 'points'
+      ? selected?.id ||
+        (required
+          ? defaultCourse
+          : courses.find((entry) => entry.open && entry.pointsEnabled !== false)?.id) ||
+        ''
       : ''
-  useEffect(() => {
-    if (loaded && view === 'points' && courseScope !== 'all' && pointsCourse !== courseScope)
-      setQuery({ course: pointsCourse })
-  }, [loaded, view, courseScope, pointsCourse])
   const implicit = !!accountId && view === 'notebook' && courseParam === null
-  const applyDefault = loaded && implicit && !!defaultCourse && !waitingForInvitationCourse
+  const needsCourse = required && !selected
+  const applyDefault =
+    syncQuery &&
+    loaded &&
+    (implicit || needsCourse) &&
+    (!required || defaultsReady) &&
+    view !== 'points' &&
+    !!defaultCourse &&
+    !waitingForInvitationCourse
   const invalidCourse =
+    syncQuery &&
     loaded &&
     defaultsReady &&
     !!accountId &&
     view !== 'points' &&
+    !required &&
     !!courseParam &&
     courseScope !== 'all' &&
     courseScope !== 'none' &&
-    !courses.some((entry) => entry.id === course)
+    !selected
+  const applyPoints =
+    syncQuery &&
+    loaded &&
+    !waitingForInvitationCourse &&
+    view === 'points' &&
+    (!required || defaultsReady) &&
+    !!pointsCourse &&
+    pointsCourse !== courseScope
+  useEffect(() => {
+    if (applyPoints) setQuery({ course: pointsCourse })
+  }, [applyPoints, pointsCourse])
   const clearInvitation = invitation?.clear
   useEffect(() => {
     if (clearInvitation && !waitingForInvitationCourse) {
@@ -754,16 +636,22 @@ export function useCoursePreference(
   function chooseDefault(course: string) {
     if (accountId) saveCoursePreference(accountId, course)
     setSavedCourse(course)
-    const scope = course || (defaultsReady ? globalDefault || 'none' : '')
-    if (view === 'notebook' && courseParam !== scope) setQuery({ course: scope, student: '' })
+    if (view !== 'notebook') return
+    // Keep an implicit unscoped notebook open when saving its first preference.
+    if (course && !required && courseParam === null) setQuery({ course: 'none' })
+    if (course || courseParam !== personalDefault) return
+    const scope = defaultsReady ? globalDefault || (required ? fallback : 'none') : ''
+    if (courseParam !== scope) setQuery({ course: scope, student: '' })
   }
   return {
     ready:
       !waitingForInvitationCourse &&
       !applyDefault &&
+      !applyPoints &&
       !invalidCourse &&
       (!implicit || !!personalDefault || defaultsReady),
-    entryCourse: implicit ? personalDefault || globalDefault : '',
+    entryCourse:
+      implicit || needsCourse ? personalDefault || globalDefault || (required ? fallback : '') : '',
     defaultCourse,
     personalDefault,
     chooseDefault,
@@ -793,49 +681,12 @@ export function navigateNotebook(
   navigateWorkspaceTab(notebookDestination(tab, defaultCourse, values))
 }
 
-const tableStateSchema = z.object({
-  sorting: z.array(z.object({ id: z.string().max(100), desc: z.boolean() })).max(30),
-  filters: z.array(z.object({ id: z.string().max(100), value: z.string().max(200) })).max(30),
-})
-type TableState = z.infer<typeof tableStateSchema>
 const emptyTableState: TableState = { sorting: [], filters: [] }
-const maxTableStateLength = 10000
 
-function isLegacyTableState(value: string) {
-  return value.trimStart().startsWith('{')
-}
-
-function encodeTableState(json: string) {
-  // Some share targets decode URL escapes before detecting links in pasted text.
-  const bytes = Array.from(new TextEncoder().encode(json), (byte) => String.fromCharCode(byte))
-  return btoa(bytes.join('')).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-}
-
-function readTableStates(search: string) {
-  const raw = new URLSearchParams(search).get('tables')
-  // UTF-8 can use three bytes per UTF-16 code unit, then Base64 uses four characters per three bytes.
-  if (!raw || raw.length > maxTableStateLength * 4) return {}
-  try {
-    const json = isLegacyTableState(raw)
-      ? raw
-      : new TextDecoder('utf-8', { fatal: true }).decode(
-          Uint8Array.from(atob(raw.replaceAll('-', '+').replaceAll('_', '/')), (byte) =>
-            byte.charCodeAt(0),
-          ),
-        )
-    if (json.length > maxTableStateLength) return {}
-    return z.record(z.string().max(100), tableStateSchema).safeParse(JSON.parse(json)).data ?? {}
-  } catch {
-    return {}
-  }
-}
 export function useTableQuery(id: string) {
   const search = useSyncExternalStore(subscribe, workspaceSearch)
   return readTableStates(search)[id] ?? emptyTableState
 }
 export function setTableQuery(id: string, state: TableState) {
-  const states = readTableStates(window.location.search)
-  if (!state.sorting.length && !state.filters.length) delete states[id]
-  else states[id] = state
-  setQuery({ tables: Object.keys(states).length ? encodeTableState(JSON.stringify(states)) : '' })
+  setQuery({ tables: updateTableState(window.location.search, id, state) })
 }

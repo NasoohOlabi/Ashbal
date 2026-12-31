@@ -5,7 +5,7 @@ import {
   useReactTable,
   type ColumnDef,
 } from '@tanstack/react-table'
-import { useDeferredValue } from 'react'
+import { useDeferredValue, useMemo } from 'react'
 import { matchesText } from './studentSearch'
 import { useLanguage } from './useLanguage'
 import { setTableQuery, useTableQuery } from './queryState'
@@ -36,6 +36,10 @@ export function useDataTable<T>(
   filtersEnabled = true,
 ) {
   const { language } = useLanguage()
+  const collator = useMemo(
+    () => new Intl.Collator(language, { numeric: true, sensitivity: 'base' }),
+    [language],
+  )
   const query = useTableQuery(id)
   const ids = new Set(columns.map((column) => column.id))
   const state = {
@@ -65,7 +69,7 @@ export function useDataTable<T>(
       if (y == null || y === '') return -1
       return typeof x === 'number' && typeof y === 'number'
         ? x - y
-        : String(x).localeCompare(String(y), language, { numeric: true, sensitivity: 'base' })
+        : collator.compare(String(x), String(y))
     },
     filterFn: (row, columnId, value: string) => {
       const text = (
@@ -108,7 +112,11 @@ export function useDataTable<T>(
   })
   return {
     table,
-    rows: table.getRowModel().rows.map((row) => row.original),
+    // With no active transforms TanStack would just wrap and unwrap every input row.
+    rows:
+      state.sorting.length || state.filters.length
+        ? table.getRowModel().rows.map((row) => row.original)
+        : data,
     columns,
     filtersEnabled,
     reset: () => setTableQuery(id, { sorting: [], filters: [] }),

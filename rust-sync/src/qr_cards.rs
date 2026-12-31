@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_postgres::{Row, Transaction};
 
-use crate::{ledger, staff_reads::student_display_name, writes::Error};
+use crate::{ledger, student_names::qualified_student_name, writes::Error};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -108,8 +108,8 @@ fn token() -> Result<String, Error> {
 }
 
 const STATUS_FIELDS: &str = "
-    s.id::text, s.name, s.active, s.qr_token IS NOT NULL AS has_qr_token,
-    public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year) AS name_qualifier,
+    s.id::text, s.name, s.first_name, s.last_name, s.active, s.qr_token IS NOT NULL AS has_qr_token,
+    public.ashbal_student_name_qualifier(s.id, s.name, s.first_name, s.last_name, s.father_name, s.birth_year) AS qualifier,
     EXISTS (SELECT 1 FROM student_flags f WHERE f.student_id = s.id AND f.flag = 'card-printed') AS card_printed,
     s.active AND EXISTS (
         SELECT 1 FROM student_flags f JOIN students other ON other.id = f.student_id
@@ -122,7 +122,7 @@ const STATUS_FIELDS: &str = "
 fn student_status(row: &Row) -> Value {
     json!({
         "studentId": row.get::<_, String>("id"),
-        "displayName": student_display_name(row.get("name"), row.get("name_qualifier")),
+        "displayName": qualified_student_name(row, row.get("name")),
         "active": row.get::<_, bool>("active"),
         "cardPrinted": row.get::<_, bool>("card_printed"),
         "hasQrToken": row.get::<_, bool>("has_qr_token"),
@@ -251,8 +251,8 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, input: Value) -> Res
         // Lock all selected rows in deterministic order before checking or issuing any code.
         let rows = tx
             .query(
-                "SELECT id::text, name, active, qr_token, qr_revision,
-                        public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year) AS name_qualifier
+                "SELECT id::text, name, first_name, last_name, active, qr_token, qr_revision,
+                        public.ashbal_student_name_qualifier(id, name, first_name, last_name, father_name, birth_year) AS qualifier
                  FROM students WHERE id::text = ANY($1) ORDER BY id FOR UPDATE",
                 &[&request.student_ids],
             )
@@ -280,7 +280,7 @@ pub(crate) async fn apply(tx: &Transaction<'_>, path: &str, input: Value) -> Res
                 .await?;
                 (qr, revision)
             };
-            let name = student_display_name(row.get("name"), row.get("name_qualifier"));
+            let name = qualified_student_name(&row, row.get("name"));
             let card = json!({"studentId":id,"name":name,"qr":qr,"revision":revision.to_string()});
             cards.insert(id, card);
         }

@@ -267,6 +267,7 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
           if (hosting && message.type === 'scan' && remote.role === 'station') {
             const total = counter.record(remote, message)
             if (total) {
+              metric('scansAccepted')
               metric('updates')
               setTotal(total)
               for (const [id, peer] of room.peers()) {
@@ -276,6 +277,7 @@ export function createNetwork(scope: IdentityScope, render: (view: PeerView) => 
             return
           }
           if (!hosting && message.type === 'total' && acceptsTotal(claims, message)) {
+            metric('totalsAccepted')
             metric('updates')
             const { courseId, date, unique, repeats } = message
             setTotal({ courseId, date, unique, repeats })

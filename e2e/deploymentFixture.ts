@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { extname, join, relative } from 'node:path'
 import { Server } from 'socket.io'
+import { expect, type Page } from '@playwright/test'
 
 const userId = '10000000-0000-4000-8000-000000000001'
 const name = 'Synthetic Teacher'
@@ -15,6 +16,18 @@ const contentTypes: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
+}
+
+// waitForFunction treats a promise as truthy even when it resolves to false.
+// Poll the resolved state before reloading or switching the fixture's build.
+export async function waitForActivation(page: Page, timeout: number) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state),
+      { timeout },
+    )
+    .toBe('activated')
 }
 
 export async function startDeploymentFixture(directory: string, { signedIn = true } = {}) {

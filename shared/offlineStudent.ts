@@ -1,6 +1,11 @@
 import { z } from 'zod'
+import { isoDateSchema, isoDateTimeSchema, studentIdSchema, userIdSchema } from './ids'
 import { eventSchema } from './ledger'
-import { studentContactPhoneMask, studentProfileVersionSchema } from './neon'
+import {
+  studentContactPhoneFields,
+  studentContactPhoneMask,
+  studentProfileVersionSchema,
+} from './neon'
 
 const whatsapp = z
   .string()
@@ -15,6 +20,21 @@ export const profileFieldSchema = editableProfileSchema.keyof()
 export const profileFields = profileFieldSchema.options
 export type ProfileField = z.infer<typeof profileFieldSchema>
 export type EditableProfile = z.infer<typeof editableProfileSchema>
+
+// A switch to a saved number depends on that number still being current.
+// Include it in the existing compare-and-set even when only the primary changed.
+export function changedProfileFields(input: EditableProfile, expected: EditableProfile) {
+  const changed = profileFields.filter(
+    (field) => (input[field] ?? null) !== (expected[field] ?? null),
+  )
+  if (changed.includes('whatsapp') && input.whatsapp) {
+    const source = studentContactPhoneFields.find(
+      (field) => field !== 'otherPhoneLabel' && input[field] === input.whatsapp,
+    )
+    if (source && !changed.includes(source)) changed.push(source)
+  }
+  return changed
+}
 const profilePatchSchema = editableProfileSchema
   .extend({
     firstName: z.string().trim().min(1).max(200),
@@ -31,19 +51,20 @@ const profilePatchSchema = editableProfileSchema
   .partial()
 const profileOperation = z.strictObject({
   kind: z.literal('profile-v1'),
-  editTime: z.iso.datetime().optional(),
+  editTime: isoDateTimeSchema.optional(),
   id: z.uuid(),
-  studentId: z.uuid(),
-  clientTime: z.iso.datetime(),
+  studentId: studentIdSchema,
+  clientTime: isoDateTimeSchema,
   expected: editableProfileSchema.partial(),
   changes: profilePatchSchema,
 })
+type EditableProfilePatch = { [K in keyof EditableProfile]?: EditableProfile[K] | undefined }
 const hasMatchingProfileFields = ({
   expected,
   changes,
 }: {
-  expected: Partial<EditableProfile>
-  changes: Partial<EditableProfile>
+  expected: EditableProfilePatch
+  changes: EditableProfilePatch
 }) =>
   profileFields.some((field) => changes[field] !== undefined) &&
   profileFields.every((field) => (changes[field] === undefined) === (expected[field] === undefined))
@@ -72,8 +93,8 @@ export const offlineStudentOperationSchema = z.discriminatedUnion('kind', [
       event: eventSchema.extend({
         payload: z.object({
           kind: z.literal('note'),
-          studentId: z.uuid(),
-          date: z.iso.date(),
+          studentId: studentIdSchema,
+          date: isoDateSchema,
           tags: z.array(z.string().trim().min(1).max(60)).min(1).max(20),
           text: z.string().trim().min(1).max(10000),
         }),
@@ -94,7 +115,7 @@ export const offlineStudentOperationSchema = z.discriminatedUnion('kind', [
 ])
 export const offlineStudentSyncSchema = z
   .object({
-    accountId: z.string().min(1),
+    accountId: userIdSchema,
     operation: offlineStudentOperationSchema,
   })
   .strict()

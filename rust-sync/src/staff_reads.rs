@@ -1,10 +1,11 @@
 use crate::access::Grant;
-use crate::api::notebook_delta::{self, BaseMode, EventsHasher, NotebookBase};
+use crate::api::notebook_delta::{self, BaseMode, EVENTS_DOMAIN, EventsHasher, NotebookBase};
 use crate::ledger::{
     InvalidData, PACKED_LEDGER_PAYLOAD, VISIBLE_LEDGER_EVENT, decode_event, iso_datetime, js_trim,
     valid_uuid, write_notebook_event,
 };
 use futures_util::TryStreamExt;
+use sanad_core::delta::DEFAULT_DELTA_LIMIT as MAX_DELTA_RAW_BYTES;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -19,13 +20,6 @@ use tokio_postgres::{
 type SnapshotParam<'a> = (&'a (dyn ToSql + Sync), Type);
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
-
-pub(crate) fn student_display_name(name: String, qualifier: Option<String>) -> String {
-    match qualifier {
-        Some(qualifier) => format!("{name} ({qualifier})"),
-        None => name,
-    }
-}
 
 pub(crate) async fn attendance_profile(
     tx: &Transaction<'_>,
@@ -58,7 +52,7 @@ const NOTEBOOK_DELETED_FIELD: &str =
     "CASE WHEN s.deleted_at IS NOT NULL THEN '{\"deleted\":true}'::jsonb ELSE '{}'::jsonb END";
 const CONTACT_FIELDS: &str = " || jsonb_strip_nulls(jsonb_build_object(
     'personalPhone',s.personal_phone,'fatherPhone',s.father_phone,'motherPhone',s.mother_phone,
-    'otherPhone',s.other_phone,'otherPhoneLabel',s.other_phone_label))";
+    'otherPhone',s.other_phone,'otherPhoneLabel',s.other_phone_label,'unspecifiedPhone',s.unspecified_phone))";
 
 fn student_name_projection(all_students: bool) -> (String, &'static str) {
     // The existing qualifier decides which peers count. The prefilter only
@@ -115,8 +109,6 @@ pub(crate) struct NotebookBody {
     pub(crate) delta: bool,
     pub(crate) gzip: bool,
 }
-
-const MAX_DELTA_RAW_BYTES: usize = 1024 * 1024;
 
 fn object(row: &Row) -> Value {
     row.get(0)
@@ -193,7 +185,7 @@ pub(crate) async fn notebook_with_base(
         );
     }
     if let Some(base) = matching_meta {
-        let mut hasher = EventsHasher::new();
+        let mut hasher = EventsHasher::new(EVENTS_DOMAIN);
         let mut prefix_matched = if base.event_count == 0 {
             hasher.matches_prefix(&base.events_digest)
         } else {
@@ -478,7 +470,7 @@ fn encode_focus_response(
     gzip: bool,
     max_delta_bytes: usize,
 ) -> Result<NotebookBody, Error> {
-    let mut hasher = EventsHasher::new();
+    let mut hasher = EventsHasher::new(EVENTS_DOMAIN);
     let mut prefix_matched = matching_meta
         .filter(|base| base.event_count == 0)
         .is_some_and(|base| hasher.matches_prefix(&base.events_digest));
@@ -596,7 +588,7 @@ async fn encode_full_from_meta(
     out.write_all(b",\"students\":[")?;
     out.write_all(students_json)?;
     out.write_all(b"],\"events\":[")?;
-    let mut hasher = EventsHasher::new();
+    let mut hasher = EventsHasher::new(EVENTS_DOMAIN);
     let mut event_buf = Vec::with_capacity(512);
     let mut first = true;
     read_rows(tx, events_sql, params, |row| {
@@ -751,7 +743,7 @@ pub(crate) async fn admin_board(
                 'expiresAt',to_char(a.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
                 'teacherId',a.teacher_id::text,'studentId',a.student_id::text)
            FROM neon_auth."user" u LEFT JOIN app_accounts a ON a.auth_user_id=u.id::text
-           LEFT JOIN teachers t ON t.id=a.teacher_id LEFT JOIN students s ON s.id=a.student_id ORDER BY u.id"#,
+           LEFT JOIN teachers t ON t.id=a.teacher_id LEFT JOIN students s ON s.id=a.student_id WHERE NOT EXISTS (SELECT 1 FROM guardian_access g WHERE g.user_id=u.id) ORDER BY u.id"#,
         &[],
     ).await?.iter().map(object).collect::<Vec<_>>();
     let mut teachers = tx.query(

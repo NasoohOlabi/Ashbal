@@ -6,6 +6,7 @@ type AccountProps = {
   currentUserId?: string
   add: () => void
   disabled?: boolean
+  beforeChange?: () => boolean
 }
 
 export function AccountInitials({ name }: { name: string }) {
@@ -31,6 +32,7 @@ export function AccountList({
   currentUserId,
   add,
   disabled,
+  beforeChange,
   device,
   inPanel = false,
 }: AccountProps & { device: ReturnType<typeof useDeviceAccounts>; inPanel?: boolean }) {
@@ -47,7 +49,9 @@ export function AccountList({
             className={currentUserId ? undefined : 'primary saved-account'}
             disabled={disabled || busy || account.userId === currentUserId}
             aria-current={account.userId === currentUserId || undefined}
-            onClick={() => void switchAccount(account.userId)}
+            onClick={() => {
+              if (!beforeChange || beforeChange()) void switchAccount(account.userId)
+            }}
           >
             {inPanel && <AccountInitials name={account.name} />}
             <span className="account-identity">
@@ -83,7 +87,13 @@ export function AccountList({
             : 'Could not load or switch accounts.'}
         </p>
       )}
-      <button type="button" disabled={disabled || busy} onClick={add}>
+      <button
+        type="button"
+        disabled={disabled || busy}
+        onClick={() => {
+          if (!beforeChange || beforeChange()) add()
+        }}
+      >
         {inPanel && <UserRoundPlus size={18} aria-hidden="true" />}
         {t('Sign in to another account')}
       </button>

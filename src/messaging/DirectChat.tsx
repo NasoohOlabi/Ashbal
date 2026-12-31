@@ -1,3 +1,4 @@
+import { composerKey, mergeMessages } from '@nasooholabi/sanad-core/messaging'
 import { Button } from '@base-ui/react/button'
 import { MessageCircle } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -23,12 +24,6 @@ type Chat = { room: DirectRoom; messages: DirectMessage[]; hasOlder: boolean }
 type ChatState = { kind: 'loading' | 'error' | 'denied' } | { kind: 'ready'; chat: Chat }
 type SendState = { kind: 'sending' | 'uncertain'; draft: MessageDraft }
 
-function mergeMessages(existing: DirectMessage[], received: DirectMessage[]) {
-  const byId = new Map(existing.map((message) => [message.id, message]))
-  for (const message of received) byId.set(message.id, message)
-  return [...byId.values()].sort((a, b) => a.sequence - b.sequence)
-}
-
 export function DirectChat({
   userId,
   peerId,
@@ -48,6 +43,7 @@ export function DirectChat({
   const [pageError, setPageError] = useState(false)
   const [input, setInput] = useState('')
   const [delivery, setDelivery] = useState<SendState | null>(null)
+  const [timestampMessageId, setTimestampMessageId] = useState<string | null>(null)
   const lifecycle = useRef<AbortController | null>(null)
   const pollCursor = useRef(0)
   const sendInProgress = useRef(false)
@@ -135,7 +131,7 @@ export function DirectChat({
       log.scrollTop = log.scrollHeight - prependTop.current
       prependTop.current = null
     } else if (pinToEnd.current) log.scrollTop = log.scrollHeight
-  }, [messages])
+  }, [messages, timestampMessageId])
 
   // Opening the keyboard or growing a draft resizes the log without adding messages.
   useLayoutEffect(() => {
@@ -184,6 +180,7 @@ export function DirectChat({
   const body = input.trim()
   const tooLong = [...body].length > maximumMessageLength
   const canSend = body.length > 0 && !tooLong
+  const sendDisabled = !canSend || delivery?.kind === 'sending'
   async function send() {
     const request = lifecycle.current
     if (state.kind !== 'ready' || !state.chat.room.canPost || !request || sendInProgress.current)
@@ -269,19 +266,30 @@ export function DirectChat({
                 {labels.emptyChat}
               </p>
             )}
-            {state.chat.messages.map((message) => (
-              <article className="chat-bubble" data-outgoing={message.mine} key={message.id}>
-                <div className="direct-chat-message-meta">
-                  <strong>
-                    <bdi>{message.senderName}</bdi>
-                  </strong>
-                  <time dateTime={message.createdAt}>
-                    {date.format(new Date(message.createdAt))}
-                  </time>
-                </div>
-                <p dir="auto">{message.body}</p>
-              </article>
-            ))}
+            {state.chat.messages.map((message) => {
+              const expanded = timestampMessageId === message.id
+              const timestampId = expanded ? `direct-chat-time-${message.id}` : undefined
+              return (
+                <article className="direct-chat-message" key={message.id}>
+                  <Button
+                    type="button"
+                    className="chat-bubble"
+                    data-outgoing={message.mine}
+                    aria-description={message.senderName}
+                    aria-expanded={expanded}
+                    aria-controls={timestampId}
+                    onClick={() => setTimestampMessageId(expanded ? null : message.id)}
+                  >
+                    <span dir="auto">{message.body}</span>
+                  </Button>
+                  {expanded && (
+                    <time id={timestampId} dateTime={message.createdAt}>
+                      {date.format(new Date(message.createdAt))}
+                    </time>
+                  )}
+                </article>
+              )
+            })}
           </div>
           {streamError && (
             <Button
@@ -316,10 +324,17 @@ export function DirectChat({
                 label={labels.compose}
                 value={input}
                 aria-invalid={tooLong || undefined}
+                enterKeyHint="send"
                 readOnly={delivery !== null}
                 onChange={setInput}
+                onKeyDown={(event) => {
+                  const action = composerKey(event.nativeEvent, sendDisabled)
+                  if (action === 'native') return
+                  event.preventDefault()
+                  if (action === 'send') event.currentTarget.form?.requestSubmit()
+                }}
                 sendLabel={delivery?.kind === 'uncertain' ? labels.retrySend : labels.send}
-                disabled={!canSend || delivery?.kind === 'sending'}
+                disabled={sendDisabled}
               />
             </form>
           ) : (

@@ -16,6 +16,12 @@ use crate::{
 const MAX_TOOL_CALLS: usize = 16;
 const MAX_TOOL_INPUT: usize = 32 * 1024;
 const MAX_TOOL_OUTPUT: usize = 6 * 1024 * 1024;
+const HOMEWORK_TOOLS: [&str; 4] = [
+    "list_homework_programs",
+    "preview_homework_program",
+    "get_homework_preview",
+    "confirm_homework_program",
+];
 
 pub(super) struct Browser<'a> {
     pool: &'a Pool,
@@ -65,6 +71,7 @@ impl<'a> Browser<'a> {
 
 fn allowed(role: Role, name: &str) -> bool {
     Tool::method(name).is_some()
+        && (!HOMEWORK_TOOLS.contains(&name) || role == Role::Administrator)
         && (role != Role::Student
             || matches!(
                 name,
@@ -127,6 +134,28 @@ impl Backend for Browser<'_> {
                 });
             }
         }
+        if session.access.role == Role::Administrator && session.access.can_write {
+            let proposal = json!({"type":"object","properties":{"proposal":{"type":"string","format":"uuid"}},
+                "required":["proposal"],"additionalProperties":false});
+            tools.extend([
+                Tool { name: HOMEWORK_TOOLS[0].into(),
+                    description: "List homework program, template, assignment and course/group references with view=overview. Read a full rubric with view=program, template, or assignment and an id from the list. The overview includes the latest open preview for follow-up edits. Use this instead of looking up student records.".into(),
+                    input_schema: json!({"type":"object","properties":{
+                        "view":{"type":"string","enum":["overview","program","template","assignment"]},
+                        "id":{"type":"string","maxLength":48},"course":{"type":"string","format":"uuid"}},
+                        "additionalProperties":false}) },
+                Tool { name: HOMEWORK_TOOLS[1].into(),
+                    description: "Preview a complete candidate. Operations: create {rubric,template?}, fork/update {program,expectedRevision,rubric}, publish {program?,expectedRevision?,template?,rubric,schedule:{course,audience:{kind:course|group|selected,id?,ids?},cadence:{kind:daily|weekdays|once,days?},startsOn,endsOn?,replaces?}}, schedule {assignment,expectedRevision,rubric,effectiveOn}, pause/resume {assignment,expectedRevision}, retire {program,expectedRevision}. Use tomorrow for recurring revisions unless instructed otherwise.".into(),
+                    input_schema: json!({"type":"object","properties":{"candidate":{"type":"object","additionalProperties":true}},
+                        "required":["candidate"],"additionalProperties":false}) },
+                Tool { name: HOMEWORK_TOOLS[2].into(),
+                    description: "Read the normalized candidate for an open homework preview.".into(),
+                    input_schema: proposal.clone() },
+                Tool { name: HOMEWORK_TOOLS[3].into(),
+                    description: "Present the saved homework preview for explicit administrator confirmation. Only call with a fresh proposal from preview_homework_program. For previews alone, stop after showing the preview and ask whether to proceed.".into(),
+                    input_schema: proposal },
+            ]);
+        }
         Ok(tools)
     }
 
@@ -145,6 +174,43 @@ impl Backend for Browser<'_> {
             || (name == "sync_student" && !permitted_student_patch(&args))
         {
             return Err("Assistant tool unavailable".into());
+        }
+        if HOMEWORK_TOOLS.contains(&name) {
+            let Identity::Browser(browser) = self.identity else {
+                return Err("Assistant tool unavailable".into());
+            };
+            if expected == "POST"
+                && (!self.confirming || self.write_attempted.swap(true, Ordering::Relaxed))
+            {
+                return Err("Assistant write unavailable".into());
+            }
+            let mut connection = self.pool.get().await?;
+            let tx = connection.transaction().await?;
+            let grant = browser
+                .authorize(&tx)
+                .await
+                .map_err(|_| "Assistant access unavailable")?
+                .ok_or("Assistant access unavailable")?;
+            if !grant.is_admin()
+                || !grant.can_read()
+                || !grant.can_write()
+                || grant.requires_setup()
+            {
+                return Err("Assistant tool unavailable".into());
+            }
+            let result = crate::homework::assistant(&tx, &browser.user_id, name, args)
+                .await
+                .map_err(|error| match error {
+                    crate::writes::Error::Conflict => {
+                        "Homework selection changed. Read the programs and make a fresh preview."
+                    }
+                    crate::writes::Error::Invalid => {
+                        "Invalid homework fields. Read the preset shape and repair the candidate."
+                    }
+                    _ => "Homework tool unavailable.",
+                })?;
+            tx.commit().await?;
+            return Ok(result);
         }
         let operation = mcp_tools::operation(&session.access, name, &args, session.year)
             .map_err(|_| "Invalid assistant tool arguments")?;
@@ -249,6 +315,11 @@ mod tests {
         }
         for name in ["update_student", "update_invitation_profile"] {
             assert!(!allowed(Role::Administrator, name));
+        }
+        for name in HOMEWORK_TOOLS {
+            assert!(allowed(Role::Administrator, name));
+            assert!(!allowed(Role::Teacher, name));
+            assert!(!allowed(Role::Student, name));
         }
     }
 }

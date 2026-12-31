@@ -1,5 +1,5 @@
 import { openCourseSettings } from './courseSettings'
-import { verifyCourseGroups } from './courseGroupJourney'
+import { expandMembership, verifyCourseGroups } from './courseGroupJourney'
 import { clickRecordAction, recordActions } from './recordActions'
 import { clickAccountAction } from './profileActions'
 import { expectMobileBack } from './headerLayout'
@@ -102,7 +102,7 @@ async function makeCurrent(page: Page, name: string) {
   await page.getByLabel('Change course').click()
   await page.locator('.workspace-course-menu').getByRole('button', { name, exact: true }).click()
   await page.getByLabel('Change course').click()
-  const makeDefault = page.getByRole('button', { name: 'Make default' })
+  const makeDefault = page.getByRole('button', { name: `Make default: ${name}`, exact: true })
   if (await makeDefault.isVisible()) await makeDefault.click()
   else await page.getByLabel('Change course').click()
 }
@@ -677,7 +677,7 @@ test('course sections and Settings keep their place in the workspace', async ({
   await expect(students).toHaveAttribute('aria-current', 'page')
   const frame = await main.boundingBox()
   await search.fill('Synthetic')
-  const studentLink = page.getByRole('link', { name: 'Synthetic', exact: true })
+  const studentLink = page.getByRole('link', { name: /^Synthetic( Student)?$/ })
   await expect(studentLink).toHaveCSS('text-decoration-line', 'underline')
   await studentLink.click()
   await expect(nav.getByRole('button', { name: 'Settings' })).toHaveAttribute(
@@ -846,6 +846,7 @@ test('student profiles explain missing enrollment and open general information',
 test('course group accepts a second edit during slow readback', async ({ page }) => {
   const { groupChanges, holdNextNotebook, savedToast } = await setupCourses(page, '41')
   await page.goto(`/?page=app&view=courses&courseView=students&course=${courseA}`)
+  await expandMembership(page, 'Synthetic Student')
   const group = page.getByLabel('Course group: Synthetic Student')
   await expect(group).toHaveValue('')
 
@@ -1326,10 +1327,10 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await expect(page.getByRole('button', { name: 'All courses' })).toBeVisible()
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('Nw Student')
   const newRow = page.getByRole('row').filter({ hasText: 'New' })
-  await expect(newRow.locator('td').nth(2)).toHaveText('Second group')
+  await expect(newRow.locator('td').nth(2).locator('.table-pill')).toHaveText('Second group')
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('Synthetic')
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('New')
-  await expect(newRow.locator('td').nth(2)).toHaveText('Second group')
+  await expect(newRow.locator('td').nth(2).locator('.table-pill')).toHaveText('Second group')
   await expect(newRow.getByLabel('Teacher: New Student')).toHaveCount(0)
   const membershipHeading = page.getByRole('heading', { name: /Manage students/ })
   const headingTop = () =>
@@ -1344,7 +1345,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await page.clock.fastForward(4_000)
   await expect(savedToast).toBeHidden()
   await page.reload()
-  await expect(newRow.locator('td').nth(2)).toHaveText('Second group')
+  await expect(newRow.locator('td').nth(2).locator('.table-pill')).toHaveText('Second group')
   await newRow.getByRole('switch').click()
   await expect.poll(() => enrollments[2].active).toBe(false)
   await clickAccountAction(page, 'العربية')
@@ -1414,7 +1415,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await page.getByLabel('Last name').fill('Student')
   await expect(page.getByLabel('Level', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Course level')).toHaveCount(0)
-  await page.getByLabel('WhatsApp number').fill('+963 123')
+  await page.getByLabel('Phone number: Unspecified').fill('+963 123')
   await page.getByLabel('Location').fill('Area')
   await page.getByLabel('Birth year').fill('2000')
   await expect(page.getByLabel('Teacher', { exact: true })).toHaveCount(0)
@@ -1433,7 +1434,8 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     await page.setViewportSize({ width: 320, height: 844 })
     const tabs = page.getByRole('navigation', { name: 'Course sections' })
     const links = tabs.getByRole('link')
-    await expect(links).toHaveCount(5)
+    await expect(links).toHaveCount(6)
+    await expect(tabs.getByRole('link', { name: 'Course homework' })).toBeVisible()
     await expect(tabs.getByRole('link', { name: 'Course memorization' })).toBeVisible()
     const boxes = await links.evaluateAll((items) =>
       items.map((item) => {
@@ -1448,17 +1450,16 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
       fullPage: true,
     })
   }
+  await expandMembership(page, 'Synthetic Student')
   const handbook = page.getByRole('checkbox', { name: 'Folder received: Synthetic Student' })
   const handbookTarget = handbook.locator('..')
   await expect(handbook).toHaveCSS('width', '20px')
   await expect(handbook).toHaveCSS('height', '20px')
   await expect(handbook).toHaveCSS('cursor', 'pointer')
-  await expect(handbookTarget).toHaveCSS('width', '44px')
+  expect((await handbookTarget.boundingBox())?.width).toBeGreaterThanOrEqual(44)
   await expect(handbookTarget).toHaveCSS('height', '44px')
   await expect(handbookTarget).toHaveCSS('cursor', 'pointer')
-  await expect(
-    page.getByRole('checkbox', { name: 'Folder received: Quick Student' }),
-  ).toBeDisabled()
+  await expect(page.getByLabel('Folder received: Quick Student')).toBeDisabled()
   await expect(handbook).not.toBeChecked()
   await handbookTarget.click({ position: { x: 4, y: 4 } })
   await expect(handbook).toBeChecked()
@@ -1467,6 +1468,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await juz.click()
   await expect(juz).toBeChecked()
   await page.reload()
+  await expandMembership(page, 'Synthetic Student')
   await expect(juz).toBeChecked()
   await expect(handbook).toBeChecked()
   await handbook.scrollIntoViewIfNeeded()
@@ -1475,16 +1477,22 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     fullPage: true,
   })
   const syntheticRow = page.getByRole('row').filter({ hasText: 'Synthetic' })
-  await expect(syntheticRow.locator('td').nth(2)).toHaveText('Assigned group')
+  await expect(syntheticRow.locator('td').nth(2).locator('.table-pill')).toHaveText(
+    'Assigned group',
+  )
   await page.getByLabel('Course group: Synthetic Student').selectOption(groupA)
   await expect.poll(() => enrollments[0].groupId).toBe(groupA)
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course B' }), 'Manage students')
   await expect(page.getByLabel('Folder received: Synthetic Student')).not.toBeChecked()
-  await expect(syntheticRow.locator('td').nth(2)).toHaveText('Assigned group')
+  await expect(syntheticRow.locator('td').nth(2).locator('.table-pill')).toHaveText(
+    'Assigned group',
+  )
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course A' }), 'Manage students')
-  await expect(syntheticRow.locator('td').nth(2)).toHaveText('Assigned group')
+  await expect(syntheticRow.locator('td').nth(2).locator('.table-pill')).toHaveText(
+    'Assigned group',
+  )
   await expect(page.getByLabel('Course group: Synthetic Student')).toHaveValue(groupA)
 })
 
@@ -1506,6 +1514,7 @@ test('course management updates an existing enrollment for an inactive roster st
     name: `${ar ? 'استلم الملف' : 'Folder received'}: Synthetic Student`,
   })
   await expect(membership).toBeChecked()
+  await expandMembership(page, 'Synthetic Student')
   await expect(handbook).toBeChecked()
 
   await membership.click()
@@ -1517,6 +1526,7 @@ test('course management updates an existing enrollment for an inactive roster st
   await expect(savedToast).toBeVisible()
   await page.reload()
   await expect(membership).toBeChecked()
+  await expandMembership(page, 'Synthetic Student')
   await expect(handbook).toBeChecked()
   expect(assignments).toEqual([
     { kind: 'edit', courseId: courseA, id: enrollA, active: false },
@@ -1868,7 +1878,7 @@ test('course roster modes focus the table and save a group across searches', asy
   Object.assign(enrollments[0], { practical: 0, theory: 92, notes: 'Private feedback' })
   await page.goto(`/?page=app&view=courses&courseView=students&course=${courseA}`)
   const view = page.getByRole('combobox', { name: 'Student view' })
-  const level = page.getByRole('row').filter({ hasText: 'Synthetic' }).locator('td').nth(2)
+  const level = page.getByRole('row').filter({ hasText: 'Synthetic' }).locator('.table-pill')
   const receipt = page.getByLabel('Folder received: Synthetic Student')
   const groups = page.getByRole('combobox', { name: 'Course group for selected students' })
   const apply = page.getByRole('button', { name: 'Apply to selected' })
@@ -2019,6 +2029,19 @@ test('course roster modes focus the table and save a group across searches', asy
         expect(scrollWidth, `${language} ${width} ${mode}`).toBeLessThanOrEqual(clientWidth + 1)
         const firstRowFields = mode === 'books' ? 2 : 3
         for (const row of await table.locator('tbody tr').all()) {
+          if (width !== 1440 && mode === 'all') {
+            const expand = row.locator('.membership-expand')
+            const materials = row.getByRole('checkbox')
+            await expect(materials).toHaveCount(0)
+            await expect(row.getByRole('switch')).toBeVisible()
+            await expand.click()
+            await expect(materials).toHaveCount(2)
+            await expect(row.locator('.course-student-group')).toBeVisible()
+            expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+            await expand.click()
+            await expect(materials).toHaveCount(0)
+            continue
+          }
           const fields = await row.locator('td').evaluateAll((cells) =>
             cells.map((cell) => {
               const rect = cell.getBoundingClientRect()
@@ -2038,9 +2061,7 @@ test('course roster modes focus the table and save a group across searches', asy
             if (mode === 'groups') {
               expect(Math.abs(fields[4].center - fields[3].center)).toBeLessThanOrEqual(2)
             } else {
-              const controlTops = tops.slice(mode === 'books' ? 2 : 4)
-              expect(new Set(controlTops).size).toBe(1)
-              if (mode === 'all') expect(controlTops[0]).toBeGreaterThan(tops[3])
+              expect(new Set(tops.slice(2)).size).toBe(1)
             }
             expect(fields.every((field) => field.fits)).toBe(true)
           }
@@ -2780,6 +2801,7 @@ test('a provisional material receipt creates membership', async ({ page }, testI
   if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 844 })
   await page.goto(`/?page=app&view=courses&course=${courseA}&courseView=students`)
   await expect(page.getByText('Available automatically; not yet enrolled')).toBeVisible()
+  await expandMembership(page, 'New Student')
   await page.getByRole('checkbox', { name: 'Folder received: New Student' }).click()
   await expect(page.getByText('Available automatically; not yet enrolled')).toHaveCount(0)
   await expect(page.getByRole('checkbox', { name: 'Folder received: New Student' })).toBeChecked()

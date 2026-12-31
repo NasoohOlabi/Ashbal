@@ -6,7 +6,7 @@ import { TableControls, TableHeader } from './DataTable'
 import { useDataTable } from './useDataTable'
 import { accountFetch } from './accountRequest'
 import { pointDigits } from './pointPages'
-import { withNameQualifier } from './studentSearch'
+import { studentNameColumns } from './studentSearch'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { readPointsCache, writePointsCache } from './pointsCache'
 
@@ -21,6 +21,7 @@ const tallySchema = z.object({
       pages: z.number().nonnegative(),
       manualPoints: z.number().nonnegative(),
       assessments: z.number().nonnegative(),
+      homeworkPoints: z.number().nonnegative().optional().default(0),
     }),
   ),
 })
@@ -81,18 +82,27 @@ export function CoursePoints({
   const total = (student: Tally[number]) =>
     student.pages * Number(pageFactor) +
     student.assessments * Number(assessmentFactor) +
-    student.manualPoints
+    student.manualPoints +
+    student.homeworkPoints
   const valid =
     validFactor(pageFactor) &&
     validFactor(assessmentFactor) &&
     (students ?? []).every((student) => Number.isFinite(total(student)))
-  const rows = [...(students ?? [])].sort(
-    (a, b) =>
-      (valid ? total(b) - total(a) : 0) ||
-      a.firstName.localeCompare(b.firstName) ||
-      a.lastName.localeCompare(b.lastName) ||
-      a.studentId.localeCompare(b.studentId),
-  )
+  const rows = (students ?? [])
+    .map((student) => ({
+      ...student,
+      display: studentNameColumns({
+        ...student,
+        name: [student.firstName, student.lastName].filter(Boolean).join(' '),
+      }),
+    }))
+    .sort(
+      (a, b) =>
+        (valid ? total(b) - total(a) : 0) ||
+        a.firstName.localeCompare(b.firstName) ||
+        a.lastName.localeCompare(b.lastName) ||
+        a.studentId.localeCompare(b.studentId),
+    )
   const labels = ar
     ? [
         'الاسم الأول',
@@ -101,24 +111,35 @@ export function CoursePoints({
         'الصفحات',
         'الأوقاف',
         'النقاط اليدوية',
+        'نقاط الواجبات',
         'المجموع',
       ]
-    : ['First name', 'Last name', 'Group name', 'Pages', 'Awqaf', 'Manual points', 'Total']
+    : [
+        'First name',
+        'Last name',
+        'Group name',
+        'Pages',
+        'Awqaf',
+        'Manual points',
+        'Homework points',
+        'Total',
+      ]
   const table = useDataTable(
     'coursePoints',
     rows,
     [
-      { id: 'first', label: labels[0], value: (row) => row.firstName },
+      { id: 'first', label: labels[0], value: (row) => row.display.first },
       {
         id: 'last',
         label: labels[1],
-        value: (row) => withNameQualifier(row.lastName, row.nameQualifier),
+        value: (row) => row.display.last,
       },
       { id: 'groupName', label: labels[2], value: (row) => row.groupName },
       { id: 'pages', label: labels[3], value: (row) => row.pages },
       { id: 'awqaf', label: labels[4], value: (row) => row.assessments },
       { id: 'manual', label: labels[5], value: (row) => row.manualPoints },
-      { id: 'total', label: labels[6], value: (row) => (valid ? total(row) : null) },
+      { id: 'homework', label: labels[6], value: (row) => row.homeworkPoints },
+      { id: 'total', label: labels[7], value: (row) => (valid ? total(row) : null) },
     ],
     false,
   )
@@ -133,6 +154,7 @@ export function CoursePoints({
         row.pages,
         row.assessments,
         row.manualPoints,
+        row.homeworkPoints,
         total(row),
       ]),
     ]
@@ -220,11 +242,11 @@ export function CoursePoints({
                     className="course-name-link"
                     onClick={() => onStudent(row.studentId)}
                   >
-                    {row.firstName}
+                    {row.display.first}
                   </button>
                 </td>
                 <td data-label={labels[1]} dir="auto">
-                  {withNameQualifier(row.lastName || '—', row.nameQualifier)}
+                  {row.display.last || '—'}
                 </td>
                 <td data-label={labels[2]}>
                   <bdi className={row.groupName ? 'table-pill' : undefined}>
@@ -234,7 +256,8 @@ export function CoursePoints({
                 <td data-label={labels[3]}>{row.pages}</td>
                 <td data-label={labels[4]}>{row.assessments}</td>
                 <td data-label={labels[5]}>{row.manualPoints}</td>
-                <td data-label={labels[6]}>{valid ? formatTotal.format(total(row)) : '—'}</td>
+                <td data-label={labels[6]}>{row.homeworkPoints}</td>
+                <td data-label={labels[7]}>{valid ? formatTotal.format(total(row)) : '—'}</td>
               </tr>
             ))}
           </tbody>

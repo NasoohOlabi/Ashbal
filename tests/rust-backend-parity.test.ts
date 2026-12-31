@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { Pool } from 'pg'
 import { z } from 'zod'
 import { listenFetch } from '../server/http'
-import { gradePath, type GradeOperation } from '../shared/gradeSync'
+import { gradeOperationSchema, gradePath, type GradeOperation } from '../shared/gradeSync'
 import {
   neonAdminBoardSchema,
   neonSnapshotSchema,
@@ -77,15 +77,15 @@ parity(
       }
 
       const baseTime = Date.now() + 100
-      const operation = (fields: GradeOperation['fields'], offset: number) =>
-        ({
+      const operation = (fields: GradeOperation['fields'], offset: number): GradeOperation =>
+        gradeOperationSchema.parse({
           kind: 'grade-edit',
           requestId: crypto.randomUUID(),
           editTime: new Date(baseTime + offset).toISOString(),
           id: enrollment,
           grant: { id: administrator, expiresAt: null },
           fields,
-        }) satisfies GradeOperation
+        })
       const note = operation({ notes: { previous: 'Before edit', next: 'After edit' } }, 0)
       const score = operation({ practical: { previous: 95, next: 1e-7 } }, 1)
       const clear = operation({ practical: { previous: 1e-7, next: null } }, 2)
@@ -426,13 +426,13 @@ parity(
         expect(response.status).toBe(200)
         expect(response.headers.get('cache-control')).toContain('no-store')
         expect(await response.json()).toEqual({
-          attendance: [{ rank: 1, presentDays: 1, displayName: 'Synthetic learner (Parent)' }],
+          attendance: [{ rank: 1, presentDays: 1, displayName: 'Synthetic Parent learner' }],
         })
         const report = await fetch(dawnReport, { headers })
         expect(report.status).toBe(200)
         expect(report.headers.get('cache-control')).toContain('no-store')
         expect(await report.json()).toEqual({
-          attendance: [{ rank: 1, presentDays: 1, name: 'Synthetic learner (Parent)' }],
+          attendance: [{ rank: 1, presentDays: 1, name: 'Synthetic Parent learner' }],
         })
       }
 
@@ -706,7 +706,7 @@ parity(
         expect(scan.status).toBe(200)
         expect(await scan.json()).toEqual({
           outcome: 'saved',
-          studentName: 'Synthetic learner (Parent)',
+          studentName: 'Synthetic Parent learner',
         })
       }
 
@@ -1016,7 +1016,7 @@ parity(
       expect(firstHallQueue.pendingCount).toBe(1)
       expect(firstHallQueue.entries[0]).toMatchObject({
         date: today,
-        studentName: 'Synthetic learner (Parent)',
+        studentName: 'Synthetic Parent learner',
       })
       const firstHallRecord = { kind: 'record', id: firstHallQueue.entries[0].id }
       expect(
@@ -1300,7 +1300,7 @@ parity(
       )
       const repeatScans = entries.filter(({ kind }) => kind === 'already_present')
       expect(repeatScans).toHaveLength(1)
-      for (const scan of repeatScans) expect(scan.studentName).toContain('Synthetic learner')
+      expect(repeatScans[0].studentName).toBe('Synthetic Parent learner')
       const hallActivity = await fetch(`${qrSessions}/${hall.sessionId}/activity`, {
         headers: nextSignIn,
       })
@@ -1495,7 +1495,7 @@ parity(
         expect.objectContaining({
           kind: 'saved',
           date: today,
-          studentName: 'Synthetic learner (Parent)',
+          studentName: 'Synthetic Parent learner',
         }),
       ])
       expect(
@@ -1556,11 +1556,11 @@ parity(
         return response.json()
       }
       expect(await exportCard(studentId)).toEqual({
-        cards: [expect.objectContaining({ studentId, name: 'Synthetic learner (Parent)', qr })],
+        cards: [expect.objectContaining({ studentId, name: 'Synthetic Parent learner', qr })],
       })
       expect(await exportCard(peerId)).toEqual({
         cards: [
-          expect.objectContaining({ studentId: peerId, name: 'Synthetic learner (Other parent)' }),
+          expect.objectContaining({ studentId: peerId, name: 'Synthetic Other parent learner' }),
         ],
       })
       const printed = (cards: unknown[], headers = admin) =>
@@ -1799,10 +1799,7 @@ parity(
         } else if (path === '/api/student/attendance' && status === 200) {
           const portal = neonStudentAttendanceSchema.parse(actual)
           expect(actual).toEqual(portal)
-          expect({
-            student: portal.student,
-            attendance: portal.attendance.map(({ courseId: _courseId, ...entry }) => entry),
-          }).toEqual(expected)
+          expect(portal).toEqual(expected)
         } else {
           expect(actual, `${path} response body`).toEqual(expected)
         }
@@ -1931,6 +1928,7 @@ parity(
       await same('/api/admin', 403, { headers: teacher })
       await same('/api/student/attendance', 403, { headers: admin })
       expect(await same('/api/student/attendance', 200, { headers: student })).toEqual({
+        courses: expect.any(Array),
         student: {
           studentId,
           name: 'Synthetic learner',
@@ -1938,7 +1936,13 @@ parity(
           groupName: 'Synthetic named group',
         },
         attendance: [
-          { date, status: 'excused', enrollmentId: enrollmentIds[1], course: 'Álgebra' },
+          {
+            date,
+            status: 'excused',
+            enrollmentId: enrollmentIds[1],
+            courseId: courseIds[1],
+            course: 'Álgebra',
+          },
         ],
       })
 
@@ -1975,6 +1979,13 @@ parity(
           date,
         })
         const ownPoint = uuid()
+        const ownPage = uuid()
+        const peerPage = await insertPeerEvent({
+          kind: 'memorization',
+          studentId: peer,
+          page: 500,
+          memorizedOn: '2026-11-15',
+        })
         await pool.query(
           "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload) VALUES ($1,$2,$3,'Instructor',now(),$4)",
           [
@@ -1984,20 +1995,56 @@ parity(
             { kind: 'manual_points', studentId, points: 7, reason: 'Practice', date },
           ],
         )
-        const myPoints = rust.origin + '/api/points/records?kind=manual'
+        await pool.query(
+          "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload) VALUES ($1,$2,$3,'Instructor',now(),$4)",
+          [
+            ownPage,
+            teacherId,
+            studentId,
+            { kind: 'memorization', studentId, page: 42, memorizedOn: '2026-11-14' },
+          ],
+        )
+        const myPoints = rust.origin + '/api/points/records?kind=manual&course=' + courseIds[0]
+        const progress: string[] = []
         try {
           const response = await fetch(myPoints + '&scope=self', { headers: student })
           expect(response.status).toBe(200)
           expect(await response.json()).toMatchObject({
-            records: [{ studentId, points: 7, reason: 'Practice' }],
-            summary: { manual: 7 },
+            records: [],
+            summary: { manual: 0, pages: 0, suggestedPage: 43 },
           })
+          for (const [page, suggestedPage] of [
+            [604, 603],
+            [603, 602],
+            [582, 583],
+          ] as const) {
+            const id = uuid()
+            progress.push(id)
+            await pool.query(
+              "INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload) VALUES ($1,$2,$3,'Instructor',now(),$4)",
+              [
+                id,
+                teacherId,
+                studentId,
+                { kind: 'memorization', studentId, page, memorizedOn: '2026-11-16' },
+              ],
+            )
+            const overview = await fetch(
+              rust.origin + '/api/points/records?kind=pages&scope=self&course=' + courseIds[0],
+              {
+                headers: student,
+              },
+            )
+            expect(await overview.json()).toMatchObject({ summary: { suggestedPage } })
+          }
           expect((await fetch(myPoints + '&scope=active', { headers: student })).status).toBe(403)
           expect(
             (await fetch(myPoints + '&scope=self&student=' + peer, { headers: student })).status,
           ).toBe(400)
         } finally {
-          await pool.query('DELETE FROM events WHERE id=$1', [ownPoint])
+          await pool.query('DELETE FROM events WHERE id=ANY($1::uuid[])', [
+            [ownPoint, ownPage, peerPage, ...progress],
+          ])
         }
         const firstPortal = await fetch(portalUrl, { headers: student })
         const firstTag = z.string().parse(firstPortal.headers.get('etag'))
@@ -2033,11 +2080,7 @@ parity(
           const { attendance } = neonStudentAttendanceSchema.parse(
             await same('/api/student/attendance', 200, { headers: student }),
           )
-          expect(attendance).toEqual(
-            (status === 'inferred' ? [...explicit, inferred] : explicit).map(
-              ({ courseId: _courseId, ...entry }) => entry,
-            ),
-          )
+          expect(attendance).toEqual(status === 'inferred' ? [...explicit, inferred] : explicit)
         }
         await checkAttendance('inferred')
         const clear = await peerMark(null, peerEnrollment)
@@ -2074,7 +2117,7 @@ parity(
       })
       const portal = neonStudentAttendanceSchema.parse(await portalResponse.json())
       expect(portal.courses).toContainEqual(
-        expect.objectContaining({ id: globalOnlyCourseId, globalDefault: true }),
+        expect.objectContaining({ id: globalOnlyCourseId, globalDefault: true, enrolled: false }),
       )
       expect(portal.attendance).toEqual([
         expect.objectContaining({ courseId: courseIds[1], enrollmentId: enrollmentIds[1] }),
@@ -2102,6 +2145,7 @@ parity(
         id: courseIds[0],
         name: 'algebra',
         open: false,
+        enrolled: true,
       })
       const adminNotebook = await fetch(`${rust.origin}/api/notebook`, { headers: admin })
       expect(neonSnapshotSchema.parse(await adminNotebook.json()).courses).toContainEqual(
@@ -2356,6 +2400,7 @@ parity(
         personalPhone: '01001',
         expected: { ...expectedProfile, personalPhone: null },
       })
+      await same('/api/student/update', 403, post(student, {}))
       const profileSaved = await fetch(`${rust.origin}/api/student/update`, profileUpdate)
       expect(profileSaved.status).toBe(200)
       expect(await profileSaved.json()).toEqual({ saved: true })
@@ -2363,7 +2408,8 @@ parity(
         (await pool.query('SELECT name, birth_year FROM students WHERE id=$1', [studentId])).rows,
       ).toEqual([{ name: 'Synthetic learner Updated', birth_year: 2005 }])
       await same('/api/student/update', 409, profileUpdate)
-      await same('/api/student/update', 403, post(student, {}))
+      // The first saved phone became primary and revoked the prior login.
+      await same('/api/student/update', 401, post(student, {}))
       const note = event({
         kind: 'note',
         studentId,
@@ -2381,7 +2427,7 @@ parity(
           id: uuid(),
           studentId,
           clientTime: note.clientTime,
-          expectedWhatsapp: null,
+          expectedWhatsapp: '01001',
           whatsapp: ' +12025550199 ',
         }),
       )
@@ -2616,7 +2662,9 @@ parity(
       const portalBody = await studentPortal.text()
       expect(portalBody).not.toContain('"fatherName"')
       expect(portalBody).not.toContain('Sample Parent')
-      expect(portalBody).not.toMatch(/personalPhone|fatherPhone|motherPhone|otherPhone|Sister/)
+      expect(portalBody).not.toMatch(
+        /personalPhone|fatherPhone|motherPhone|otherPhone|unspecifiedPhone|Sister/,
+      )
       const options = await fetch(`${rustOrigin}/api/points/options`, { headers: admin })
       expect(options.status).toBe(200)
       expect(await options.json()).toMatchObject({
@@ -3335,7 +3383,7 @@ parity(
         points: 5,
         reason: 'Practice',
       }
-      expect((await post('/api/points/manual', manualPoint)).status).toBe(200)
+      expect((await post('/api/points/manual', manualPoint)).status).toBe(400)
       const creditedPoint = { ...manualPoint, id: uuid(), enrollmentId: pointsId }
       expect((await post('/api/points/manual', creditedPoint)).status).toBe(200)
       const readPoints = async (query: string) => {
@@ -3354,10 +3402,13 @@ parity(
         records: [],
         nextBefore: null,
       })
-      expect(await readPoints('kind=manual')).toMatchObject({
-        records: expect.arrayContaining([expect.objectContaining({ id: manualPoint.id })]),
+      expect((await fetch(`${origin}/api/points/records?kind=manual`, { headers })).status).toBe(
+        400,
+      )
+      expect(await readPoints(`kind=manual&scope=mine&course=${automatic}`)).toEqual({
+        records: [],
+        nextBefore: null,
       })
-      expect(await readPoints('kind=manual&scope=mine')).toEqual({ records: [], nextBefore: null })
       const page = {
         id: uuid(),
         studentId: points,
@@ -3402,8 +3453,12 @@ parity(
             enrollmentId: null,
           })
         ).status,
-      ).toBe(200)
-      expect(await readPoints(pageQuery)).toEqual({ records: [], nextBefore: null })
+      ).toBe(403)
+      expect(await readPoints(pageQuery)).toMatchObject({ records: [{ pageNumber: 123 }] })
+      expect(
+        (await post('/api/memorization/record', { ...page, id: uuid(), enrollmentId: null }))
+          .status,
+      ).toBe(403)
 
       const ownMark = {
         ...event,

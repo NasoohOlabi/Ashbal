@@ -1,3 +1,8 @@
+import {
+  rememberSnapshotView,
+  selectSnapshotView,
+  snapshotViewKey,
+} from '@nasooholabi/sanad-core/indexeddb'
 import { z } from 'zod'
 import { eventSchema, type LedgerEvent } from '../shared/ledger'
 import { neonSnapshotSchema, neonTeacherSchema } from '../shared/neon'
@@ -29,12 +34,13 @@ export const savedViewsSchema = z.object({
   catalog: catalogSchema,
   slices: z.array(sliceSchema),
   largeNotebook: z.boolean().optional(),
+  baseRevision: z.uuid().optional(),
 })
 export type SavedViews = z.infer<typeof savedViewsSchema>
 
 // Request and decoded fields may arrive in different orders.
 export function scopeKey(scope: NotebookFocus) {
-  return JSON.stringify(scope, Object.keys(scope).sort())
+  return snapshotViewKey(scope)
 }
 
 export function rememberView(
@@ -44,14 +50,10 @@ export function rememberView(
 ): SavedViews {
   const catalog = catalogSchema.parse(view)
   if (scope.kind === 'catalog') return { ...previous, catalog, slices: previous?.slices ?? [] }
-  const slice = { scope, changes: [] }
-  let count = 1
-  const slices = (previous?.slices ?? []).filter((entry) => {
-    if (entry.scope.kind !== scope.kind) return true
-    if (scopeKey(entry.scope) === scopeKey(slice.scope)) return false
-    return ++count <= recentPerKind
-  })
-  return { ...previous, catalog, slices: [slice, ...slices] }
+  const slices = rememberSnapshotView(previous?.slices ?? [], scope, recentPerKind).map(
+    (entry) => ({ scope: entry.scope, changes: [...entry.changes] }),
+  )
+  return { ...previous, catalog, slices }
 }
 
 export function selectView(
@@ -60,20 +62,23 @@ export function selectView(
   preference?: string,
 ): SavedViews['slices'][number] | undefined {
   if (scope.kind === 'catalog') return { scope, changes: [] }
-  // An implicit entry may refer to a saved course. Explicit "none" and "all"
-  // must never borrow a course-specific session or summary.
+  // Legacy teacher roster links also use a course. Explicit administrator
+  // register links pass no preference and keep their general scope.
   if (preference !== undefined) {
     const { courses } = saved.catalog
     const course =
       courses.find(({ id }) => id === preference)?.id ??
-      courses.find((entry) => entry.open && entry.globalDefault)?.id
+      courses.find((entry) => entry.open && entry.globalDefault)?.id ??
+      (scope.kind === 'register' && saved.catalog.teacher.role === 'teacher'
+        ? (courses.find((entry) => entry.open)?.id ?? courses[0]?.id)
+        : undefined)
     if (course) {
       if (scope.kind === 'session') scope = { ...scope, course }
       if (scope.kind === 'summary' || scope.kind === 'register') scope = { kind: 'summary', course }
     }
   }
-  const key = scopeKey(scope)
-  return saved.slices.find((item) => scopeKey(item.scope) === key)
+  const selected = selectSnapshotView(saved.slices, scope)
+  return selected && { scope: selected.scope, changes: [...selected.changes] }
 }
 
 export function savedView(

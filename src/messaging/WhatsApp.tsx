@@ -1,3 +1,4 @@
+import { studentDisplayName } from '../studentSearch'
 import { useEffect, useRef, useState } from 'react'
 import {
   Clock,
@@ -229,7 +230,7 @@ export default function WhatsApp({ userId, admin, preferred, ar }: Props) {
     new: t('New message', 'رسالة جديدة'),
     tasks: t('Follow-ups', 'المتابعات'),
     history: t('Contact history', 'سجل التواصل'),
-    contact: student?.name ?? t('Unavailable', 'غير متاح'),
+    contact: student ? studentDisplayName(student) : t('Unavailable', 'غير متاح'),
     community: t('Community', 'المجتمع'),
     absences: t('Review absences', 'مراجعة الغياب'),
     announcement: t('Halaqa announcement', 'إعلان للحلقة'),

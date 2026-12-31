@@ -108,43 +108,55 @@
   border: 1px solid var(--dark-border, #dce9e8);
   border-radius: 0.75rem;
   background: var(--dark-navigation, #f8fbfa);
+  padding: 0.75rem;
+  min-width: 0;
 }
-.student-contact-phones-trigger {
+.student-contact-phones > p {
+  margin: 0.25rem 0;
+}
+.student-contact-phone-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: end;
   gap: 0.5rem;
+  min-width: 0;
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--dark-border, #dce9e8);
+}
+.student-contact-phone-row > label:not(.student-contact-primary) {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.student-contact-phone-row select,
+.student-contact-phone-row input:not([type='radio']) {
   width: 100%;
+  box-sizing: border-box;
   min-height: 44px;
-  padding-inline: 0.75rem;
-  border-radius: 0.75rem;
-  color: var(--dark-accent, var(--site-primary));
-  font-size: 0.875rem;
-  font-weight: 600;
-  text-align: start;
 }
-.student-contact-phones-trigger:is(:hover, [aria-expanded='true']) {
-  background: color-mix(in srgb, currentColor 7%, transparent);
+.student-contact-primary {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
 }
-.student-contact-phones-trigger svg {
+.workspace .student-contact-primary input[type='radio'] {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  padding: 0;
   flex: none;
+  accent-color: var(--site-primary);
 }
-.student-contact-phones-trigger[aria-expanded='true'] svg {
-  transform: rotate(180deg);
+.student-contact-phone-row > button,
+.student-contact-phones-body > button {
+  min-height: 44px;
 }
 .student-contact-phones-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
-  padding: 0.75rem;
-}
-.student-contact-phone-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: 0.75rem;
-}
-.student-contact-phone-fields input {
-  width: 100%;
-  min-height: 44px;
+  padding-block: 0.75rem;
 }
 .account-editor {
   margin-block-start: 0.75rem;
@@ -699,7 +711,7 @@
     background: var(--table-header-bg);
     border-radius: 0.5rem;
   }
-  :is(.course-students-books, .course-students-all) thead tr {
+  .course-students-books thead tr {
     position: relative;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -726,7 +738,6 @@
   .summary-table thead th:first-child,
   .course-points-table thead th:nth-child(-n + 3),
   .course-students-books thead th:nth-child(-n + 2),
-  .course-students-all thead th:nth-child(-n + 4),
   .course-students-groups thead th:nth-child(n + 2):nth-child(-n + 4) {
     position: absolute;
     width: 1px;
@@ -818,7 +829,7 @@
     align-items: baseline;
     row-gap: 0.35rem;
   }
-  :is(.course-students-all, .course-students-groups) tbody tr {
+  .course-students-groups tbody tr {
     row-gap: 0.375rem;
   }
   :is(.course-points-table, .course-students-table, .role-students-table) td:nth-child(-n + 2),
@@ -829,7 +840,7 @@
     padding-inline-end: 0.3rem;
   }
   .course-students-books td:nth-child(2),
-  :is(.course-points-table, .course-students-all, .course-students-groups) td:nth-child(3) {
+  :is(.course-points-table, .course-students-groups) td:nth-child(3) {
     flex-grow: 1;
   }
   .course-students-table .course-student-check {
@@ -841,15 +852,12 @@
     overflow-wrap: anywhere;
   }
   .course-students-table td:nth-child(-n + 2),
-  :is(.course-students-all, .course-students-groups) td:nth-child(3) {
+  .course-students-groups td:nth-child(3) {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
   }
-  .course-students-all td:nth-child(3) {
-    justify-content: flex-end;
-  }
-  :is(.course-points-table, .course-students-all) td:nth-child(3) {
+  .course-points-table td:nth-child(3) {
     padding-inline-start: 0.5rem;
     text-align: end;
   }
@@ -896,15 +904,13 @@
   .course-points-table td:nth-child(n + 4) {
     flex: 0 0 25%;
   }
-  .course-students-books td:nth-child(n + 3),
-  .course-students-all td:nth-child(n + 5) {
+  .course-students-books td:nth-child(n + 3) {
     flex: 0 0 calc(100% / 3);
   }
   .course-points-table td:nth-child(7) {
     font-weight: 700;
   }
-  .course-students-books td:nth-child(n + 3),
-  .course-students-all td:nth-child(n + 5) {
+  .course-students-books td:nth-child(n + 3) {
     display: flex;
     flex-direction: column;
     align-items: center;

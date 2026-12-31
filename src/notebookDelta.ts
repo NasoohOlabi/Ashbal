@@ -1,3 +1,8 @@
+import {
+  applySnapshotDelta,
+  parseSnapshotBaseToken,
+  SnapshotDeltaError,
+} from '@nasooholabi/sanad-core/projection'
 import { z } from 'zod'
 import { eventSchema, projectedAttendanceSchema } from '../shared/ledger'
 import { neonSnapshotSchema } from '../shared/neon'
@@ -98,64 +103,18 @@ export const notebookDeltaSchema = z.discriminatedUnion('delta', [
 ])
 export type NotebookDelta = z.infer<typeof notebookDeltaSchema>
 
-export class NotebookDeltaError extends Error {
-  constructor(message: string) {
-    super(message)
-  }
-}
-
-const notebookBaseTokenPattern =
-  /^v1:(full|focus):[A-Za-z0-9_-]{43}:(?:0|[1-9]\d*):[A-Za-z0-9_-]{43}$/
-
-export function parseNotebookBaseToken(
-  value: string | null,
-): { mode: 'full' | 'focus'; token: string } | null {
-  if (!value) return null
-  const match = notebookBaseTokenPattern.exec(value)
-  if (!match) return null
-  return { mode: match[1] === 'focus' ? 'focus' : 'full', token: value }
+export {
+  SnapshotDeltaError as NotebookDeltaError,
+  parseSnapshotBaseToken as parseNotebookBaseToken,
 }
 
 export function applyNotebookDelta(base: NotebookView, rawDelta: unknown): NotebookView {
   const delta = notebookDeltaSchema.parse(rawDelta)
-  let recombined: unknown
-  switch (delta.delta) {
-    case 'append':
-      if (base.focus !== undefined || delta.baseCount !== base.events.length)
-        throw new NotebookDeltaError('Mismatched full notebook delta base')
-      recombined = {
-        teacher: base.teacher,
-        students: base.students,
-        courses: base.courses,
-        enrollments: base.enrollments,
-        events: [...base.events, ...delta.events],
-      }
-      break
-    case 'focus_append':
-      if (base.focus === undefined || delta.baseCount !== base.events.length)
-        throw new NotebookDeltaError('Mismatched focused notebook delta base')
-      recombined = {
-        teacher: base.teacher,
-        students: base.students,
-        courses: base.courses,
-        enrollments: base.enrollments,
-        events: [...base.events, ...delta.events],
-      }
-      break
-    case 'focus_replace':
-      if (base.focus === undefined)
-        throw new NotebookDeltaError('Mismatched focused notebook delta base')
-      recombined = {
-        teacher: base.teacher,
-        students: base.students,
-        courses: base.courses,
-        enrollments: base.enrollments,
-        events: delta.events,
-      }
-      break
-  }
-  // The delta schema has already checked and decoded the focused response.
-  // An expanded summary cannot be parsed again as wire indices.
-  const snapshot = neonSnapshotSchema.parse(recombined)
-  return delta.delta === 'append' ? snapshot : { ...snapshot, focus: delta.focus }
+  const result = applySnapshotDelta(base, delta, {
+    parseEvent: (event) => eventSchema.parse(event),
+    // The delta schema has already decoded focused summary indices.
+    parseFocus: () => (delta.delta === 'append' ? undefined : delta.focus),
+  })
+  const snapshot = neonSnapshotSchema.parse(result)
+  return result.focus === undefined ? snapshot : { ...snapshot, focus: result.focus }
 }

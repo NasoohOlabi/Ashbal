@@ -7,6 +7,7 @@ import {
   telegramGrantBinding,
   telegramTeacherGrantBinding,
 } from '../shared/telegram-grants'
+import { parseUserId, studentIdSchema, teacherIdSchema } from '../shared/ids'
 import { z } from 'zod'
 import { hashPassword, verifyPassword } from 'better-auth/crypto'
 import {
@@ -86,6 +87,7 @@ const studentContactPhoneColumns = {
   motherPhone: 'mother_phone',
   otherPhone: 'other_phone',
   otherPhoneLabel: 'other_phone_label',
+  unspecifiedPhone: 'unspecified_phone',
 }
 const phoneColumns = studentContactPhoneFields.map((field) => studentContactPhoneColumns[field])
 const selectStudentContactPhones = (prefix = '') =>
@@ -257,8 +259,8 @@ async function readBody(request: Request) {
 
 const accountRow = z.object({
   role: z.enum(['teacher', 'administrator', 'student']),
-  teacher_id: z.uuid().nullable(),
-  student_id: z.uuid().nullable(),
+  teacher_id: teacherIdSchema.nullable(),
+  student_id: studentIdSchema.nullable(),
   active: z.boolean(),
   expires_at: z.date().nullable(),
 })
@@ -795,7 +797,7 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
 async function studentAttendance(
   db: PoolClient,
   student: z.infer<typeof studentRow>,
-  inferAbsences = false,
+  browserPortal = false,
 ) {
   const rows = z
     .array(eventRow)
@@ -817,16 +819,30 @@ async function studentAttendance(
     }),
   )
   const courseRows = z
-    .array(z.object({ id: z.uuid(), name: z.string() }))
+    .array(
+      z.object({
+        enrollment_id: z.uuid().nullable(),
+        id: z.uuid(),
+        name: z.string(),
+        open: z.boolean(),
+        enrolled: z.boolean(),
+        flagged: z.boolean(),
+        points_enabled: z.boolean(),
+      }),
+    )
     .parse(
       (
         await db.query(
-          'SELECT ce.id, c.name FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.student_id = $1',
-          [student.id],
+          `SELECT ce.id AS enrollment_id, c.id, c.name, c.open, COALESCE(ce.active,false) AS enrolled,
+            (c.global_default AND c.open) AS flagged, c.points_enabled
+       FROM courses c LEFT JOIN course_enrollments ce ON ce.course_id=c.id AND ce.student_id=$1
+      WHERE ce.id IS NOT NULL OR ($2 AND c.global_default AND c.open)
+      ORDER BY c.name, c.id`,
+          [student.id, browserPortal],
         )
       ).rows,
     )
-  const courseNames = new Map(courseRows.map(({ id, name }) => [id, name]))
+  const byEnrollment = new Map(courseRows.map((row) => [row.enrollment_id, row]))
   const projected = projectEvents(events)
   const attendance: z.infer<typeof neonStudentAttendanceSchema>['attendance'] =
     projected.attendance.map(({ value }) => ({
@@ -835,11 +851,11 @@ async function studentAttendance(
       ...(value.enrollmentId
         ? {
             enrollmentId: value.enrollmentId,
-            course: courseNames.get(value.enrollmentId) ?? null,
+            course: byEnrollment.get(value.enrollmentId)?.name ?? null,
           }
         : {}),
     }))
-  if (inferAbsences) {
+  if (browserPortal) {
     // Keep clears in the sequence fold and filter them only after selecting the latest mark.
     const peers = await db.query(
       `WITH own AS MATERIALIZED (
@@ -867,15 +883,31 @@ async function studentAttendance(
     const isoDate = z.iso.date()
     for (const { enrollment_id: enrollmentId, day } of dates.parse(peers.rows)) {
       if (!isoDate.safeParse(day).success || day === null) continue
-      const course = courseNames.get(enrollmentId)
+      const course = byEnrollment.get(enrollmentId)?.name
       const mark = projected.attendanceVersions.get(
         attendanceScopeKey({ studentId: student.id, enrollmentId, date: day }),
       )?.value
       if (course !== undefined && !mark)
         attendance.push({ date: day, status: 'absent', enrollmentId, course })
     }
+    for (const mark of attendance) {
+      const course = mark.enrollmentId && byEnrollment.get(mark.enrollmentId)
+      if (course) mark.courseId = course.id
+    }
   }
   return neonStudentAttendanceSchema.parse({
+    ...(browserPortal
+      ? {
+          courses: courseRows.map(({ id, name, open, enrolled, flagged, points_enabled }) => ({
+            id,
+            name,
+            open,
+            enrolled,
+            ...(flagged ? { globalDefault: true } : {}),
+            ...(!points_enabled ? { pointsEnabled: false } : {}),
+          })),
+        }
+      : {}),
     student: {
       studentId: student.id,
       name: student.name,
@@ -1032,11 +1064,12 @@ export function createHandler(
             (!isStudent && (!account.teacher_id || path === '/api/me/invitation-profile'))
           )
             throw new HttpError(403)
+          const userId = parseUserId(subject)
           const binding =
             isStudent && account.student_id
-              ? telegramGrantBinding(subject, phone.data, account.student_id)
+              ? telegramGrantBinding(userId, phone.data, account.student_id)
               : account.teacher_id &&
-                telegramTeacherGrantBinding(subject, phone.data, account.teacher_id)
+                telegramTeacherGrantBinding(userId, phone.data, account.teacher_id)
           const credential = await db.query(
             `SELECT 1 FROM neon_auth.verification
                WHERE identifier = $1 AND value = $2 AND "expiresAt" > now()
@@ -1422,9 +1455,14 @@ export function createHandler(
             })
           }
           let savedProfile = currentProfile
+          let savedWhatsapp = currentWhatsapp
           if (operation.kind === 'profile-v1' && currentProfile) {
             const fields = profileConflicts(currentProfile, operation)
-            const nextProfile = { ...currentProfile, ...operation.changes }
+            const nextProfile = { ...currentProfile }
+            for (const field of profileFields) {
+              const value = operation.changes[field]
+              if (value !== undefined) Object.assign(nextProfile, { [field]: value })
+            }
             savedProfile = nextProfile
             const name = [nextProfile.firstName, nextProfile.lastName].filter(Boolean).join(' ')
             if (name.length > 200)
@@ -1463,21 +1501,24 @@ export function createHandler(
                 values.push(name)
                 updates.push(`name = $${values.length + 1}`)
               }
-              await db.query(`UPDATE students SET ${updates.join(', ')} WHERE id = $1`, [
-                studentId,
-                ...values,
-              ])
+              const result = await db.query(
+                `UPDATE students SET ${updates.join(', ')} WHERE id = $1 RETURNING whatsapp, ${selectStudentContactPhones()}`,
+                [studentId, ...values],
+              )
+              savedProfile = editableProfileSchema.parse({ ...nextProfile, ...result.rows[0] })
             }
           }
           if (operation.kind === 'contact' && currentWhatsapp !== operation.expectedWhatsapp) {
             await db.query('COMMIT')
             return reply({ id, kind: 'conflict', currentWhatsapp })
           }
-          if (operation.kind === 'contact')
-            await db.query('UPDATE students SET whatsapp = $2 WHERE id = $1', [
-              studentId,
-              operation.whatsapp,
-            ])
+          if (operation.kind === 'contact') {
+            const result = await db.query(
+              'UPDATE students SET whatsapp = $2 WHERE id = $1 RETURNING whatsapp',
+              [studentId, operation.whatsapp],
+            )
+            savedWhatsapp = z.string().nullable().parse(result.rows[0].whatsapp)
+          }
           await db.query(
             'INSERT INTO events (id, teacher_id, student_id, actor, client_time, payload, enrollment_id) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)',
             [id, teacher.id, studentId, teacher.name, clientTime, JSON.stringify(payload), null],
@@ -1486,12 +1527,7 @@ export function createHandler(
           return reply({
             id,
             kind: 'saved',
-            currentWhatsapp:
-              operation.kind === 'contact'
-                ? operation.whatsapp
-                : savedProfile
-                  ? savedProfile.whatsapp
-                  : currentWhatsapp,
+            currentWhatsapp: savedProfile ? savedProfile.whatsapp : savedWhatsapp,
             ...(savedProfile ? { profile: savedProfile } : {}),
           })
         }

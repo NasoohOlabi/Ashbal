@@ -36,6 +36,7 @@ export function MemorizationBrowser({
   data,
   studentId,
   studentName,
+  administrator,
   write,
   initial,
   onRange,
@@ -44,6 +45,7 @@ export function MemorizationBrowser({
   data: HistoryData
   studentId: string
   studentName: string
+  administrator: boolean
   write?: Writer
   initial: string
   onRange: () => void
@@ -395,8 +397,8 @@ export function MemorizationBrowser({
       )}
       {sheet && (
         <MemorizationDialog
-          {...{ sheet, change, model, data, studentId, studentName, write, onRange }}
-          initial={scope?.active && scope.open ? scope.id : initial}
+          {...{ sheet, change, model, data, studentId, studentName, administrator, write, onRange }}
+          initial={administrator && scope?.active && scope.open ? scope.id : initial}
         />
       )}
     </>

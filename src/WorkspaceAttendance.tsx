@@ -2,21 +2,21 @@ import { Button } from '@base-ui/react/button'
 import { usePeers } from './peers/usePeers'
 import { TableHeader, TableToolbar } from './DataTable'
 import { useDataTable } from './useDataTable'
-import { attendanceStudentName, studentDisplayName } from './studentSearch'
+import { studentDisplayName } from './studentSearch'
 import { useAttendanceSearch } from './useAttendanceSearch'
 import { RefreshCw, UserRoundPlus, X } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { attendanceExitDuration, AttendanceRows } from './AttendanceRows'
 import type { Attendance, projectEvents, Payload, Status } from '../shared/ledger'
-import { setQuery, useQueryState } from './queryState'
+import { attendanceToday, setQuery, useQueryState } from './queryState'
 import { dawnCourseName } from './Courses'
 import dawnLantern from './assets/dawn-lantern.png'
 import type { Enrollment, NeonRosterStudent } from '../shared/neon'
 import { countAttendance, studentGroup } from './workspaceStudentSearch'
 import { Empty } from './WorkspaceEmpty'
 import type { AttendanceMarks, EnrollmentStatus } from './useWorkspaceAttendance'
-import { absenceHints } from './absenceHints'
+import { absenceHintFormatter, absenceHints } from './absenceHints'
 export function AttendanceView({
   searchScope,
   searchReady,
@@ -95,10 +95,12 @@ export function AttendanceView({
     if (top > 16) window.scrollBy({ top: top - 8, behavior: 'instant' })
   }
   const clearSearch = language === 'ar' ? 'مسح البحث' : 'Clear search'
-  const hints = useMemo(
-    () => absenceHints(projected.effectiveAttendance, date),
-    [projected.effectiveAttendance, date],
-  )
+  const today = attendanceToday()
+  const hints = useMemo(() => {
+    const hints = absenceHints(projected.effectiveAttendance, date)
+    const formatHint = absenceHintFormatter(today, language)
+    return new Map(Array.from(hints, ([studentId, dates]) => [studentId, formatHint(dates)]))
+  }, [projected.effectiveAttendance, date, today, language])
   const current = useMemo(
     () =>
       new Map(
@@ -196,7 +198,7 @@ export function AttendanceView({
     searchReady,
   )
   const attendanceTable = useDataTable('attendance', matches, [
-    { id: 'student', label: t('Student'), value: attendanceStudentName },
+    { id: 'student', label: t('Student'), value: studentDisplayName },
     ...(showGroupName
       ? [
           {
@@ -275,7 +277,6 @@ export function AttendanceView({
       holds.clear()
     }
   }, [query.attendanceRecords])
-  const exitingRows = new Set(Object.keys(retainedRows).filter((id) => retainedRows[id]?.exiting))
   const orderedRows =
     searching && walkInIds.size
       ? [
@@ -312,8 +313,9 @@ export function AttendanceView({
   const scans = peers?.totals.find((item) => item.date === date && item.courseId === query.course)
   const attendanceRows = visible.map((student) => ({
     id: student.studentId,
-    name: attendanceStudentName(student),
+    name: studentDisplayName(student),
     checkDates: hints.get(student.studentId),
+    exiting: retainedRows[student.studentId]?.exiting ?? false,
     groupName: studentGroup(student),
     teacherName: teacherName(student),
     peerLabel: peerMarks.has(student.studentId)
@@ -478,7 +480,6 @@ export function AttendanceView({
           {query.q && !visible.length && <p role="status">{noMatchingStudents}</p>}
           <AttendanceRows
             rows={attendanceRows}
-            exitingRows={exitingRows}
             header={<TableHeader model={attendanceTable} />}
             showGroupName={showGroupName}
             showTeacher={showTeacher}
@@ -500,7 +501,7 @@ export function AttendanceView({
               const student = visible.find((item) => item.studentId === id)
               if (record && student) learning.select(id)
               if (record && student) {
-                setCorrection({ id: record.event.id, name: attendanceStudentName(student) })
+                setCorrection({ id: record.event.id, name: studentDisplayName(student) })
                 correctionDialog.current?.showModal()
               }
             }}
@@ -515,7 +516,7 @@ export function AttendanceView({
           <ul className="m-0 list-none p-0" role="list">
             {unenrolledMatches.map((student) => {
               const { studentId, groupName } = student
-              const name = attendanceStudentName(student)
+              const name = studentDisplayName(student)
               const status = enrollmentSearch.status(studentId)
               const pending = status === 'pending'
               const action = t('Enroll and mark Present')

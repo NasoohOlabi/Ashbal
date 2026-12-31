@@ -6,7 +6,7 @@ import { Pool } from 'pg'
 import { Server } from 'socket.io'
 import { io, type Socket } from 'socket.io-client'
 import { z } from 'zod'
-import { createWorkspaceRefresh, startWorkspaceRepair } from '../shared/workspaceSync'
+import { createWorkspaceRefresh, startWorkspaceRepair } from '@nasooholabi/sanad-core/realtime'
 import { subscribeWorkspaceChanges } from '../src/syncStream'
 import { createIdentity } from './integration-identity'
 import { startIntegrationServer } from './integration-server'
@@ -65,7 +65,7 @@ test('workspace refresh coalesces hints, trails an in-flight read and stops safe
 })
 
 test('workspace repair checks every 30 seconds and defers connected refreshes from the latest request', () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  vi.useFakeTimers()
   let connected = false
   const refresh = vi.fn(() => repair.requested())
   const repair = startWorkspaceRepair(() => connected, refresh)
@@ -89,7 +89,8 @@ test('workspace repair checks every 30 seconds and defers connected refreshes fr
 
 test('ledger hints refresh data but not grants, and cannot postpone grant repair', async () => {
   const http = createServer()
-  const server = new Server(http)
+  // Keep Socket.IO's own heartbeat beyond this test's virtual repair window.
+  const server = new Server(http, { pingInterval: 300_000 })
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve))
   const address = http.address()
   if (!address || typeof address === 'string') throw new Error('Missing server address')
@@ -99,7 +100,7 @@ test('ledger hints refresh data but not grants, and cannot postpone grant repair
       Object.getOwnPropertyDescriptor(globalThis, key),
     ]),
   )
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   const browser = Object.assign(new EventTarget(), { setTimeout, clearTimeout })
   Object.defineProperty(globalThis, 'window', { configurable: true, value: browser })
   Object.defineProperty(globalThis, 'document', {
@@ -122,30 +123,36 @@ test('ledger hints refresh data but not grants, and cannot postpone grant repair
   const stopLedger = subscribeWorkspaceChanges('test', () => {
     ledger++
   })
-  const until = async (condition: () => boolean) => {
-    for (let i = 0; i < 100 && !condition(); i++) await sleep(20)
+  const until = async (condition: () => boolean, advance = 0) => {
+    for (let i = 0; i < 100 && !condition(); i++) {
+      await sleep(20)
+      if (advance) await vi.advanceTimersByTimeAsync(advance)
+    }
     expect(condition()).toBe(true)
   }
   try {
-    await until(() => server.sockets.sockets.size === 1 && grant > 0 && ledger > 0)
+    await until(() => server.sockets.sockets.size === 1)
     await sleep(100)
+    await vi.advanceTimersByTimeAsync(40)
+    expect(grant).toBeGreaterThan(0)
+    expect(ledger).toBeGreaterThan(0)
     const baseGrant = grant
     const baseLedger = ledger
     for (const elapsed of [30_000, 30_000, 30_000, 29_000]) {
       server.emit('workspace:changed', 'ledger')
       await sleep(70)
-      vi.advanceTimersByTime(elapsed)
+      await vi.advanceTimersByTimeAsync(elapsed)
     }
     expect(grant).toBe(baseGrant)
     expect(ledger).toBeGreaterThan(baseLedger)
-    vi.advanceTimersByTime(1000)
-    await until(() => grant > baseGrant)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(grant).toBeGreaterThan(baseGrant)
     const beforeUnknown = grant
     server.emit('workspace:changed', 'unknown')
-    await until(() => grant > beforeUnknown)
+    await until(() => grant > beforeUnknown, 40)
     const beforeEmpty = grant
     server.emit('workspace:changed')
-    await until(() => grant > beforeEmpty)
+    await until(() => grant > beforeEmpty, 40)
   } finally {
     stopGrant()
     stopLedger()
@@ -217,7 +224,8 @@ integration(
       async function listenerId() {
         const result = await pool.query(
           `SELECT pid FROM pg_stat_activity WHERE application_name = $1
-           AND query = 'LISTEN wartaq_workspace_changed' AND state = 'idle'`,
+           AND state = 'idle'
+           AND query IN ('LISTEN wartaq_workspace_changed', 'LISTEN "wartaq_workspace_changed"')`,
           [target.searchParams.get('application_name')],
         )
         return z.number().optional().parse(result.rows[0]?.pid)

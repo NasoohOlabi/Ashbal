@@ -23,6 +23,7 @@ export function MemorizationDialog({
   initial,
   studentId,
   studentName,
+  administrator,
   write,
   onRange,
 }: {
@@ -33,6 +34,7 @@ export function MemorizationDialog({
   initial: string
   studentId: string
   studentName: string
+  administrator: boolean
   write?: Writer
   onRange: () => void
 }) {
@@ -66,7 +68,9 @@ export function MemorizationDialog({
     : tr('Page ', 'الصفحة ') + number
   const options = (id: string) => (
     <>
-      <option value="">{tr('Without a course', 'بلا دورة')}</option>
+      <option value="" disabled={!administrator}>
+        {tr('Without a course', 'بلا دورة')}
+      </option>
       {data.enrollments
         .filter((x) => (x.active && x.open) || x.id === id)
         .map((x) => (
@@ -209,7 +213,11 @@ export function MemorizationDialog({
               </label>
               <label>
                 {tr('Course credit', 'احتساب الدورة')}
-                <select value={credit} onChange={(e) => setCredit(e.target.value)}>
+                <select
+                  disabled={!administrator}
+                  value={credit}
+                  onChange={(e) => setCredit(e.target.value)}
+                >
                   {options(credit)}
                 </select>
               </label>
@@ -246,7 +254,10 @@ export function MemorizationDialog({
                           <select
                             aria-label={tr('Course credit for ', 'احتساب ') + desc}
                             disabled={
-                              !write || record.id.startsWith('pending:') || !navigator.onLine
+                              !administrator ||
+                              !write ||
+                              record.id.startsWith('pending:') ||
+                              !navigator.onLine
                             }
                             value={record.enrollmentId ?? ''}
                             onChange={(event) =>

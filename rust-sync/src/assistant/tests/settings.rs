@@ -47,6 +47,9 @@ async fn settings_routes_reject_invalid_transport_and_payloads() {
         json!({"action":"save","revision":0,"selection":{
             "model":MODEL,"effort":"low","mode":"standard","key":"synthetic"
         }}),
+        json!({"action":"save","revision":0,"selection":{
+            "model":MODEL,"effort":"low","mode":"standard","fastMode":"true"
+        }}),
     ] {
         let request = request_at(SETTINGS_PATH, &body, CONVERSATION, CONVERSATION);
         send(&site, request, StatusCode::BAD_REQUEST).await;
@@ -152,7 +155,7 @@ async fn migrated_settings_enforce_admin_revision_usage_and_damascus_retention()
         unreachable!()
     };
     let read = json!({"action":"read"});
-    let selected = json!({"model":"gpt-6.2-sol","effort":"low","mode":"standard"});
+    let selected = json!({"model":"gpt-6.2-sol","effort":"low","mode":"standard","fastMode":true});
     let save = |revision, selection: &Value| json!({"action":"save","revision":revision,"selection":selection});
     let disabled = send(
         &site,
@@ -186,7 +189,12 @@ async fn migrated_settings_enforce_admin_revision_usage_and_damascus_retention()
             StatusCode::OK
         )
         .await,
-        json!({"selection": disabled["selection"]})
+        json!({
+            "selection": disabled["selection"].as_object().map(|value| json!({
+                "model":value["model"],"effort":value["effort"],"mode":value["mode"]
+            })),
+            "fastMode": disabled["selection"]["fastMode"].as_bool().unwrap_or(false)
+        })
     );
     for payload in [usage(1, 0, 0, 0, 0), usage(2, 1, 37, 19, 8)] {
         assert_eq!(
@@ -240,6 +248,7 @@ async fn migrated_settings_enforce_admin_revision_usage_and_damascus_retention()
         model: "gpt-6-luna".into(),
         effort: "none".into(),
         mode: "standard".into(),
+        fast_mode: false,
     });
     let update = serde_json::from_value(save(revision, &selected)).unwrap();
     let output = serde_json::to_value(
@@ -249,6 +258,11 @@ async fn migrated_settings_enforce_admin_revision_usage_and_damascus_retention()
     )
     .unwrap();
     assert_eq!(output["selection"], selected);
+    assert_eq!(output["defaultSelection"]["fastMode"], false);
+    let reread = service::manage(&tx, &session, default.clone(), service::Input::Read {})
+        .await
+        .unwrap();
+    assert_eq!(serde_json::to_value(reread).unwrap()["selection"], selected);
     assert_eq!(output["revision"], revision + 1);
     assert_eq!(output["defaultSelection"]["model"], "gpt-6-luna");
     assert!(

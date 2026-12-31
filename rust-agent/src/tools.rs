@@ -25,6 +25,11 @@ pub(super) enum Name {
     MergeStudents,
     UpdateProfile,
     RecordTeacherMemorization,
+    RecordAwqafAssessments,
+    ListHomeworkPrograms,
+    PreviewHomeworkProgram,
+    GetHomeworkPreview,
+    ConfirmHomeworkProgram,
     SetStudentFlag,
     ClearStudentFlag,
     GetAccount,
@@ -63,6 +68,11 @@ impl Name {
             Self::MergeStudents => "merge_students",
             Self::UpdateProfile => "update_profile",
             Self::RecordTeacherMemorization => "record_teacher_memorization",
+            Self::RecordAwqafAssessments => "record_awqaf_assessments",
+            Self::ListHomeworkPrograms => "list_homework_programs",
+            Self::PreviewHomeworkProgram => "preview_homework_program",
+            Self::GetHomeworkPreview => "get_homework_preview",
+            Self::ConfirmHomeworkProgram => "confirm_homework_program",
             Self::SetStudentFlag => "set_student_flag",
             Self::ClearStudentFlag => "clear_student_flag",
             Self::GetAccount => "get_account",
@@ -106,11 +116,15 @@ impl Name {
             | Self::GetCourseWorkflow
             | Self::GetNotebookHistory
             | Self::ExportCourseReport => false,
+            Self::ListHomeworkPrograms
+            | Self::PreviewHomeworkProgram
+            | Self::GetHomeworkPreview => false,
             Self::SaveStudent
             | Self::CreateStudentInCourse
             | Self::MergeStudents
             | Self::UpdateProfile
             | Self::RecordTeacherMemorization
+            | Self::RecordAwqafAssessments
             | Self::SetStudentFlag
             | Self::ClearStudentFlag
             | Self::SyncAttendance
@@ -123,6 +137,7 @@ impl Name {
             | Self::SaveGrades
             | Self::SaveGradeDecision
             | Self::SetHandbookReceived => true,
+            Self::ConfirmHomeworkProgram => true,
         }
     }
 
@@ -148,6 +163,10 @@ impl Name {
             ),
             Self::UpdateProfile => lang.text("Update profile", "تعديل الملف الشخصي"),
             Self::RecordTeacherMemorization => lang.text("Record memorization", "تسجيل الحفظ"),
+            Self::RecordAwqafAssessments => lang.text(
+                "Record Awqaf assessments in Points",
+                "تسجيل سبر الأوقاف في النقاط",
+            ),
             Self::SetStudentFlag => lang.text("Change student flag", "تعديل علامة الطالب"),
             Self::ClearStudentFlag => {
                 lang.text("Clear flag for all students", "إزالة العلامة عن جميع الطلاب")
@@ -170,6 +189,9 @@ fn field(key: &str, lang: Language) -> &str {
         "name" => lang.text("Name", "الاسم"),
         "firstName" => lang.text("First name", "الاسم الأول"),
         "lastName" => lang.text("Last name", "الكنية"),
+        "profile-v1" => lang.text("Student profile", "بيانات الطالب"),
+        "sabr" => lang.text("Assessment", "السبر"),
+        "mark" => lang.text("Mark", "العلامة"),
         "studentName" => lang.text("Student", "الطالب"),
         "courseName" => lang.text("Course", "الدورة"),
         "teacherName" => lang.text("Teacher", "المعلم"),
@@ -321,7 +343,8 @@ const MODEL_FIELDS: &[&str] = &[
     "columns",
 ];
 
-const STUDENT_PROFILE_FIELDS: &[&str] = &["firstName", "lastName", "location", "birthYear"];
+pub(super) const STUDENT_PROFILE_FIELDS: &[&str] =
+    &["firstName", "lastName", "location", "birthYear"];
 
 pub(super) struct Allowed {
     pub(super) name: Name,
@@ -390,6 +413,11 @@ impl Allowed {
     pub(super) fn model_parameters(&self) -> Value {
         let mut parameters = self.schema.clone();
         match self.name {
+            Name::RecordAwqafAssessments => {
+                if let Some(record) = parameters.pointer_mut("/properties/records/items") {
+                    hide_event_version(record);
+                }
+            }
             Name::UpdateProfile => {
                 if let Some(fields) = parameters
                     .pointer_mut("/properties/input/properties")
@@ -458,14 +486,18 @@ impl Allowed {
                             continue;
                         }
                         hide_event_version(operation);
-                        for key in ["expected", "changes"] {
-                            if let Some(fields) =
-                                operation["properties"][key]["properties"].as_object_mut()
-                            {
-                                fields.retain(|field, _| {
-                                    STUDENT_PROFILE_FIELDS.contains(&field.as_str())
-                                });
-                            }
+                        if let Some(fields) = operation["properties"].as_object_mut() {
+                            fields.remove("expected");
+                        }
+                        if let Some(keys) = operation["required"].as_array_mut() {
+                            keys.retain(|key| key != "expected");
+                        }
+                        if let Some(fields) =
+                            operation["properties"]["changes"]["properties"].as_object_mut()
+                        {
+                            fields.retain(|field, _| {
+                                STUDENT_PROFILE_FIELDS.contains(&field.as_str())
+                            });
                         }
                     }
                 }
@@ -566,6 +598,17 @@ pub(super) fn prepare(name: Name, mut args: Value) -> Result<Value> {
     }
     match name {
         Name::RecordTeacherMemorization => args["id"] = json!(uuid()?),
+        Name::RecordAwqafAssessments => {
+            for record in args["records"]
+                .as_array_mut()
+                .ok_or("missing assessments")?
+            {
+                record
+                    .as_object_mut()
+                    .ok_or("invalid assessment")?
+                    .insert("id".into(), json!(uuid()?));
+            }
+        }
         Name::AppendEvents => {
             for event in args["events"]
                 .as_array_mut()

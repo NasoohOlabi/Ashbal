@@ -1,4 +1,5 @@
 import { whatsAppPages } from './whatsAppPages'
+import { CopyViewLink } from './CopyViewLink'
 import { Community } from './Community'
 import { courseNameAr, courseNameEn } from './brand/names'
 import { WorkspaceSectionLinks } from './WorkspaceSections'
@@ -25,6 +26,8 @@ import { useAdminBoardReplica } from './useRoleReplica'
 import {
   ArrowRightLeft,
   Check,
+  ChevronDown,
+  Search,
   Download,
   GripVertical,
   History,
@@ -74,7 +77,7 @@ import {
 } from './queryState'
 import { CourseMemorization } from './Memorization'
 import { CoursePoints } from './CoursePoints'
-import { studentDisplayName, withNameQualifier } from './studentSearch'
+import { studentDisplayName, studentNameColumns } from './studentSearch'
 import { instructorLabels } from './instructorLabels'
 import { createStudentSearch } from './rankedStudentSearch'
 import { useStudentSearchLearning } from './useStudentSearchLearning'
@@ -353,7 +356,7 @@ function CourseForm({
     requiresEnrollment: course?.requiresEnrollment !== false,
     revision: course?.revision,
   })
-  const pointsLabel = ar ? 'إظهار النقاط' : 'Show points'
+  const pointsLabel = ar ? 'إظهار النقاط والواجبات' : 'Show points and homework'
   return (
     <form
       className="course-form grid gap-5"
@@ -443,11 +446,13 @@ function CourseSections({
   const sections = [
     {
       id: 'students',
+      short: ar ? 'طلاب' : 'Roster',
       label: ar ? 'الطلاب' : 'Students',
       accessible: ar ? 'إدارة طلاب الدورة' : 'Manage course students',
     },
     {
       id: 'groups',
+      short: ar ? 'فرق' : 'Groups',
       label: ar ? '\u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0627\u062a' : 'Groups',
       accessible: ar
         ? '\u0625\u062f\u0627\u0631\u0629 \u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0627\u062a'
@@ -455,22 +460,33 @@ function CourseSections({
     },
     {
       id: 'points',
+      short: ar ? 'نقاط' : 'Points',
       label: ar ? 'النقاط' : 'Points',
       accessible: ar ? 'نقاط الدورة' : 'Course points',
     },
     {
+      id: 'homework',
+      short: ar ? 'واجبات' : 'Tasks',
+      label: ar ? 'الواجبات' : 'Homework',
+      accessible: ar ? 'واجبات الدورة' : 'Course homework',
+    },
+    {
       id: 'history',
+      short: ar ? 'سجل' : 'Log',
       label: ar ? 'السجل' : 'History',
       accessible: ar ? 'سجل الدورة' : 'Course history',
     },
     {
       id: 'memorization',
+      short: ar ? 'حفظ' : 'Pages',
       label: ar ? 'الحفظ' : 'Memorization',
       accessible: ar ? 'حفظ الدورة' : 'Course memorization',
     },
   ] as const
   const visibleSections = sections.filter(
-    ({ id }) => course.pointsEnabled !== false || (id !== 'points' && id !== 'memorization'),
+    ({ id }) =>
+      course.pointsEnabled !== false ||
+      (id !== 'points' && id !== 'memorization' && id !== 'homework'),
   )
   return (
     <WorkspaceSectionLinks
@@ -478,20 +494,30 @@ function CourseSections({
       label={ar ? 'أقسام الدورة' : 'Course sections'}
       className="course-sections"
       current={current === 'group-assignments' ? 'groups' : current}
-      sections={visibleSections.map(({ id, label, accessible }) => ({
+      sections={visibleSections.map(({ id, label, accessible, short }) => ({
         id,
         accessible,
-        label:
-          id === 'memorization' && !ar ? (
-            <>
-              <span className="course-sections-full-label">{label}</span>
-              <span className="course-sections-short-label">Pages</span>
-            </>
-          ) : (
-            label
-          ),
-        href: `?${new URLSearchParams({ page: 'app', view: 'courses', course: course.id, courseView: id })}`,
+        label: (
+          <>
+            <span className="course-sections-full-label">{label}</span>
+            <span className="course-sections-short-label">{short}</span>
+          </>
+        ),
+        href: `?${new URLSearchParams(
+          id === 'homework'
+            ? { page: 'app', view: 'homework', course: course.id, homeworkView: 'summary' }
+            : { page: 'app', view: 'courses', course: course.id, courseView: id },
+        )}`,
         navigate: () => {
+          if (id === 'homework') {
+            openChildView({
+              view: 'homework',
+              course: course.id,
+              homeworkView: 'summary',
+              student: '',
+            })
+            return
+          }
           if (current !== id)
             replaceWorkspaceView(
               {
@@ -654,6 +680,7 @@ export function Courses({
     unavailable?: boolean
   } | null>(null)
   const [selected, setSelected] = useState<Record<string, string[]>>({})
+  const [expandedStudent, setExpandedStudent] = useState<string | null>(null)
   const [bulkChoice, setBulkChoice] = useState<{ courseId: string; value: string } | null>(null)
   const [groupDrafts, setGroupDrafts] = useState<Record<string, { groupId: string | null }>>({})
   const [groupWritesPending, setGroupWritesPending] = useState(0)
@@ -928,11 +955,15 @@ export function Courses({
     },
   ] as const
   const membershipColumns: Parameters<typeof useDataTable<(typeof matching)[number]>>[2] = [
-    { id: 'first', label: ar ? 'الاسم الأول' : 'First name', value: (s) => s.firstName },
+    {
+      id: 'first',
+      label: ar ? 'الاسم الأول' : 'First name',
+      value: (s) => studentNameColumns(s).first,
+    },
     {
       id: 'last',
       label: ar ? 'اسم العائلة' : 'Last name',
-      value: (s) => withNameQualifier(s.lastName, s.nameQualifier),
+      value: (s) => studentNameColumns(s).last,
     },
     {
       id: 'groupName',
@@ -1013,6 +1044,7 @@ export function Courses({
           courseView === 'students' ? (
             <div className="table-toolbar-actions">
               <TableControls model={membershipTable} />
+              <CopyViewLink />
               <button
                 ref={exportButton}
                 type="button"
@@ -1463,32 +1495,16 @@ export function Courses({
                 />
               )}
               <div className="course-student-tools flex flex-wrap items-end gap-3">
-                {board && canWrite && !offline && (
-                  <button
-                    className="primary inline-flex items-center gap-2"
-                    type="button"
-                    onClick={() => go('whatsapp-diff')}
-                  >
-                    <MessageCircle size={20} aria-hidden="true" />
-                    {ar ? 'واتساب' : 'WhatsApp'}
-                  </button>
-                )}
-                <label>
-                  {ar ? 'طريقة العرض' : 'View'}
-                  <select
-                    aria-label={ar ? 'عرض الطلاب' : 'Student view'}
-                    value={query.studentMode}
-                    onChange={(event) => setQuery({ studentMode: event.target.value })}
-                  >
-                    <option value="all">{ar ? 'كل الأعمدة' : 'All columns'}</option>
-                    <option value="groups">{ar ? 'المجموعات' : 'Groups'}</option>
-                    <option value="books">{ar ? 'المستلزمات' : 'Materials'}</option>
-                  </select>
-                </label>
-                <div className="flex min-w-0 flex-[1_1_10rem] items-end gap-2">
-                  <label className="min-w-0 flex-1">
-                    {ar ? 'البحث عن طالب' : 'Find a student'}
+                <div className="membership-search flex min-w-0 flex-[1_1_10rem] items-end gap-2">
+                  <label className="relative min-w-0 flex-1">
+                    <span className="sr-only">{ar ? 'البحث عن طالب' : 'Find a student'}</span>
+                    <Search
+                      className="absolute start-3 top-3.5 pointer-events-none"
+                      size={18}
+                      aria-hidden
+                    />
                     <input
+                      className="ps-10"
                       placeholder={ar ? 'ابحث بالاسم' : 'Search by name'}
                       type="search"
                       value={query.q}
@@ -1498,7 +1514,7 @@ export function Courses({
                   </label>
                   <button
                     type="button"
-                    className="icon-button shrink-0"
+                    className="primary icon-button shrink-0 px-0"
                     aria-label={addStudentLabel}
                     title={addStudentLabel}
                     onClick={() => openChildView({ view: 'add-student', courseView: 'students' })}
@@ -1506,6 +1522,34 @@ export function Courses({
                     <Plus size={22} aria-hidden="true" />
                   </button>
                 </div>
+                {board && canWrite && !offline && (
+                  <button
+                    className="icon-button"
+                    aria-label={ar ? 'واتساب' : 'WhatsApp'}
+                    title={ar ? 'واتساب' : 'WhatsApp'}
+                    type="button"
+                    onClick={() => go('whatsapp-diff')}
+                  >
+                    <MessageCircle size={20} aria-hidden="true" />
+                  </button>
+                )}
+                <label>
+                  <span className="sr-only">{ar ? 'طريقة العرض' : 'View'}</span>
+                  <select
+                    aria-label={ar ? 'عرض الطلاب' : 'Student view'}
+                    value={query.studentMode}
+                    onChange={(event) => setQuery({ studentMode: event.target.value })}
+                  >
+                    <option value="all">{ar ? 'القائمة' : 'Roster'}</option>
+                    <option value="groups">{ar ? 'المجموعات' : 'Groups'}</option>
+                    <option value="books">{ar ? 'المستلزمات' : 'Materials'}</option>
+                  </select>
+                </label>
+                {query.studentMode === 'all' && (
+                  <span className="membership-heading" aria-hidden="true">
+                    {ar ? 'مسجل' : 'Enrolled'}
+                  </span>
+                )}
               </div>
               {catalogCourseId && !courseGroups && !catalogError && (
                 <p role="status">{ar ? 'جارٍ تحميل مجموعات الدورة…' : 'Loading course groups…'}</p>
@@ -1696,6 +1740,11 @@ export function Courses({
                           { check: { key: draftKey, checked: active } },
                         )
                       }
+                      const expanded = expandedStudent === draftKey
+                      const detailsLabel =
+                        (ar ? 'المجموعة والمستلزمات' : 'Group and materials') +
+                        ' · ' +
+                        studentDisplayName(student)
                       const studentLink = (
                         <a
                           className="course-name-link"
@@ -1709,11 +1758,17 @@ export function Courses({
                             openChildView({ view: 'student', student: student.studentId })
                           }}
                         >
-                          <bdi>{student.firstName}</bdi>
+                          <bdi>{studentNameColumns(student).first}</bdi>
+                          {query.studentMode === 'all' && (
+                            <span className="membership-compact">
+                              {' '}
+                              <bdi>{studentNameColumns(student).last}</bdi>
+                            </span>
+                          )}
                         </a>
                       )
                       return (
-                        <tr key={student.studentId}>
+                        <tr key={student.studentId} data-expanded={expanded}>
                           <td data-label={ar ? 'الاسم الأول' : 'First name'}>
                             {query.studentMode === 'groups' && groupEligible ? (
                               <div className="course-student-check course-student-name">
@@ -1743,13 +1798,24 @@ export function Courses({
                             )}
                           </td>
                           <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
-                            {withNameQualifier(student.lastName || '—', student.nameQualifier)}
+                            {studentNameColumns(student).last || '—'}
                           </td>
                           {query.studentMode !== 'books' && (
                             <td data-label={ar ? 'مجموعة سجل الطلاب' : 'Roster group'}>
                               <bdi className={student.groupName ? 'table-pill' : undefined}>
                                 {student.groupName || '—'}
                               </bdi>
+                              {query.studentMode === 'all' && entry?.active && (
+                                <span className="membership-compact">
+                                  {' '}
+                                  ·{' '}
+                                  <bdi>
+                                    {groupId
+                                      ? (courseGroupsById.get(groupId) ?? entry.groupName ?? '—')
+                                      : noGroup}
+                                  </bdi>
+                                </span>
+                              )}
                             </td>
                           )}
                           {query.studentMode !== 'books' && (
@@ -1757,6 +1823,11 @@ export function Courses({
                               className="course-student-group"
                               data-label={ar ? 'مجموعة الدورة' : 'Course group'}
                             >
+                              {query.studentMode === 'all' && (
+                                <span className="membership-compact">
+                                  {ar ? 'مجموعة الدورة' : 'Course group'}
+                                </span>
+                              )}
                               {groupEligible && courseGroups ? (
                                 <select
                                   className="course-student-group-select"
@@ -1815,6 +1886,18 @@ export function Courses({
                                 saveMembership(event.target.checked)
                               }}
                             />
+                            {query.studentMode === 'all' && (
+                              <button
+                                type="button"
+                                className="membership-expand icon-button"
+                                aria-expanded={expanded}
+                                aria-label={detailsLabel}
+                                title={detailsLabel}
+                                onClick={() => setExpandedStudent(expanded ? null : draftKey)}
+                              >
+                                <ChevronDown size={18} aria-hidden />
+                              </button>
+                            )}
                             {entry?.provisional && (
                               <span className="muted block text-sm">
                                 {ar
@@ -1858,6 +1941,9 @@ export function Courses({
                                         )
                                       }
                                     />
+                                    {query.studentMode === 'all' && (
+                                      <span className="membership-compact">{label}</span>
+                                    )}
                                   </label>
                                 </td>
                               )
