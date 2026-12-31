@@ -2,31 +2,6 @@ use crate::{access::Grant, ledger, writes::Error};
 use serde_json::{Value, json};
 use tokio_postgres::Transaction;
 
-// Complete pages arrive newest first. Only adjacent history establishes a direction:
-// starting a different section should not inherit the direction of a distant page.
-fn suggested_page(pages: &[i32]) -> Option<i32> {
-    let (&latest, earlier) = pages.split_first()?;
-    let step = if latest == 604 || (latest > 1 && earlier.first() == Some(&(latest + 1))) {
-        -1
-    } else {
-        1
-    };
-    let mut complete = [false; 605];
-    for &page in pages {
-        complete[page as usize] = true;
-    }
-    for direction in [step, -step] {
-        let mut page = latest + direction;
-        while (1..=604).contains(&page) {
-            if !complete[page as usize] {
-                return Some(page);
-            }
-            page += direction;
-        }
-    }
-    None
-}
-
 pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Result<Value, Error> {
     let mut kind = None;
     let mut before = None;
@@ -259,8 +234,11 @@ pub(crate) async fn read(tx: &Transaction<'_>, grant: &Grant, query: &str) -> Re
         if homework {
             result["summary"]["homework"] = json!(row.get::<_, i64>(3));
         }
-        let pages = crate::memorization::student_completed_pages(tx, grant.id()).await?;
-        result["summary"]["suggestedPage"] = json!(suggested_page(&pages));
+        result["summary"]["suggestedPage"] = json!(
+            crate::memorization::plan::read(tx, grant.id(), grant)
+                .await?
+                .page
+        );
     }
     Ok(result)
 }
@@ -328,19 +306,6 @@ pub(crate) async fn course_tally(tx: &Transaction<'_>, course_id: &str) -> Resul
     Ok(json!({"students": students}))
 }
 
-#[test]
-fn suggestion_follows_the_latest_run_of_complete_pages() {
-    assert_eq!(suggested_page(&[]), None);
-    assert_eq!(suggested_page(&[604]), Some(603));
-    assert_eq!(suggested_page(&[603, 604]), Some(602));
-    assert_eq!(suggested_page(&[604, 603]), Some(602));
-    assert_eq!(suggested_page(&[582]), Some(583));
-    assert_eq!(suggested_page(&[582, 603, 604]), Some(583));
-    assert_eq!(suggested_page(&[420, 421, 419]), Some(418));
-    assert_eq!(suggested_page(&[1, 2]), Some(3));
-    assert_eq!(suggested_page(&(1..=604).collect::<Vec<_>>()), None);
-}
-
 #[tokio::test]
 #[ignore = "requires migrated disposable PostgreSQL"]
 async fn internal_courses_do_not_influence_student_achievements_or_suggestions() {
@@ -365,7 +330,7 @@ async fn internal_courses_do_not_influence_student_achievements_or_suggestions()
     ).await.unwrap();
     let grant = crate::access::load(&tx, &student).await.unwrap().unwrap();
     let mut courses = Vec::new();
-    for (visible, page) in [(true, 20), (false, 21)] {
+    for (visible, page) in [(true, 1), (false, 2)] {
         let course: String = tx
             .query_one(
                 "INSERT INTO courses(id,name,visible_to_parents)
@@ -399,14 +364,14 @@ async fn internal_courses_do_not_influence_student_achievements_or_suggestions()
     let achievements = crate::memorization::achievements(&tx, &student)
         .await
         .unwrap();
-    assert_eq!(achievements["pages"], json!([20]));
+    assert_eq!(achievements["pages"], json!([1]));
     assert_eq!(
         achievements["assessments"],
         json!([{"date":"2026-01-01","mark":"","sabr":courses[0]}])
     );
     let request = |course: &str| format!("kind=pages&scope=self&course={course}");
     let visible = read(&tx, &grant, &request(&courses[0])).await.unwrap();
-    assert_eq!(visible["summary"]["suggestedPage"], 21);
+    assert_eq!(visible["summary"]["suggestedPage"], 2);
     assert!(matches!(
         read(&tx, &grant, &request(&courses[1])).await,
         Err(Error::Forbidden)

@@ -51,6 +51,7 @@ const WRITE_PATHS: &[&str] = &[
     "/api/admin/qr-cards/rotate",
     "/api/admin/teachers/save",
     "/api/admin/teachers/remove",
+    "/api/memorization/direction",
     "/api/memorization/record",
     "/api/memorization/correct",
     "/api/events",
@@ -1258,7 +1259,11 @@ async fn authorized(
                 "/api/points/manual" | "/api/points/cst" if grant.can_read() => {
                     memorization::points_write(&tx, path, subject, &grant, &input).await?
                 }
-                "/api/memorization/record" | "/api/memorization/correct" if grant.can_read() => {
+                "/api/memorization/direction"
+                | "/api/memorization/record"
+                | "/api/memorization/correct"
+                    if grant.can_read() =>
+                {
                     memorization::write(&tx, path, subject, &grant, &input).await?
                 }
                 "/api/events/correct" => ledger_writes::correct(&tx, &grant, input).await?,
