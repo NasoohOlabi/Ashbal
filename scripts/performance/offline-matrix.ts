@@ -1,4 +1,24 @@
+import { readdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
+
+// Docker attaches each worker's database and web container to the host network.
+// Finish those changes before Chromium starts its first sign-in navigation.
+export async function awaitOfflineWorkers(
+  directory: string,
+  shard: string,
+  active: number,
+  timeoutMs = 120_000,
+) {
+  const marker = z.string().regex(/^\d+$/).parse(shard)
+  await writeFile(join(directory, marker), '', { flag: 'wx' })
+  const deadline = performance.now() + timeoutMs
+  while ((await readdir(directory)).length < active) {
+    if (performance.now() >= deadline) throw Error('Timed out waiting for offline worker setup')
+    await delay(100)
+  }
+}
 
 const modes = ['offline', 'stalled', 'reconnect'] as const
 // These one-second actions missed their budgets under parallel browser load.
