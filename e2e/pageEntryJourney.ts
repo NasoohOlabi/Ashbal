@@ -191,6 +191,7 @@ export async function verifyPageEntry(page: Page, testInfo: TestInfo, language: 
   await expect(page.locator('[data-workspace-toast][data-kind="warning"]:visible')).toBeVisible()
   expect(writes).toHaveLength(0)
   await to.clear()
+  await expect(summary).toHaveAttribute('data-state', 'valid')
   await activate(save)
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
