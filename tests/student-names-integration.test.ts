@@ -114,7 +114,7 @@ integration(title, { timeout: 30_000 }, async () => {
       name: 'Legacy Full Name',
       firstName: 'Legacy Full Name',
       lastName: '',
-      groupName: 'Synthetic teacher',
+      groupName: '',
     })
     const fields = { studentId: student, teacherId: teacher, group: 'Level A', active: true }
     expect((await call({ ...fields, firstName: '  ', lastName: '' })).status).toBe(400)

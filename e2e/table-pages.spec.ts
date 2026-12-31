@@ -46,7 +46,7 @@ async function syntheticTables(
     firstName,
     lastName: index === 4 ? 'Alpha Family' : 'Family',
     group: index === 0 ? '1.0' : String(index + 1),
-    groupName: index === 4 ? '' : index === 0 ? 'Assigned A' : `Assigned ${index + 1}`,
+    groupName: 'Legacy roster group',
     active: true,
     teacherId: actorId,
     whatsapp: index === 4 ? null : `00123${index}`,
@@ -58,7 +58,7 @@ async function syntheticTables(
     courseId,
     studentId: student.studentId,
     groupId: index === 4 ? null : crypto.randomUUID(),
-    groupName: student.groupName,
+    groupName: index === 4 ? '' : index === 0 ? 'Assigned A' : `Assigned ${index + 1}`,
     level: index === 4 ? '' : index === 0 ? '2.00' : String(index + 1),
     teacherId: index === 0 ? actorId : null,
     teacherName: index === 0 ? 'Synthetic teacher' : '',
@@ -376,7 +376,8 @@ test('assigned group displays consistently across student and course views', asy
   await expect(groupBadge).toHaveCount(0)
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=students`)
   const row = page.locator('tbody tr').filter({ hasText: 'Zulu' })
-  await expect(row).not.toContainText('Assigned A')
+  await expect(row.locator('.course-student-group')).toContainText('Assigned A')
+  await expect(row).not.toContainText('Legacy roster group')
   await page.goto(`/?page=app&view=courses&course=${courseId}&courseView=points`)
   await expect(
     page.locator('tbody tr').filter({ hasText: 'Zulu' }).locator('td').nth(2),
