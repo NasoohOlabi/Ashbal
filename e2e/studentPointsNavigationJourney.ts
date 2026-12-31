@@ -105,7 +105,8 @@ export async function verifyStudentPointsNavigation(
     tabs.evaluateAll((items) =>
       items.map((item) => {
         const { x, y, width, height } = item.getBoundingClientRect()
-        return [x, y, width, height]
+        // A weight change can wrap the same label differently on another OS.
+        return [x, y, width, height, Number(getComputedStyle(item).fontWeight)]
       }),
     )
 

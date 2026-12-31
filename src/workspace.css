@@ -85,6 +85,9 @@
   background: var(--site-active);
   color: white;
   box-shadow: inset 4px 0 #d5b85f;
+}
+/* Keep student tab labels on the same lines as the selection moves. */
+.workspace-rail nav:not([data-student='true'][data-guardian='false']) :is(button, a).active {
   font-weight: 700;
 }
 [dir='rtl'] .workspace-rail nav :is(button, a).active {
@@ -1804,8 +1807,6 @@ button.student-calendar-day {
   }
 
   .workspace-rail nav[data-student='true'][data-homework='true'] :is(button, a) {
-    /* Keep labels on the same lines when the active destination changes. */
-    font-weight: 400;
     padding-inline: 0;
   }
 }
