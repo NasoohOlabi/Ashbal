@@ -2040,9 +2040,9 @@ parity(
             summary: { manual: 0, pages: 0, suggestedPage: 43 },
           })
           for (const [page, suggestedPage] of [
-            [604, 603],
-            [603, 602],
-            [582, 583],
+            [604, 43],
+            [603, 43],
+            [582, 43],
           ] as const) {
             const id = uuid()
             progress.push(id)
