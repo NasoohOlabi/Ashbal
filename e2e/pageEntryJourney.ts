@@ -1,7 +1,12 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { mockSyntheticNotebook } from './syntheticNotebook'
 
-async function openPageEntry(page: Page, testInfo: TestInfo, language: 'en' | 'ar') {
+async function openPageEntry(
+  page: Page,
+  testInfo: TestInfo,
+  language: 'en' | 'ar',
+  switchPending = false,
+) {
   const ar = language === 'ar'
   const touch = testInfo.project.use.hasTouch
   const activate = (item: Locator) => (touch ? item.tap() : item.click())
@@ -50,7 +55,7 @@ async function openPageEntry(page: Page, testInfo: TestInfo, language: 'en' | 'a
     return route.fulfill({
       json: {
         suggestedPage: id === students[0].studentId ? 2 : 604,
-        directionPrompt: id === students[0].studentId ? directionPrompt : null,
+        directionPrompt: switchPending && id === students[0].studentId ? directionPrompt : null,
         pages:
           id === students[0].studentId
             ? [
@@ -139,7 +144,7 @@ export async function verifyPageEntry(page: Page, testInfo: TestInfo, language: 
     to,
     save,
     summary,
-  } = await openPageEntry(page, testInfo, language)
+  } = await openPageEntry(page, testInfo, language, true)
   await capture('empty')
   await activate(student)
   const option = page.getByRole('option', { name: students[0].name })
