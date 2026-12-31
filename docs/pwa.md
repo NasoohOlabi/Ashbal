@@ -8,7 +8,7 @@ You can retry a canceled Web Install API request. A deferred prompt event can be
 
 ## App identity and hosting
 
-The manifest uses **دورة الناشئة في جامع البوطي**, with **دورة الناشئة** as the short name. It includes 192px and 512px calligraphy icons and a separate maskable icon. Regenerate them with `node scripts/render-pwa-icons.mjs` after installing the repository's Playwright Chromium. The manifest's own ID, start URL and scope are relative. The related app entry uses Railway's absolute app ID because desktop Chromium requires it for installed-app lookup. Update the related app ID if the production origin changes. The installed app opens `?page=app`, where the normal account and teacher-approval rules apply.
+The manifest uses **دورة الناشئة في جامع البوطي**, with **دورة الناشئة** as the short name. It includes 192px and 512px gold crescent seal icons and a separate maskable icon. Regenerate them with `node scripts/render-pwa-icons.mjs` after installing the repository's Playwright Chromium. The manifest's own ID, start URL and scope are relative. The related app entry uses Railway's absolute app ID because desktop Chromium requires it for installed-app lookup. Update the related app ID if the production origin changes. The installed app opens `?page=app`, where the normal account and teacher-approval rules apply.
 
 HTTPS is required outside localhost. The native prompt is not available in every browser; see [MDN's install-prompt guidance](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/How_to/Trigger_install_prompt) and [installability requirements](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
 

@@ -125,7 +125,8 @@
   :is(a, button):is([aria-current='page'], [data-active]) {
   border-block-end-color: #f2c770;
 }
-.workspace-dawn-attendance .attendance-sections :is(a, button):focus-visible {
+.workspace-dawn-attendance .attendance-sections :is(a, button):focus-visible,
+.workspace-dawn-attendance .student-scope:has(> select:focus-visible) {
   outline-color: #f0c56a;
 }
 .course-dawn-lantern {

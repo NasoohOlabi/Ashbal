@@ -550,14 +550,16 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
     .click()
   await expect(page.getByRole('heading', { name: 'History & corrections' })).toHaveCount(0)
   await expect(page.getByText('Synthetic Student')).toBeVisible()
-  await expect(page.locator('dl')).toContainText('Group name')
-  await expect(page.locator('dl dd')).toHaveText(['Synthetic Student', 'Synthetic Group'])
+  await expect(page.locator('.student-welcome p')).toHaveText('Group Synthetic Group')
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 })
-    const fields = await page
-      .locator('dl > div')
-      .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top))
-    expect(new Set(fields).size).toBe(1)
+    const welcome = page.locator('.student-welcome')
+    await expect(welcome.locator('h1')).toContainText('Welcome, Synthetic Student')
+    expect(
+      await welcome
+        .locator('h1, p')
+        .evaluateAll((fields) => fields.every((el) => el.scrollWidth <= el.clientWidth)),
+    ).toBe(true)
     expect(
       await page.locator('table').evaluate((table) => table.scrollWidth <= table.clientWidth),
     ).toBe(true)
@@ -565,11 +567,13 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   }
   await expect(page.locator('.student-counts strong')).toHaveText(['1', '0', '1'])
   await expect(page.getByText('No attendance recorded today.')).toBeVisible()
-  const details = page.locator('.student-calendar-details')
-  await expect(details.locator('time')).toHaveAttribute('datetime', '2026-11-14')
-  await expect(details).toContainText('Excused')
-  await page.locator('button time[datetime="2026-11-12"]').click()
-  await expect(details).toContainText('Present')
+  const calendar = page.locator('.student-calendar-grid')
+  await expect(
+    calendar.locator('time[datetime="2026-11-14"] + span [data-status="excused"]'),
+  ).toBeVisible()
+  await expect(
+    calendar.locator('time[datetime="2026-11-12"] + span [data-status="present"]'),
+  ).toBeVisible()
   await expect(page.locator('.profile-trigger img')).toBeVisible()
   await expect
     .poll(() =>
@@ -723,10 +727,13 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await checkPoints(true)
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 })
-    const fields = await page
-      .locator('dl > div')
-      .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top))
-    expect(new Set(fields).size).toBe(1)
+    const welcome = page.locator('.student-welcome')
+    await expect(welcome.locator('h1')).toContainText('أهلًا يا Synthetic Student')
+    expect(
+      await welcome
+        .locator('h1, p')
+        .evaluateAll((fields) => fields.every((el) => el.scrollWidth <= el.clientWidth)),
+    ).toBe(true)
   }
   await expect(
     page.locator('.student-calendar-legend').getByText('حاضر', { exact: true }),
@@ -744,8 +751,8 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await page.evaluate(() => localStorage.setItem('halaqa-language-preference', 'en'))
   await page.goto(`${origin}/?page=app`)
   await expect(page.locator('.workspace-course-name')).toHaveText('Synthetic course')
-  await expect(page.locator('button time[datetime="2026-11-12"]')).toBeVisible()
-  await expect(page.locator('button time[datetime="2026-11-14"]')).toHaveCount(0)
+  await expect(calendar.locator('time[datetime="2026-11-12"]')).toBeVisible()
+  await expect(calendar.locator('time[datetime="2026-11-14"]')).toHaveCount(0)
   await studentNav.getByRole('button', { name: 'My points' }).click()
   await expect(page.locator('.student-total strong')).toHaveText('0')
   for (const name of ['Homework', 'Manual points', 'Awqaf assessment', 'Pages']) {
@@ -771,11 +778,11 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await page.getByLabel(/Change course/).click()
   await expect(page.getByRole('button', { name: 'All courses' })).toHaveCount(0)
   await page.getByRole('button', { name: previous.name, exact: true }).click()
-  await expect(page.locator('button time[datetime="2026-11-14"]')).toBeVisible()
+  await expect(calendar.locator('time[datetime="2026-11-14"]')).toBeVisible()
   denied = true
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.locator('button time[datetime="2026-11-12"]')).toHaveCount(0)
+  await expect(calendar.locator('time[datetime="2026-11-12"]')).toHaveCount(0)
   await expect(page.getByText('Synthetic Student')).toHaveCount(0)
   expect(paths.filter((path) => path === '/api/student/attendance').length).toBeGreaterThanOrEqual(
     2,

@@ -465,9 +465,18 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
         .unwrap()["summary"]["homework"],
         8
     );
-    let standings = |metric: &str| format!("course={course}&metric={metric}");
+    for params in [
+        format!("course={course}"),
+        format!("course={course}&group={group}&metric=homework"),
+    ] {
+        assert!(matches!(
+            super::standings::read(&tx, &pupil, &params).await,
+            Err(crate::writes::Error::Forbidden)
+        ));
+    }
+    let standings = |metric: &str| format!("course={course}&group={group}&metric={metric}");
     assert_eq!(
-        super::standings::read(&tx, &pupil, &standings("homework"))
+        super::standings::read(&tx, &staff, &standings("homework"))
             .await
             .unwrap()["rows"][0]["score"],
         0
@@ -586,12 +595,12 @@ async fn publication_reports_reviews_and_standings_reconcile_in_postgres() {
     .unwrap();
     assert_eq!(decisions["results"][0]["outcome"]["status"], "conflict");
     assert_eq!(decisions["results"][1]["outcome"]["status"], "ok");
-    let standings = super::standings::read(&tx, &pupil, &standings("homework"))
+    let standings = super::standings::read(&tx, &staff, &standings("homework"))
         .await
         .unwrap();
     assert_eq!(
         standings["rows"],
-        json!([{"name":"Synthetic Pupil","isSelf":true,"score":8,"rank":1}])
+        json!([{"name":"Synthetic Pupil","isSelf":false,"score":8,"rank":1}])
     );
     let row = crate::api::points_records::course_tally(&tx, &course)
         .await

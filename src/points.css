@@ -58,6 +58,17 @@
     grid-template-columns: 1fr;
   }
 }
+.points .student-scope-row:not(:has(> .student-scope)) {
+  display: contents;
+}
+@media (max-width: 360px) {
+  .points .student-scope-row:has(> .student-scope) > .workspace-sections {
+    gap: 0;
+  }
+  .points .student-scope-row:has(> .student-scope) > .workspace-sections button {
+    padding-inline: 0.125rem;
+  }
+}
 .points:has(.points-pages) {
   container: points / inline-size;
 }

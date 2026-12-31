@@ -11,19 +11,10 @@ import { StudentAttendanceCalendar } from './StudentAttendanceCalendar'
 import { TableHeader } from './DataTable'
 import type { useAttendanceHistory } from './useAttendanceHistory'
 import { StudentPoints } from './StudentPoints'
-import {
-  CalendarDays,
-  CircleCheck,
-  CircleMinus,
-  CircleX,
-  GraduationCap,
-  RefreshCw,
-  Users,
-} from 'lucide-react'
+import { CalendarDays, CircleCheck, CircleMinus, CircleX } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import type { Profile } from './ProfileMenu'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
-import { WorkspacePageHeader } from './WorkspacePageHeader'
 import { studentAttendanceReplica } from './roleReplica'
 import type { CachedAccess } from './offlineAccess'
 import { useRoleReplica } from './useRoleReplica'
@@ -165,51 +156,26 @@ export function StudentAttendance({
         ) : (
           !points && (
             <>
-              <WorkspacePageHeader
-                title={ar ? 'حضوري' : 'My attendance'}
-                actions={
-                  <button
-                    className="icon-button"
-                    aria-label={t('Refresh')}
-                    title={t('Refresh')}
-                    onClick={() => {
-                      cached?.reconnect()
-                      if (active) homeworkCourses.retry()
-                      void refresh()
-                    }}
-                  >
-                    <RefreshCw size={20} strokeWidth={1.6} aria-hidden="true" focusable="false" />
-                  </button>
-                }
-              />
-              {!disabled && homeworkCourses.error != null && (
-                <p role="alert">
-                  {ar
-                    ? 'تعذّر تحميل الواجبات. اضغط على زر التحديث للمحاولة مجددًا.'
-                    : 'Could not load homework. Select Refresh to try again.'}
-                </p>
-              )}
               {data && (
-                <dl className="student-identity grid grid-cols-2 gap-2 break-words">
-                  <div>
-                    <dt>
-                      <GraduationCap size={19} aria-hidden="true" />
-                      {ar ? 'الطالب' : 'Student'}
-                    </dt>
-                    <dd>
-                      <bdi>{studentDisplayName(data.student)}</bdi>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>
-                      <Users size={18} aria-hidden="true" />
-                      {ar ? 'اسم المجموعة' : 'Group name'}
-                    </dt>
-                    <dd>
-                      <bdi>{data.student.groupName || '—'}</bdi>
-                    </dd>
-                  </div>
-                </dl>
+                <header className="student-welcome">
+                  <h1>
+                    <span className="sr-only">{ar ? 'حضوري' : 'My attendance'} — </span>
+                    {ar ? 'أهلًا يا' : 'Welcome,'} <bdi>{studentDisplayName(data.student)}</bdi>
+                  </h1>
+                  {data.student.groupName && (
+                    <p>
+                      {ar ? 'مجموعة' : 'Group'} <bdi>{data.student.groupName}</bdi>
+                    </p>
+                  )}
+                </header>
+              )}
+              {!disabled && homeworkCourses.error != null && (
+                <div role="alert" className="student-retry">
+                  {ar ? 'تعذّر تحميل الواجبات.' : 'Could not load homework.'}
+                  <button className="secondary" onClick={homeworkCourses.retry}>
+                    {ar ? 'حاول مرة أخرى' : 'Try again'}
+                  </button>
+                </div>
               )}
               {!disabled && (data || homeworkCourses.data) && (
                 <StudentOverview
@@ -221,28 +187,33 @@ export function StudentAttendance({
                   offline={!!cached}
                 />
               )}
-              {cached?.offline && <p role="status">{ar ? 'غير متصل' : 'Offline'}</p>}
-              {loading && !data && !cached?.offline && (
-                <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
-              )}
-              {(cached?.offline || error) && !data && (
-                <p role="status">
-                  {ar ? 'أعد الاتصال لعرض سجل الحضور.' : 'Connect to load your attendance.'}
-                </p>
-              )}
-              {error && data && !cached?.offline && (
-                <p role="status">
-                  {ar
-                    ? 'نعرض سجل الحضور المحفوظ على هذا الجهاز.'
-                    : 'Showing attendance saved on this device.'}
-                </p>
+              {(cached?.offline || error) && (
+                <div className="student-retry">
+                  <p role="status">
+                    {cached?.offline
+                      ? ar
+                        ? 'غير متصل'
+                        : 'Offline'
+                      : ar
+                        ? 'نعرض سجل الحضور المحفوظ على هذا الجهاز.'
+                        : 'Showing attendance saved on this device.'}
+                  </p>
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      cached?.reconnect()
+                      void refresh()
+                    }}
+                  >
+                    {ar ? 'حاول مرة أخرى' : 'Try again'}
+                  </button>
+                </div>
               )}
               {data && (
                 <AttendanceHistory
                   key={courseId}
                   attendance={attendance}
                   studentId={data.student.studentId}
-                  courseName={course.name}
                 />
               )}
             </>
@@ -271,7 +242,6 @@ export function AttendanceHistory(
     | {
         attendance: FamilyHistory['attendance']
         studentId: string
-        courseName: string
       },
 ) {
   const { attendance } = props
@@ -313,7 +283,6 @@ export function AttendanceHistory(
             excusedLabel={excusedLabel}
             records={attendance.map((item) => ({
               value: { ...item, kind: 'attendance', studentId: props.studentId },
-              courseName: item.course ?? props.courseName,
             }))}
           />
         ) : (

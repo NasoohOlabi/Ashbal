@@ -67,6 +67,7 @@ export default defineConfig({
         '**/student-names.spec.ts',
         '**/role-replica.spec.ts',
         '**/roles.spec.ts',
+        '**/table-pages.spec.ts',
         '**/summary.spec.ts',
         '**/staff-settings-sync.spec.ts',
         '**/teacher-student-scope.spec.ts',

@@ -4,11 +4,11 @@ The review drafts use the user-supplied `wartaq-svg-assets.zip` and the referenc
 
 ## Selected
 
-`public/brand/ashbal/` contains the arch, pattern tile, Quran book, corner ornament and hero illustration. [Site profiles](masjid-customization.md) supply the marks and icons. The course name is rendered as text alongside the supplied Al Bouty mosque calligraphy. The calligraphy PNG variants use dark olive and gold on light surfaces and white and gold on dark surfaces. The same calligraphy is used on its own for compact workspace navigation and the app icon.
+`public/brand/ashbal/` contains the arch, pattern tile, Quran book, corner ornament and hero illustration. [Site profiles](masjid-customization.md) supply the marks and icons. Al-Bouti displays the supplied gold crescent, arch and Arabic calligraphy on an ivory seal in both themes. The course name stays separate so it can switch between full and compact labels. The original JPEG is archived at `sites/al-bouti/original.jpg` and excluded from the web bundle. The 512px seal frames a 1280px square starting at (106, 310) in the original, with a gold rim.
 
 The scoped tokens in `src/brand/index.css` use ivory for light surfaces, olive for text and navigation, and gold for accents. The dark theme uses warm charcoal with pale gold for primary actions. Attendance marks retain their separate status colors.
 
-The favicon, Apple touch icon and PWA icons use the white-and-gold mark on dark olive. Regenerate them with `node scripts/render-pwa-icons.mjs al-bouti` using the checked-in mark and Playwright Chromium. The maskable icon leaves space for circular cropping.
+The Apple touch and PWA icons use the seal in `512.png`. The maskable icon leaves room for cropping. Browser tabs use the simplified arch and crescents in `compact.svg` so fine lettering does not blur at 16px. Regenerate the derived files with `node scripts/render-pwa-icons.mjs al-bouti` and Playwright Chromium.
 
 ## Type
 
