@@ -374,17 +374,16 @@ for (const language of ['en', 'ar']) {
       await expect(counts.locator('strong')).toHaveText(['0', '0', '1'])
       await expect(counts.locator('[data-status="present"] strong')).toHaveText('0')
       await expect(excused).toContainText(ar ? 'غياب مبرر' : 'excused')
-      await expect(page.locator('.student-calendar-grid button')).toHaveAccessibleName(
-        ar ? /غياب مبرر/ : /Excused/,
-      )
+      const markedDay = page.locator('.student-calendar-grid td').filter({
+        has: page.locator('time[datetime="2026-12-30"]'),
+      })
+      await expect(markedDay).toHaveAccessibleName(ar ? /غياب مبرر/ : /Excused/)
       if (!offline) await capture('positive-excused')
-      const details = page.locator('.student-calendar-details')
-      await expect(details).toContainText(ar ? 'غياب مبرر' : 'Excused')
       if (!offline) {
-        await details.evaluate((element) => {
+        await legend.evaluate((element) => {
           element.scrollIntoView({ block: 'center' })
         })
-        await capture('excused-day')
+        await capture('calendar-legend')
       }
     },
   )
