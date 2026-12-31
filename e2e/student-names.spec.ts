@@ -647,3 +647,77 @@ for (const flow of ['add', 'edit', 'course', 'invitation', 'teacher'] as const) 
     expect(writes).toBe(1)
   })
 }
+
+for (const language of ['en', 'ar'] as const) {
+  test(`administrators review possible duplicates in the roster (${language}) @landscape`, async ({
+    page,
+  }, testInfo) => {
+    await page.addInitScript(
+      (language) => localStorage.setItem('halaqa-language-preference', language),
+      language,
+    )
+    const { students } = await mockSyntheticNotebook(page, {
+      seedDefaultCourse: false,
+      names: [
+        'نور المثال',
+        'عبد النور التجريبي',
+        'نور المثال',
+        'عبدالنور التجريبي',
+        'فريد المثال',
+        'فريد المثال',
+      ],
+    })
+    students[5].active = false
+    await page.goto('/?page=app&tab=roster')
+    const rows = page.locator('.roster-table tbody tr')
+    await expect(rows).toHaveCount(5)
+    const capture = async (name: string) => {
+      await testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' })
+    }
+    const status = page.getByRole('combobox', {
+      name: language === 'ar' ? 'حالة الطلاب' : 'Student status',
+    })
+    await status.selectOption('duplicates')
+    await expect(rows).toHaveCount(4)
+    await expect(page.locator('.roster-count strong')).toHaveText('4')
+    await expect(rows).toHaveText([
+      /نور المثال/,
+      /نور المثال/,
+      /عبد النور التجريبي/,
+      /عبدالنور التجريبي/,
+    ])
+    await expect(rows.nth(0)).toContainText('100.0%')
+    await expect(rows.nth(1)).toContainText('0.0%')
+    await capture('roster')
+    await rows.last().scrollIntoViewIfNeeded()
+    await capture('records')
+    for (const [row, index] of [
+      [0, 0],
+      [1, 2],
+    ]) {
+      await rows.nth(row).locator('.roster-student-name button').click()
+      await expect(page).toHaveURL(new RegExp(`student=${students[index].studentId}`))
+      await page.goBack()
+      await expect(status).toHaveValue('duplicates')
+    }
+    await status.selectOption('active')
+    await expect(rows).toHaveCount(5)
+    await page.context().setOffline(true)
+    await status.selectOption('duplicates')
+    await expect(rows).toHaveCount(4)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+  })
+}
+
+test('teachers ignore the possible duplicates filter in a shared URL', async ({ page }) => {
+  await mockSyntheticNotebook(page, {
+    role: 'teacher',
+    seedDefaultCourse: false,
+    names: ['Sample One', 'Sample One', 'Sample Two'],
+  })
+  await page.goto('/?page=app&tab=roster&rosterStudentStatus=duplicates')
+  await expect(page.locator('.roster-table tbody tr')).toHaveCount(3)
+  await expect(page.locator('option[value="duplicates"]')).toHaveCount(0)
+})

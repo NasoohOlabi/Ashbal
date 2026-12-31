@@ -62,6 +62,7 @@ export const rosterGroupViewSchema = z.enum([
 ])
 export const rosterTeacherViewSchema = z.enum(['list', 'new', 'edit', 'remove'])
 export const studentStatusSchema = z.enum(['active', 'inactive', 'all'])
+export const rosterStudentStatusSchema = z.enum([...studentStatusSchema.options, 'duplicates'])
 export const studentScopeSchema = z.enum(['all', 'inactive'])
 export const studentModeSchema = z.enum(['all', 'groups', 'books'])
 export const attendanceRecordsSchema = z.enum(['all', 'with', 'without'])
@@ -289,7 +290,7 @@ export type NotebookRoute = {
   readonly student?: string
   readonly studentScope?: StudentScope
   readonly rosterView?: RosterView
-  readonly rosterStudentStatus?: StudentStatus
+  readonly rosterStudentStatus?: z.infer<typeof rosterStudentStatusSchema>
   readonly all?: boolean
   readonly attendanceRecords?: AttendanceRecordsFilter
   readonly login?: LoginMethod
@@ -842,7 +843,7 @@ export function parseAppRoute(search: string | URLSearchParams): AppRoute {
       const studentScope = parseOptional(studentScopeSchema, query.get('studentScope'))
       const rosterView = parseNonDefault(rosterViewSchema, query.get('rosterView'), 'list')
       const rosterStudentStatus = parseNonDefault(
-        studentStatusSchema,
+        rosterStudentStatusSchema,
         query.get('rosterStudentStatus'),
         'active',
       )
@@ -1317,7 +1318,7 @@ export function routeToParams(route: AppRoute): URLSearchParams {
       setValidated(
         params,
         'rosterStudentStatus',
-        studentStatusSchema,
+        rosterStudentStatusSchema,
         route.rosterStudentStatus,
         'active',
       )
