@@ -193,7 +193,6 @@ export function StudentAttendance({
                   key={courseId}
                   attendance={attendance}
                   studentId={data.student.studentId}
-                  courseName={course.name}
                 />
               )}
             </>
@@ -222,7 +221,6 @@ export function AttendanceHistory(
     | {
         attendance: FamilyHistory['attendance']
         studentId: string
-        courseName: string
       },
 ) {
   const { attendance } = props
@@ -260,7 +258,6 @@ export function AttendanceHistory(
           <StudentAttendanceCalendar
             records={attendance.map((item) => ({
               value: { ...item, kind: 'attendance', studentId: props.studentId },
-              courseName: item.course ?? props.courseName,
             }))}
           />
         ) : (

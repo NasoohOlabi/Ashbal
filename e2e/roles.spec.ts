@@ -1,4 +1,5 @@
 import { chatFixture } from './assistantHistory'
+import { offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { clickAccountAction, openProfile } from './profileActions'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
@@ -400,6 +401,17 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
         },
       })
     }
+    if (path === '/api/student/achievements' && !denied) {
+      expect(req.method()).toBe('GET')
+      expect(new URL(req.url()).search).toBe('')
+      return route.fulfill({
+        headers,
+        json: {
+          pages: [42],
+          assessments: [{ sabr: 'First assessment', mark: '95', date: '2026-11-14' }],
+        },
+      })
+    }
     if (path === '/api/student/attendance' && !denied)
       return route.fulfill({
         headers,
@@ -465,11 +477,13 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   }
   await expect(page.locator('.student-counts strong')).toHaveText(['1', '0', '1'])
   await expect(page.getByText('No attendance recorded today.')).toBeVisible()
-  const details = page.locator('.student-calendar-details')
-  await expect(details.locator('time')).toHaveAttribute('datetime', '2026-11-14')
-  await expect(details).toContainText('Excused')
-  await page.locator('button time[datetime="2026-11-12"]').click()
-  await expect(details).toContainText('Present')
+  const calendar = page.locator('.student-calendar-grid')
+  await expect(
+    calendar.locator('time[datetime="2026-11-14"] + span [data-status="excused"]'),
+  ).toBeVisible()
+  await expect(
+    calendar.locator('time[datetime="2026-11-12"] + span [data-status="present"]'),
+  ).toBeVisible()
   await expect(page.locator('.profile-trigger img')).toBeVisible()
   await expect
     .poll(() =>
@@ -608,8 +622,13 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
     await studentNav.getByRole('button', { name: ar ? 'حضوري' : 'My attendance' }).click()
   }
   await checkPoints(false)
+  expect(paths).not.toContain('/api/student/achievements')
   await studentNav.getByRole('button', { name: 'Profile settings' }).click()
   await expect(page.getByRole('heading', { name: 'Profile settings' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'My achievements' }).locator('strong')).toHaveText([
+    '1',
+    '1',
+  ])
   await expect(studentNav.getByRole('button', { name: 'Profile settings' })).toHaveAttribute(
     'aria-current',
     'page',
@@ -647,8 +666,8 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await page.evaluate(() => localStorage.setItem('halaqa-language-preference', 'en'))
   await page.goto(`${origin}/?page=app`)
   await expect(page.locator('.workspace-course-name')).toHaveText('Synthetic course')
-  await expect(page.locator('button time[datetime="2026-11-12"]')).toBeVisible()
-  await expect(page.locator('button time[datetime="2026-11-14"]')).toHaveCount(0)
+  await expect(calendar.locator('time[datetime="2026-11-12"]')).toBeVisible()
+  await expect(calendar.locator('time[datetime="2026-11-14"]')).toHaveCount(0)
   await studentNav.getByRole('button', { name: 'My points' }).click()
   await expect(page.locator('.student-total strong')).toHaveText('0')
   for (const name of ['Homework', 'Manual points', 'Awqaf assessment', 'Pages']) {
@@ -674,11 +693,11 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await page.getByLabel(/Change course/).click()
   await expect(page.getByRole('button', { name: 'All courses' })).toHaveCount(0)
   await page.getByRole('button', { name: previous.name, exact: true }).click()
-  await expect(page.locator('button time[datetime="2026-11-14"]')).toBeVisible()
+  await expect(calendar.locator('time[datetime="2026-11-14"]')).toBeVisible()
   denied = true
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.locator('button time[datetime="2026-11-12"]')).toHaveCount(0)
+  await expect(calendar.locator('time[datetime="2026-11-12"]')).toHaveCount(0)
   await expect(page.getByText('Synthetic Student')).toHaveCount(0)
   expect(paths.filter((path) => path === '/api/student/attendance').length).toBeGreaterThanOrEqual(
     2,
@@ -687,6 +706,7 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
     new Set([
       '/api/me',
       '/api/points/records',
+      '/api/student/achievements',
       '/api/student/attendance',
       '/api/device-accounts',
       '/api/homework/mine',
@@ -1572,6 +1592,108 @@ for (const language of ['en', 'ar']) {
       fail = false
       await page.getByRole('button', { name: ar ? 'تحديث' : 'Refresh', exact: true }).click()
       await expect(cards).toHaveCount(3)
+    },
+  )
+}
+for (const language of ['en', 'ar']) {
+  test(
+    'student lifetime achievements in ' + language,
+    { tag: ['@landscape', '@offline'] },
+    async ({ page }, info) => {
+      await mockAuth(page, studentUserId)
+      await page.addInitScript(
+        (lang) => localStorage.setItem('halaqa-language-preference', lang),
+        language,
+      )
+      await page.route('**/api/me', (r) =>
+        r.fulfill({
+          json: {
+            account: {
+              invitationProfile: {
+                verifiedPhone: '+12025550101',
+                phone: null,
+                requiresSetup: false,
+                hasPassword: false,
+              },
+              role: 'student',
+              id: studentId,
+              name: 'Synthetic Student',
+              canRead: true,
+              canWrite: false,
+              expiresAt: null,
+            },
+          },
+        }),
+      )
+      await page.route('**/api/student/attendance', (route) =>
+        route.fulfill({
+          json: {
+            student: { studentId, name: 'Synthetic Student', group: '' },
+            courses: [{ id: courseId, name: 'Synthetic course', open: true, pointsEnabled: false }],
+            attendance: [],
+          },
+        }),
+      )
+      await page.route('**/api/student/achievements', (r) =>
+        r.fulfill({
+          json: {
+            pages: [1, 2, 3, 590],
+            assessments: [{ date: '2026-03-05', sabr: 'الجزء الأول', mark: '95' }],
+          },
+        }),
+      )
+      await page.goto('/?page=app&view=profile')
+      await expect(page.locator('#profile-appearance-title')).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      const shot = async (label: string) =>
+        page.screenshot({
+          path: `.artifacts/verification/achievements/${label}-${info.project.name}-${language}.png`,
+          scale: 'css',
+        })
+      const region = page.locator('.achievements')
+      const buttons = region.getByRole('button')
+      await expect(buttons).toHaveCount(2)
+      await shot('after')
+      await page
+        .locator('#profile-appearance-title')
+        .evaluate((el) =>
+          el.closest('form')?.nextElementSibling?.scrollIntoView({ block: 'center' }),
+        )
+      await shot('card')
+      await expect(buttons.first()).toContainText(language === 'ar' ? '٤' : '4')
+      await buttons.first().locator('svg').first().click()
+      await expect(region.getByRole('listitem')).toHaveCount(2)
+      await expect(region).toContainText(language === 'ar' ? 'من ١ إلى ٣' : '1–3')
+      await expect(region).toContainText(language === 'ar' ? '٥٩٠' : '590')
+      await region.getByRole('list').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await shot('pages')
+      await buttons.last().focus()
+      await page.keyboard.press('Enter')
+      await expect(region.getByRole('list')).toContainText('95')
+      await region.getByRole('list').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await shot('awqaf')
+      if (await offlineCheckpoint(page, 'signed-in')) {
+        await page.reload()
+        await expect(page.getByRole('main').getByRole('status')).toContainText(
+          language === 'ar' ? 'لفتح هذه الصفحة' : 'to open this page',
+        )
+        await expect(region).toHaveCount(0)
+        await reconnect(page)
+        await expect(buttons).toHaveCount(2)
+        await buttons.last().click()
+        await expect(region.getByRole('list')).toContainText('95')
+      }
+      await buttons.last().click({ position: { x: 6, y: 6 } })
+      await expect(region.getByRole('list')).toHaveCount(0)
+      await page.route('**/api/student/achievements', (r) =>
+        r.fulfill({ json: { pages: [], assessments: [] } }),
+      )
+      await page.reload()
+      await expect(region.locator('strong')).toHaveCount(2)
+      await expect(buttons).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
     },
   )
 }

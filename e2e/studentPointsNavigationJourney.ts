@@ -35,6 +35,9 @@ async function mockStudentPoints(
     language,
   )
   await page.route('**/api/me', (route) => route.fulfill({ json: { account: student } }))
+  await page.route('**/api/student/achievements', (route) =>
+    route.fulfill({ json: { pages: [1, 2], assessments: [] } }),
+  )
   const courses = [enabled, disabled, { ...unenrolledCourse, name: 'Unenrolled course' }]
   let attendanceReads = 0
   await page.route('**/api/student/attendance', async (route) => {

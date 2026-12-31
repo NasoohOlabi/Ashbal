@@ -682,18 +682,19 @@ for (const language of ['en', 'ar']) {
         route.fulfill({ json: { accounts: [] } }),
       )
       await page.goto('/?page=app')
-      const selected = page.locator('.student-calendar-details time')
       const oldest = attendance[0].date
       const latest = attendance[attendance.length - 1].date
-      await expect(selected).toHaveAttribute('datetime', latest)
+      const calendar = page.locator('.student-calendar-grid')
+      const latestDay = calendar.locator(`time[datetime="${latest}"]`)
+      await expect(latestDay).toBeVisible()
       await expect.poll(() => storedReplicas(page)).toContain(oldest)
       await page.evaluate(() => navigator.serviceWorker.ready)
       online = false
       await context.setOffline(true)
       await page.reload()
-      await expect(selected).toHaveAttribute('datetime', latest)
+      await expect(latestDay).toBeVisible()
       const months = page.locator('.student-calendar-month button')
-      const days = page.locator('.student-calendar-grid time')
+      const days = calendar.locator('time')
       await expect(months.last()).toBeDisabled()
       const dates = attendance.map((item) => item.date)
       for (const month of new Set(dates.map((day) => day.slice(0, 7)).reverse())) {
@@ -705,11 +706,13 @@ for (const language of ['en', 'ar']) {
           .toEqual(dates.filter((day) => day.startsWith(month)))
       }
       await expect(months.first()).toBeDisabled()
-      await days.first().click()
-      await expect(selected).toHaveAttribute('datetime', oldest)
-      await expect(page.locator('.student-calendar-details [data-status="excused"]')).toBeVisible()
+      const oldestDay = calendar
+        .getByRole('cell')
+        .filter({ has: page.locator(`time[datetime="${oldest}"]`) })
+      await expect(oldestDay.locator('[data-status="excused"]')).toBeVisible()
+      await expect(page.locator('.student-calendar-details')).toHaveCount(0)
       await page.reload()
-      await expect(selected).toHaveAttribute('datetime', latest)
+      await expect(latestDay).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       )

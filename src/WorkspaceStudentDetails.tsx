@@ -589,6 +589,7 @@ export function StudentDetails({
                 records={detailRecords}
                 courses={courses}
                 memberships={memberships}
+                showDayDetails
                 onEdit={
                   canEditAttendance && student.active && !student.deleted
                     ? (value, status) => save([{ ...value, status }])

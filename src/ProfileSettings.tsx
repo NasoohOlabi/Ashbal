@@ -1,3 +1,4 @@
+import { StudentAchievements } from './StudentAchievements'
 import { WorkspaceBackButton } from './WorkspaceBackButton'
 import { useEffect, useRef, useState } from 'react'
 import { Camera, ImagePlus, Pencil, Trash2, UserRound } from 'lucide-react'
@@ -29,11 +30,13 @@ async function decodeCurrentPhoto(url: string, signal: AbortSignal) {
 export function ProfileSettings({
   profile,
   signOut,
+  studentUserId,
   offline = false,
   ...audience
 }: WorkspaceAudience & {
   profile: Profile
   signOut: () => void
+  studentUserId?: string
   offline?: boolean
 }) {
   const { workspaceRole: role } = audience
@@ -262,6 +265,9 @@ export function ProfileSettings({
           {busy || preparing ? t('Please wait…') : t('Save changes')}
         </button>
       </form>
+      {studentUserId && (
+        <StudentAchievements key={studentUserId} userId={studentUserId} offline={offline} />
+      )}
       {profile.invitation && profile.updateInvitation && (
         <InvitationProfileForm invitation={profile.invitation} update={profile.updateInvitation} />
       )}

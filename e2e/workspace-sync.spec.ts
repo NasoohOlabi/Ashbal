@@ -115,8 +115,11 @@ test(
       await teacher.reload()
       await expect(mark).toHaveAttribute('aria-pressed', 'true')
       await staff.setOffline(false)
-      const details = student.locator('.student-calendar-details')
-      const present = details.locator('[data-status="present"]')
+      const day = student
+        .locator('.student-calendar-grid')
+        .getByRole('cell')
+        .filter({ has: student.locator('time[datetime="2026-11-18"]') })
+      const present = day.locator('[data-status="present"]')
       await expect(present).toBeVisible({
         timeout: 12000,
       })
@@ -191,7 +194,7 @@ test(
         await confirm.click()
         const confirmation = await submitted
         expect(confirmation.ok()).toBe(true)
-        await expect(details.locator('[data-status="excused"]')).toBeVisible({
+        await expect(day.locator('[data-status="excused"]')).toBeVisible({
           timeout: 12000,
         })
         const replay = await staff.request.post('/api/assistant', {
