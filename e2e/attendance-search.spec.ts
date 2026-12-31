@@ -88,7 +88,7 @@ for (const language of ['en', 'ar']) {
         page.viewportSize()?.width,
       )
 
-      await page.getByText(ar ? 'ملخص الدورة' : 'Course summary', { exact: true }).click()
+      await page.getByRole('button', { name: ar ? 'الملخص' : 'Summary', exact: true }).click()
       await expect(lantern).toHaveCount(0)
       await page.getByRole('button', { name: ar ? 'الجلسة' : 'Session', exact: true }).click()
       await expect(lantern).toBeVisible()
