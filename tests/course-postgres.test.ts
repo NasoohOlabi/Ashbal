@@ -117,6 +117,7 @@ integration(
         const response = await call('/api/admin/courses', subjects.admin, {
           id: courseIds[i],
           name: `Synthetic course ${i + 1}`,
+          ...(i === 0 ? { visibleToParents: false } : {}),
           open: true,
         })
         expect(response.status, await response.clone().text()).toBe(200)
@@ -130,7 +131,7 @@ integration(
           open: true,
           requiresEnrollment: true,
           pointsEnabled: true,
-          visibleToParents: true,
+          visibleToParents: i !== 0,
           attendanceMinimum: 70,
           practicalMinimum: 80,
           theoryMinimum: 80,

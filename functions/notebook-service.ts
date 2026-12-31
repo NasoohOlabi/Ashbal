@@ -143,7 +143,7 @@ async function courseBoard(
     teacher.role === 'administrator'
       ? (
           await db.query(
-            'SELECT id, COALESCE(edit_xid,0)::text AS revision, name, open, points_enabled AS "pointsEnabled", attendance_minimum AS "attendanceMinimum", practical_minimum AS "practicalMinimum", theory_minimum AS "theoryMinimum" FROM courses ORDER BY id FOR SHARE',
+            'SELECT id, COALESCE(edit_xid,0)::text AS revision, name, open, points_enabled AS "pointsEnabled", visible_to_parents AS "visibleToParents", attendance_minimum AS "attendanceMinimum", practical_minimum AS "practicalMinimum", theory_minimum AS "theoryMinimum" FROM courses ORDER BY id FOR SHARE',
           )
         ).rows
       : (
@@ -486,10 +486,11 @@ async function manage(db: PoolClient, path: string, body: unknown, subject: stri
   } else if (path === '/api/admin/courses') {
     const course = courseInputSchema.parse(body)
     await db.query(
-      `INSERT INTO courses (id, name, points_enabled) VALUES ($1, $2, COALESCE($3, true))
+      `INSERT INTO courses (id, name, points_enabled, visible_to_parents) VALUES ($1, $2, COALESCE($3, true), COALESCE($4, true))
        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name,
-           points_enabled = COALESCE($3, courses.points_enabled)`,
-      [course.id, course.name, course.pointsEnabled ?? null],
+           points_enabled = COALESCE($3, courses.points_enabled),
+           visible_to_parents = COALESCE($4, courses.visible_to_parents)`,
+      [course.id, course.name, course.pointsEnabled ?? null, course.visibleToParents ?? null],
     )
     return { saved: true }
   } else if (path === '/api/admin/courses/settings') {
