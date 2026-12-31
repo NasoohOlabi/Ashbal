@@ -365,10 +365,10 @@
   table-layout: fixed;
 }
 @media (min-width: 64.001rem) {
-  .course-students-all th:nth-child(4) {
+  .course-students-all th:nth-child(3) {
     width: 20%;
   }
-  .course-students-all :is(th, td):nth-child(n + 5),
+  .course-students-all :is(th, td):nth-child(n + 4),
   .course-students-books :is(th, td):nth-child(n + 3) {
     width: 11%;
     text-align: center;
@@ -738,7 +738,7 @@
   .summary-table thead th:first-child,
   .course-points-table thead th:nth-child(-n + 3),
   .course-students-books thead th:nth-child(-n + 2),
-  .course-students-groups thead th:nth-child(n + 2):nth-child(-n + 4) {
+  .course-students-groups thead th:nth-child(n + 2):nth-child(-n + 3) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -840,7 +840,7 @@
     padding-inline-end: 0.3rem;
   }
   .course-students-books td:nth-child(2),
-  :is(.course-points-table, .course-students-groups) td:nth-child(3) {
+  .course-points-table td:nth-child(3) {
     flex-grow: 1;
   }
   .course-students-table .course-student-check {
@@ -851,8 +851,7 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .course-students-table td:nth-child(-n + 2),
-  .course-students-groups td:nth-child(3) {
+  .course-students-table td:nth-child(-n + 2) {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
@@ -861,9 +860,7 @@
     padding-inline-start: 0.5rem;
     text-align: end;
   }
-  .course-students-groups td:nth-child(3) {
-    padding-inline: 0.375rem;
-  }
+
   .course-students-table .course-student-teacher {
     flex: 1 0 100%;
   }
@@ -876,7 +873,7 @@
     flex: 1 1 8rem;
     min-width: 0;
   }
-  .course-students-groups td:nth-child(5) {
+  .course-students-groups td:nth-child(4) {
     order: 2;
     flex: 0 0 auto;
     max-width: 50%;
@@ -933,7 +930,7 @@
   .role-students-table .role-student-edit {
     margin-inline-start: auto;
   }
-  .role-students-table td:is(:nth-child(3), :nth-child(5)),
+  .role-students-table td:nth-child(4),
   .teacher-profiles-table td:is(:nth-child(2), :nth-child(3)) {
     order: 2;
   }
@@ -942,13 +939,13 @@
     order: 3;
     font-size: 0.875rem;
   }
-  .role-students-table td:nth-child(5),
+  .role-students-table td:nth-child(4),
   .teacher-profiles-table td:first-child,
   .teacher-profiles-table td:nth-child(3),
   .student-trash-table td:nth-child(2) {
     flex-grow: 1;
   }
-  .role-students-table td:nth-child(5),
+  .role-students-table td:nth-child(4),
   .teacher-profiles-table td:is(:nth-child(2), :nth-child(3)),
   .student-trash-table td:nth-child(2) {
     color: var(--table-muted);

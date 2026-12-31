@@ -713,26 +713,18 @@ pub(crate) async fn project_attendance(
     name: &str,
     group: &str,
 ) -> Result<Value, Error> {
-    let group_name = async {
-        tx.query_one(
-                    "SELECT COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') FROM students s WHERE s.id=$1::text::uuid",
-                    &[&student],
-                ).await.map_err(Error::from)
-    };
-    let (mut attendance, row, session_dates) = tokio::try_join!(
+    let (mut attendance, session_dates) = tokio::try_join!(
         async {
             ledger::student_attendance(tx, student, name, group)
                 .await
                 .map_err(Error::Other)
         },
-        group_name,
         async {
             notebook_student::peer_session_dates(tx, student)
                 .await
                 .map_err(Error::from)
         },
     )?;
-    attendance["student"]["groupName"] = json!(row.get::<_, String>(0));
     ledger::attach_student_courses(tx, student, &mut attendance, session_dates)
         .await
         .map_err(Error::Other)?;

@@ -796,7 +796,7 @@ test('student profiles explain missing enrollment and open general information',
     await expect(materials).toContainText('2026-11-28')
     await expect(materials).not.toContainText('2026-11-27')
     await expect(profile.getByText(missingEnrollment)).toContainText('Course B')
-    await expect(level).toContainText('Assigned group')
+    await expect(level).toHaveCount(0)
     await expect(history.getByText('Course B', { exact: true })).toBeVisible()
 
     await page.goto(`${profileUrl}&course=${missingCourseId}`)
@@ -830,13 +830,13 @@ test('student profiles explain missing enrollment and open general information',
     await expect(page).toHaveURL(new RegExp(`view=student.*student=${studentId}.*course=none`))
     await expect(header.getByLabel(ar ? 'تغيير الدورة' : 'Change course')).toBeFocused()
     await expect(name).toHaveText('Synthetic Student')
-    await expect(level).toContainText('Assigned group')
+    await expect(level).toHaveCount(0)
     await history.locator('summary').click()
     await expect(history.getByText('Course B', { exact: true })).toBeVisible()
     await expect(profile.getByText(missingEnrollment)).toHaveCount(0)
     await expect(clear).toHaveCount(0)
     await page.reload()
-    await expect(level).toContainText('Assigned group')
+    await expect(level).toHaveCount(0)
   }
   await page.goto('/?page=app')
   await expect(page).toHaveURL(new RegExp(`course=${courseA}`))
@@ -985,6 +985,8 @@ test('course creation keeps retry and navigation identities separate', async ({ 
 test('course enrollment and same-day attendance stay separate', async ({ page }, testInfo) => {
   await page.clock.install()
   const { board, courses, enrollments, savedToast } = await setupCourses(page)
+  Object.assign(enrollments[0], { groupId: groupA, groupName: 'Meadow' })
+  Object.assign(enrollments[1], { groupId: groupB, groupName: 'River' })
   const coursePanel = page
     .locator('section.panel')
     .filter({ has: page.locator('.course-list-table') })
@@ -1014,15 +1016,17 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     'Actions',
   ])
   const level = row.locator('td[data-label="Group name"]')
-  await expect(row.locator('td[data-label="Group name"]')).toHaveText('Assigned group')
+  await expect(level).toHaveText('—')
   await expect(row.getByRole('img', { name: 'Active', exact: true })).toHaveCount(0)
   await expectCompactGroup(list)
   await selectCourse(page, 'Course A')
-  await expect(level).toHaveText('Assigned group')
+  await expect(level).toHaveText('Meadow')
+  await page.getByRole('combobox', { name: 'Group', exact: true }).selectOption('Meadow')
+  await expect(row).toBeVisible()
   await selectCourse(page, 'Course B')
-  await expect(level).toHaveText('Assigned group')
+  await expect(level).toHaveText('River')
   await page.reload()
-  await expect(level).toHaveText('Assigned group')
+  await expect(level).toHaveText('River')
   await mkdir('.artifacts/verification', { recursive: true })
   if (testInfo.project.name === 'chromium') {
     await page.setViewportSize({ width: 1040, height: 900 })
@@ -1066,7 +1070,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await row.getByRole('button', { name: 'Open student' }).click()
   await expect(page.getByRole('heading', { name: 'Student information' })).toBeVisible()
   const profile = page.locator('.student-detail-profile')
-  await expect(profile.locator('.student-detail-group')).toContainText('Assigned group')
+  await expect(profile.locator('.student-detail-group')).toHaveCount(0)
   await expect(profile.locator('.student-detail-name')).toHaveText('Synthetic Student')
   await expect(
     page.locator('.student-details').getByText('012 345', { exact: true }),
@@ -1081,12 +1085,12 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     .getByRole('region', { name: 'Attendance list' })
     .getByRole('row')
     .filter({ hasText: 'Synthetic Student' })
-  await expect(attendanceRow.locator('.attendance-group-pill:visible')).toHaveText('Assigned group')
+  await expect(attendanceRow.locator('.attendance-group-pill:visible')).toHaveText('River')
   await expect(attendanceRow.getByRole('button', { name: 'Synthetic Student' })).toBeVisible()
   await expectCompactGroup(page.getByRole('region', { name: 'Attendance list' }))
   await page.getByRole('button', { name: 'Attendance', exact: true }).click()
   await makeCurrent(page, 'Course A')
-  await expect(attendanceRow.locator('.attendance-group-pill:visible')).toHaveText('Assigned group')
+  await expect(attendanceRow.locator('.attendance-group-pill:visible')).toHaveText('Meadow')
   await page.getByRole('button', { name: 'Students', exact: true }).click()
   await clickAccountAction(page, 'العربية')
   const arabicList = page.getByRole('region', { name: 'قائمة الطلاب' })
@@ -1327,10 +1331,10 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await expect(page.getByRole('button', { name: 'All courses' })).toBeVisible()
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('Nw Student')
   const newRow = page.getByRole('row').filter({ hasText: 'New' })
-  await expect(newRow.locator('td').nth(2).locator('.table-pill')).toHaveText('Second group')
+  await expect(newRow.locator('.course-student-group')).not.toContainText('Second group')
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('Synthetic')
   await page.getByRole('searchbox', { name: 'Find a student' }).fill('New')
-  await expect(newRow.locator('td').nth(2).locator('.table-pill')).toHaveText('Second group')
+  await expect(newRow.locator('.course-student-group')).not.toContainText('Second group')
   await expect(newRow.getByLabel('Teacher: New Student')).toHaveCount(0)
   const membershipHeading = page.getByRole('heading', { name: /Manage students/ })
   const headingTop = () =>
@@ -1345,7 +1349,7 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
   await page.clock.fastForward(4_000)
   await expect(savedToast).toBeHidden()
   await page.reload()
-  await expect(newRow.locator('td').nth(2).locator('.table-pill')).toHaveText('Second group')
+  await expect(newRow.locator('.course-student-group')).not.toContainText('Second group')
   await newRow.getByRole('switch').click()
   await expect.poll(() => enrollments[2].active).toBe(false)
   await clickAccountAction(page, 'العربية')
@@ -1477,22 +1481,19 @@ test('course enrollment and same-day attendance stay separate', async ({ page },
     fullPage: true,
   })
   const syntheticRow = page.getByRole('row').filter({ hasText: 'Synthetic' })
-  await expect(syntheticRow.locator('td').nth(2).locator('.table-pill')).toHaveText(
-    'Assigned group',
-  )
+  await expect(syntheticRow).not.toContainText('Assigned group')
+  Object.assign(enrollments[0], { groupId: null, groupName: null })
+  await page.reload()
+  await expandMembership(page, 'Synthetic Student')
   await page.getByLabel('Course group: Synthetic Student').selectOption(groupA)
   await expect.poll(() => enrollments[0].groupId).toBe(groupA)
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course B' }), 'Manage students')
   await expect(page.getByLabel('Folder received: Synthetic Student')).not.toBeChecked()
-  await expect(syntheticRow.locator('td').nth(2).locator('.table-pill')).toHaveText(
-    'Assigned group',
-  )
+  await expect(syntheticRow).not.toContainText('Assigned group')
   await openCourseSettings(page)
   await clickRecordAction(page.getByRole('row').filter({ hasText: 'Course A' }), 'Manage students')
-  await expect(syntheticRow.locator('td').nth(2).locator('.table-pill')).toHaveText(
-    'Assigned group',
-  )
+  await expect(syntheticRow).not.toContainText('Assigned group')
   await expect(page.getByLabel('Course group: Synthetic Student')).toHaveValue(groupA)
 })
 
@@ -1885,8 +1886,8 @@ test('course roster modes focus the table and save a group across searches', asy
   const search = page.getByRole('searchbox', { name: 'Find a student' })
 
   await expect(view).toHaveValue('all')
-  await expect(level).toHaveText('Assigned group')
-  await expect(page.locator('th').filter({ hasText: /^Roster group$/ })).toHaveCount(1)
+  await expect(level).toHaveCount(0)
+  await expect(page.locator('th').filter({ hasText: /^Roster group$/ })).toHaveCount(0)
   await expect(page.locator('th').filter({ hasText: /^Roster level$/ })).toHaveCount(0)
   await expect(page.getByLabel('Course level: Synthetic Student')).toHaveCount(0)
   await expect(page.getByRole('columnheader', { name: 'Actions' })).toHaveCount(0)
@@ -1932,7 +1933,7 @@ test('course roster modes focus the table and save a group across searches', asy
   await search.fill('')
   await page.reload()
   await expect(view).toHaveValue('groups')
-  await expect(level).toHaveText('Assigned group')
+  await expect(level).toHaveCount(0)
   expect(enrollments[0]).toMatchObject({
     groupId: groupA,
     practical: 0,
@@ -1970,7 +1971,7 @@ test('course roster modes focus the table and save a group across searches', asy
   await expect(savedToast).toHaveText('Saved')
   await page.reload()
   await expect(group).toHaveValue('')
-  await expect(level).toHaveText('Assigned group')
+  await expect(level).toHaveCount(0)
 
   Object.assign(board.students[1], {
     firstName: 'LongSyntheticGivenName',
@@ -1992,8 +1993,8 @@ test('course roster modes focus the table and save a group across searches', asy
     await expect(addStudent).toHaveText('')
     await expect(addStudent.locator('svg')).toBeVisible()
     await expect(addStudent).toBeEnabled()
-    for (const width of testInfo.project.name === 'mobile' ? [320, 390, 430] : [1440]) {
-      await page.setViewportSize({ width, height: 844 })
+    for (const width of testInfo.project.name === 'mobile' ? [320, 390, 430, 800] : [1440]) {
+      await page.setViewportSize({ width, height: width === 800 ? 360 : 844 })
       await expect
         .poll(async () => {
           const [addBox, searchBox] = await Promise.all([
@@ -2027,7 +2028,7 @@ test('course roster modes focus the table and save a group across searches', asy
           clientWidth: element.clientWidth,
         }))
         expect(scrollWidth, `${language} ${width} ${mode}`).toBeLessThanOrEqual(clientWidth + 1)
-        const firstRowFields = mode === 'books' ? 2 : 3
+        const firstRowFields = 2
         for (const row of await table.locator('tbody tr').all()) {
           if (width !== 1440 && mode === 'all') {
             const expand = row.locator('.membership-expand')
@@ -2059,14 +2060,14 @@ test('course roster modes focus the table and save a group across searches', asy
             const identityBottom = Math.max(...tops.slice(0, firstRowFields))
             expect(tops.slice(firstRowFields).every((top) => top > identityBottom)).toBe(true)
             if (mode === 'groups') {
-              expect(Math.abs(fields[4].center - fields[3].center)).toBeLessThanOrEqual(2)
+              expect(Math.abs(fields[3].center - fields[2].center)).toBeLessThanOrEqual(2)
             } else {
               expect(new Set(tops.slice(2)).size).toBe(1)
             }
             expect(fields.every((field) => field.fits)).toBe(true)
           }
         }
-        if (width === 320 || width === 1440)
+        if (width === 320 || width === 800 || width === 1440)
           await page.screenshot({
             path: `.artifacts/verification/course-student-${mode}-${width}-${language}.png`,
           })
@@ -2492,9 +2493,7 @@ test('administrator no-course Students includes the complete inactive register',
   await page.getByLabel('Find a student').fill('Historical')
   await expect(rows).toHaveCount(2)
   await page.getByLabel('Find a student').fill('')
-  await page.getByRole('combobox', { name: 'Group', exact: true }).selectOption('History')
-  await expect(rows).toHaveCount(1)
-  await page.getByRole('combobox', { name: 'Group', exact: true }).selectOption('')
+  await expect(page.getByRole('combobox', { name: 'Group', exact: true })).toHaveCount(0)
   await page.reload()
   await expect(rows).toHaveCount(3)
   await selectCourse(page, 'Synthetic Course')

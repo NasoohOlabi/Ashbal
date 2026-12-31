@@ -240,20 +240,10 @@ for (const language of ['en', 'ar']) {
     await save.click()
     await expect(page.getByRole('heading', { name: 'Renamed Group', exact: true })).toBeVisible()
     expect(enrollments[0].groupId).toBeNull()
-    await page.getByRole('button', { name: label('Move student', 'نقل طالب'), exact: true }).click()
-    const scope = page.getByRole('combobox', { name: label('Assignment', 'التعيين'), exact: true })
-    await scope.selectOption('roster')
-    await expect(scope).toHaveValue('roster')
-    await page
-      .getByRole('searchbox', { name: label('Find a student', 'ابحث عن طالب') })
-      .fill('Synthetic')
-    await page
-      .getByRole('combobox', { name: label('Student', 'الطالب'), exact: true })
-      .selectOption(student.studentId)
-    await destination.selectOption(otherGroupId)
-    await save.click()
-    await expect.poll(() => permanentMove).toBe(true)
-    await expect(page.getByRole('heading', { name: 'Renamed Group', exact: true })).toBeVisible()
+    await expect(
+      page.getByRole('combobox', { name: label('Assignment', 'التعيين'), exact: true }),
+    ).toHaveCount(0)
+    expect(permanentMove).toBe(false)
     await page
       .getByRole('button', { name: label('Remove group', 'حذف المجموعة'), exact: true })
       .click()

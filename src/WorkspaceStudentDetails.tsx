@@ -286,11 +286,6 @@ export function StudentDetails({
             <strong className="student-detail-name">
               <bdi>{studentDisplayName(student)}</bdi>
             </strong>
-            {student.groupName && (
-              <bdi className="student-detail-group" title={student.groupName}>
-                {student.groupName}
-              </bdi>
-            )}
             {student.whatsapp && <PhoneNumber value={student.whatsapp} part="whatsapp" />}
           </div>
           {fatherName && (

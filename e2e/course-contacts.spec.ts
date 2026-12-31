@@ -34,7 +34,7 @@ test(
       kind: 'student',
       studentId: `20000000-0000-4000-8000-00000000000${i + 1}`,
       group: 'Retired roster value',
-      groupName: i === 0 ? 'Blue group' : '',
+      groupName: 'Legacy group',
       firstName: student.firstName ?? student.name.split(' ')[0],
       lastName: student.lastName ?? student.name.split(' ').slice(1).join(' '),
     }))
@@ -42,6 +42,8 @@ test(
       id: `40000000-0000-4000-8000-00000000000${i + 1}`,
       courseId: i === 5 ? other : course,
       studentId: student.studentId,
+      groupId: i === 0 ? crypto.randomUUID() : null,
+      groupName: i === 0 ? 'Blue group' : null,
       level: 'Retired enrollment value',
       active: i !== 3,
       practical: null,

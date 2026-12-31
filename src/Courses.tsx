@@ -987,11 +987,6 @@ export function Courses({
       value: (s) => studentNameColumns(s).last,
     },
     {
-      id: 'groupName',
-      label: ar ? 'مجموعة سجل الطلاب' : 'Roster group',
-      value: (s) => s.groupName ?? '',
-    },
-    {
       id: 'courseGroup',
       label: ar ? 'مجموعة الدورة' : 'Course group',
       value: (s) => {
@@ -1817,28 +1812,17 @@ export function Courses({
                             ) : (
                               studentLink
                             )}
+                            <span className="membership-compact membership-group-summary">
+                              {query.studentMode === 'all' &&
+                                entry?.active &&
+                                (groupId
+                                  ? (courseGroupsById.get(groupId) ?? entry.groupName)
+                                  : noGroup)}
+                            </span>
                           </td>
                           <td dir="auto" data-label={ar ? 'اسم العائلة' : 'Last name'}>
                             {studentNameColumns(student).last || '—'}
                           </td>
-                          {query.studentMode !== 'books' && (
-                            <td data-label={ar ? 'مجموعة سجل الطلاب' : 'Roster group'}>
-                              <bdi className={student.groupName ? 'table-pill' : undefined}>
-                                {student.groupName || '—'}
-                              </bdi>
-                              {query.studentMode === 'all' && entry?.active && (
-                                <span className="membership-compact">
-                                  {' '}
-                                  ·{' '}
-                                  <bdi>
-                                    {groupId
-                                      ? (courseGroupsById.get(groupId) ?? entry.groupName ?? '—')
-                                      : noGroup}
-                                  </bdi>
-                                </span>
-                              )}
-                            </td>
-                          )}
                           {query.studentMode !== 'books' && (
                             <td
                               className="course-student-group"

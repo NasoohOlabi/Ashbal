@@ -192,14 +192,14 @@ test('focused reports filter saved scores and export projected daily attendance'
   })
   const input = {
     course,
-    entries: [first, second, foreign],
+    entries: [{ ...first, groupName: 'Blue group' }, second, foreign],
     students: [
       {
         studentId: first.studentId,
         name: 'First',
         firstName: 'First',
         lastName: '',
-        groupName: 'Blue group',
+        groupName: 'Legacy',
         whatsapp: 'private contact',
         location: 'private location',
         birthYear: 2000,

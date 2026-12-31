@@ -71,7 +71,6 @@ const studentRow = z.object({
   id: z.uuid(),
   name: z.string(),
   group_name: z.string(),
-  assigned_group_name: z.string().optional(),
   active: z.boolean(),
 })
 const eventRow = z.object({
@@ -183,7 +182,7 @@ async function snapshot(
     .parse(
       (
         await db.query(
-          `SELECT s.id, s.name, s.group_name, s.active, s.first_name, s.last_name, s.whatsapp, s.location, s.birth_year, ${selectStudentContactPhones('s.')}, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name FROM students s WHERE ${scope} ORDER BY s.name, s.id FOR SHARE`,
+          `SELECT s.id, s.name, s.group_name, s.active, s.first_name, s.last_name, s.whatsapp, s.location, s.birth_year, ${selectStudentContactPhones('s.')} FROM students s WHERE ${scope} ORDER BY s.name, s.id FOR SHARE`,
           values,
         )
       ).rows,
@@ -193,7 +192,7 @@ async function snapshot(
       studentId: s.id,
       name: s.name,
       group: s.group_name,
-      groupName: s.assigned_group_name,
+      groupName: '',
       active: s.active,
       firstName: s.first_name ?? s.name,
       lastName: s.last_name ?? '',
@@ -289,7 +288,7 @@ async function adminBoard(db: PoolClient) {
   ).rows
   const students = (
     await db.query(
-      `SELECT id AS "studentId", COALESCE(edit_xid,0)::text AS revision, name, COALESCE(first_name, name) AS "firstName", COALESCE(last_name, '') AS "lastName", group_name AS "group", COALESCE((SELECT g.name FROM groups g WHERE g.id=students.group_id), '') AS "groupName", active, teacher_id AS "teacherId", whatsapp, location, birth_year AS "birthYear", ${selectStudentContactPhones()} FROM students ORDER BY name, id`,
+      `SELECT id AS "studentId", COALESCE(edit_xid,0)::text AS revision, name, COALESCE(first_name, name) AS "firstName", COALESCE(last_name, '') AS "lastName", group_name AS "group", '' AS "groupName", active, teacher_id AS "teacherId", whatsapp, location, birth_year AS "birthYear", ${selectStudentContactPhones()} FROM students ORDER BY name, id`,
     )
   ).rows
   const board = neonAdminBoardSchema.parse({ accounts, teachers, students })
@@ -914,7 +913,6 @@ async function studentAttendance(
       studentId: student.id,
       name: student.name,
       group: student.group_name,
-      groupName: student.assigned_group_name,
     },
     attendance,
   })
@@ -1160,7 +1158,7 @@ export function createHandler(
         if (account.role === 'student') {
           if (!account.student_id) throw new HttpError(403)
           const result = await db.query(
-            `SELECT s.id, s.name, s.group_name, s.active, COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),'') AS assigned_group_name FROM students s WHERE s.id = $1 AND s.deleted_at IS NULL FOR SHARE`,
+            `SELECT s.id, s.name, s.group_name, s.active FROM students s WHERE s.id = $1 AND s.deleted_at IS NULL FOR SHARE`,
             [account.student_id],
           )
           if (!result.rows.length) throw new HttpError(403)
@@ -1180,14 +1178,7 @@ export function createHandler(
             return reply({ account: profile })
           }
           if (path !== '/api/student/attendance') throw new HttpError(403)
-          const response = await studentAttendance(
-            db,
-            {
-              ...student,
-              assigned_group_name: telegramCredential ? undefined : student.assigned_group_name,
-            },
-            !telegramCredential,
-          )
+          const response = await studentAttendance(db, student, !telegramCredential)
           await db.query('COMMIT')
           return reply(response)
         }

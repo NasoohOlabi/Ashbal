@@ -141,11 +141,6 @@ export function StudentAttendance({
                     <span className="sr-only">{ar ? 'حضوري' : 'My attendance'} — </span>
                     {ar ? 'أهلًا يا' : 'Welcome,'} <bdi>{studentDisplayName(data.student)}</bdi>
                   </h1>
-                  {data.student.groupName && (
-                    <p>
-                      {ar ? 'مجموعة' : 'Group'} <bdi>{data.student.groupName}</bdi>
-                    </p>
-                  )}
                 </header>
               )}
               {!disabled && homeworkCourses.error != null && (

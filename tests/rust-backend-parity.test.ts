@@ -491,7 +491,7 @@ parity(
       expect(detail.status).toBe(200)
       expect(detail.headers.get('cache-control')).toContain('no-store')
       expect(await detail.json()).toEqual({
-        student: { name: 'Synthetic learner', group: 'Synthetic named group' },
+        student: { name: 'Synthetic learner', group: null },
       })
       const initialExport = await fetch(journeyExport(30), { headers: admin })
       expect(initialExport.status).toBe(200)
@@ -598,8 +598,8 @@ parity(
       await expectMissed(latestDates[0], null)
       await expectMissed(latestDates[1], [])
       await pool.query(
-        'UPDATE students SET group_id = (SELECT group_id FROM students WHERE id = $2) WHERE id = $1',
-        [journeyStudents[0], studentId],
+        `WITH named AS (INSERT INTO groups(id,course_id,name) VALUES(gen_random_uuid(),$1,'Journey group') RETURNING id) UPDATE course_enrollments SET group_id=(SELECT id FROM named) WHERE course_id=$1 AND student_id=$2`,
+        [publicCourseId, journeyStudents[0]],
       )
       await pool.query(
         `INSERT INTO events (id,teacher_id,student_id,actor,client_time,payload,enrollment_id)
@@ -609,7 +609,7 @@ parity(
          WHERE ce.course_id = $2 AND ce.student_id = $3`,
         [teacherId, publicCourseId, journeyStudents[0], latestDates[3], latestDates[4]],
       )
-      const missed = [{ name: 'Journey learner', group: 'Synthetic named group' }]
+      const missed = [{ name: 'Journey learner', group: 'Journey group' }]
       await expectMissed(latestDates[3], missed)
       await expectMissed(latestDates[4], missed)
       await expectMissed(latestDates[5], [])
@@ -1634,6 +1634,7 @@ parity(
       ])
       await pool.query('DELETE FROM events WHERE enrollment_id = $1', [publicEnrollmentId])
       await pool.query('DELETE FROM course_enrollments WHERE id = $1', [publicEnrollmentId])
+      await pool.query('DELETE FROM groups WHERE course_id=$1', [publicCourseId])
       await pool.query('DELETE FROM courses WHERE id = $1', [publicCourseId])
       const variants = (response: Response) =>
         new Set(
@@ -1929,15 +1930,13 @@ parity(
       await same('/api/me', 405, { headers: teacher, method: 'POST' })
       for (const headers of [teacher, admin, student]) await same('/api/me', 200, { headers })
       expect(await same('/api/notebook', 200, { headers: teacher })).toMatchObject({
-        students: expect.arrayContaining([
-          expect.objectContaining({ studentId, groupName: 'Synthetic named group' }),
-        ]),
+        students: expect.arrayContaining([expect.objectContaining({ studentId, groupName: '' })]),
       })
       await same('/api/notebook', 200, { headers: admin })
       await same('/api/notebook', 403, { headers: student })
       expect(await same('/api/admin', 200, { headers: admin })).toMatchObject({
         students: expect.arrayContaining([
-          expect.objectContaining({ studentId, groupName: 'Synthetic named group' }),
+          expect.objectContaining({ studentId, groupName: '' }),
           expect.objectContaining({ studentId: historicalId, groupName: '' }),
         ]),
       })
@@ -1949,7 +1948,7 @@ parity(
       )
       expect(tally.status).toBe(200)
       expect(await tally.json()).toMatchObject({
-        students: [expect.objectContaining({ studentId, groupName: 'Synthetic named group' })],
+        students: [expect.objectContaining({ studentId, groupName: '' })],
       })
       await same('/api/admin', 403, { headers: teacher })
       await same('/api/student/attendance', 403, { headers: admin })
@@ -1959,7 +1958,6 @@ parity(
           studentId,
           name: 'Synthetic learner',
           group: 'Roster level',
-          groupName: 'Synthetic named group',
         },
         attendance: [
           {
@@ -2097,7 +2095,6 @@ parity(
             studentId,
             name: 'Synthetic learner',
             group: 'Roster level',
-            groupName: 'Synthetic named group',
           },
           courses: portalCourses,
           attendance: [...explicit, inferred],
@@ -2988,6 +2985,7 @@ parity(
         [quickLearner, rejectedQuickLearner, ...journeyStudents],
       ])
       await removeQrStations()
+      await pool.query('DELETE FROM groups WHERE course_id=$1', [publicCourseId])
       await pool.query('DELETE FROM courses WHERE id = ANY($1::uuid[])', [
         [...courseIds, publicCourseId, quickCourse, globalOnlyCourseId],
       ])

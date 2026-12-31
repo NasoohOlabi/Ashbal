@@ -652,7 +652,7 @@ fn snapshot_queries(
         ""
     };
     let students = format!(
-        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),'active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {name_fields} || {NOTEBOOK_DELETED_FIELD}{father_name_field}{contact_fields} FROM students s {name_join} WHERE {scope} ORDER BY s.name,s.id{}",
+        "SELECT jsonb_build_object('kind','student','studentId',s.id::text,'name',s.name,'group',s.group_name,'groupName','','active',s.active,'teacherId',s.teacher_id::text,'firstName',COALESCE(s.first_name,s.name),'lastName',COALESCE(s.last_name,''),'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year) || {name_fields} || {NOTEBOOK_DELETED_FIELD}{father_name_field}{contact_fields} FROM students s {name_join} WHERE {scope} ORDER BY s.name,s.id{}",
         if lock { " FOR SHARE" } else { "" }
     );
     // The full response serializes the packed event directly from its ledger columns.
@@ -788,7 +788,7 @@ pub(crate) async fn admin_board(
         'authUserId',u.id::text,'role',a.role,'rosterProvisioned',COALESCE(a.roster_provisioned,false),
         'revision',COALESCE(s.edit_xid,0)::text,'name',s.name,'firstName',COALESCE(s.first_name,s.name),
         'lastName',COALESCE(s.last_name,''),'group',s.group_name,
-        'groupName',COALESCE((SELECT g.name FROM groups g WHERE g.id=s.group_id),''),
+        'groupName','',
         'active',s.active,'teacherId',s.teacher_id::text,'whatsapp',s.whatsapp,'location',s.location,'birthYear',s.birth_year)
         || {name_fields} || jsonb_strip_nulls(jsonb_build_object('fatherName',s.father_name)){contact_fields}
         FROM students s LEFT JOIN app_accounts a ON a.student_id=s.id

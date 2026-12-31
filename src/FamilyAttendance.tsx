@@ -124,7 +124,7 @@ export function FamilyAttendance({
           <p role="status">{t('Loading records…')}</p>
         ) : selected ? (
           <>
-            <div className="student-identity grid grid-cols-2 items-end gap-3 break-words">
+            <div className="student-identity grid items-end gap-3 break-words">
               {children.length > 1 ? (
                 <label>
                   {ar ? 'الطالب' : 'Student'}
@@ -144,12 +144,6 @@ export function FamilyAttendance({
                   <bdi>{selected.student.name}</bdi>
                 </strong>
               )}
-              <div>
-                <span className="muted text-sm">{ar ? 'اسم المجموعة' : 'Group name'}</span>
-                <strong className="block">
-                  <bdi>{selected.student.groupName || '—'}</bdi>
-                </strong>
-              </div>
             </div>
             <AttendanceHistory {...history} />
           </>
@@ -182,9 +176,6 @@ function ChildCard({ child: { student, attendance } }: { child: Child }) {
         <strong className="block text-lg" id={'child-' + student.studentId}>
           <bdi>{student.name}</bdi>
         </strong>
-        <span className="muted text-sm">
-          <bdi>{student.groupName || '—'}</bdi>
-        </span>
         <span className="mt-2 flex flex-wrap items-center gap-2 text-sm">
           {marks.length ? (
             <>

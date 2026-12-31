@@ -602,7 +602,7 @@ for (const language of ['en', 'ar'] as const) {
       }, language)
       const notebook = await mockSyntheticNotebook(page, { names: ['Rana', 'Omar'] })
       const { students, events, teacher } = notebook
-      students[1].groupName = 'Second'
+      Object.assign(notebook.enrollments[1], { groupId: crypto.randomUUID(), groupName: 'Second' })
       for (let i = 1; i <= 202; i++) {
         events.push(
           makeEvent(teacher.name, {
