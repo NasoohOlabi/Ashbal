@@ -1,12 +1,6 @@
 import { useEffect } from 'react'
 import { studentDisplayName } from '../shared/studentNames'
-import {
-  attendanceToday,
-  openChildView,
-  setQuery,
-  useCoursePreference,
-  useQueryState,
-} from './queryState'
+import { attendanceToday, openChildView, setQuery, useQueryState } from './queryState'
 import { StudentAttendanceCalendar } from './StudentAttendanceCalendar'
 import { TableHeader } from './DataTable'
 import type { useAttendanceHistory } from './useAttendanceHistory'
@@ -15,9 +9,8 @@ import { CalendarDays, CircleCheck, CircleMinus, CircleX } from 'lucide-react'
 import { useLanguage } from './useLanguage'
 import type { Profile } from './ProfileMenu'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
-import { studentAttendanceReplica } from './roleReplica'
 import type { CachedAccess } from './offlineAccess'
-import { useRoleReplica } from './useRoleReplica'
+import type { StudentWorkspace } from './useStudentWorkspace'
 import { homeworkPath, mineSchema, useHomework } from './homework/api'
 import { StudentHomework } from './homework/StudentHomework'
 import type { Drafts } from './homework/drafts'
@@ -27,14 +20,14 @@ const statusIcons = { present: CircleCheck, absent: CircleX, excused: CircleMinu
 
 export function StudentAttendance({
   userId,
-  accountId,
+  workspace,
   signOut,
   cached,
   profile,
   drafts,
 }: {
   userId: string
-  accountId: string
+  workspace: StudentWorkspace
   cached?: CachedAccess
   signOut: () => void
   profile: Profile
@@ -43,39 +36,29 @@ export function StudentAttendance({
   const { language, t } = useLanguage()
   const ar = language === 'ar'
   const query = useQueryState()
-  const { data, error, loading, initialReadPending, refresh } = useRoleReplica(
-    studentAttendanceReplica,
-    userId,
-    accountId,
-  )
-  const courses = data?.courses?.filter((entry) => entry.enrolled !== false) ?? []
-  const preference = useCoursePreference(
-    userId,
-    { required: true, loaded: !!data, defaultsReady: !initialReadPending || !!cached?.offline },
+  const {
+    data,
+    error,
+    loading,
+    refresh,
     courses,
-    query,
-  )
+    course,
+    preference,
+    navigation,
+    assignments,
+    homeworkCourses,
+  } = workspace
   const points = query.view === 'points'
   const homework = query.view === 'homework'
-  const courseId = courses.find((entry) => entry.id === query.course)?.id || preference.entryCourse
-  const course = courses.find((entry) => entry.id === courseId)
-  const disabled = course?.pointsEnabled === false
-  const active = !!course && !disabled && !cached
+  const courseId = navigation.id
+  const disabled = !!course && !navigation.pointsEnabled
+  const active = navigation.pointsEnabled && !cached
   useEffect(() => {
     if ((homework || points) && disabled) setQuery({ view: 'notebook', course: courseId })
   }, [homework, points, disabled, courseId])
   const overview = useStudentOverview(userId, courseId, active)
   const attendance = (data?.attendance ?? []).filter((item) => item.courseId === courseId)
   const today = attendanceToday()
-  const homeworkCourses = useHomework(
-    homeworkPath('mine', { course: courseId }),
-    userId,
-    mineSchema,
-    active,
-  )
-  const assignments = homeworkCourses.data?.assignments.filter(
-    (assignment) => assignment.courseId === courseId,
-  )
   const due = assignments?.filter((assignment) => assignment.due) ?? []
   const homeworkData = useHomework(
     homeworkPath('mine', {
@@ -99,19 +82,15 @@ export function StudentAttendance({
   return (
     <div className="workspace">
       <WorkspaceNavigation
-        administrator={false}
-        student
-        noCourses={!course}
-        homeworkAvailable={disabled ? undefined : !!assignments?.length}
+        workspaceRole="student"
+        studentCourse={navigation}
         contentReady={!loading || !!cached?.offline}
-        pointsEnabled={course?.pointsEnabled}
         courses={
           courses.length
             ? courses.map((entry) => ({ id: entry.id, name: entry.name, closed: !entry.open }))
             : undefined
         }
         courseName={course?.name}
-        currentCourse={courseId || query.courseScope}
         personalDefault={preference.personalDefault}
         chooseDefault={preference.chooseDefault}
         offline={!!cached}
@@ -221,7 +200,7 @@ export function StudentAttendance({
         )}
         {course && (
           <StudentPoints
-            key={JSON.stringify([courseId, course?.pointsEnabled === false])}
+            key={JSON.stringify([courseId, disabled])}
             overview={overview}
             visible={points && !disabled}
             userId={userId}
@@ -248,20 +227,23 @@ export function AttendanceHistory(
   const courseOnly = 'studentId' in props
   const { language, t } = useLanguage()
   const ar = language === 'ar'
+  const excusedLabel = courseOnly && ar ? 'غياب مبرر' : undefined
   const today = attendanceToday()
   return (
     <section className="panel student-history">
       {attendance.length > 0 && (
         <div className="student-counts">
           {(['present', 'absent', 'excused'] as const).map((status) => {
+            const count = attendance.filter((item) => item.status === status).length
+            if (courseOnly && status === 'excused' && count === 0) return null
             const Icon = statusIcons[status]
             return (
               <div key={status} data-status={status}>
                 <strong>
                   <Icon size={18} aria-hidden="true" />
-                  {attendance.filter((item) => item.status === status).length}
+                  {count}
                 </strong>
-                {t(status)}
+                {status === 'excused' ? (excusedLabel ?? t(status)) : t(status)}
               </div>
             )
           })}
@@ -277,6 +259,7 @@ export function AttendanceHistory(
       {attendance.length ? (
         courseOnly ? (
           <StudentAttendanceCalendar
+            excusedLabel={excusedLabel}
             records={attendance.map((item) => ({
               value: { ...item, kind: 'attendance', studentId: props.studentId },
             }))}

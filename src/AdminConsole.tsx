@@ -474,7 +474,7 @@ export function AdminConsole({
         <OfflineAdministrationWarning cached={cached} />
       )}
       <WorkspaceNavigation
-        administrator
+        workspaceRole="administrator"
         pointsEnabled={
           ledger.courses.find((course) => course.id === query.course)?.pointsEnabled !== false
         }

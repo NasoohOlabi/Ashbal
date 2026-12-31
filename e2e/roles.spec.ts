@@ -289,6 +289,106 @@ for (const language of ['en', 'ar']) {
   )
 }
 
+for (const language of ['en', 'ar']) {
+  test(
+    `student calendar totals follow the selected course in ${language}`,
+    { tag: ['@landscape', '@offline'] },
+    async ({ page }, testInfo) => {
+      const ar = language === 'ar'
+      const courseName = ar ? 'الدورة التجريبية' : 'Synthetic course'
+      const otherCourseName = ar ? 'دورة أخرى' : 'Other course'
+      const otherCourseId = '40000000-0000-4000-8000-000000000002'
+      await mockAuth(page, studentUserId)
+      await page.addInitScript((lang) => {
+        localStorage.setItem('halaqa-language-preference', lang)
+      }, language)
+      await page.route('**/api/me', (route) =>
+        route.fulfill({
+          json: {
+            account: {
+              role: 'student',
+              id: studentId,
+              name: 'Synthetic Student',
+              canRead: true,
+              canWrite: false,
+              expiresAt: null,
+            },
+          },
+        }),
+      )
+      await page.route('**/api/student/attendance', (route) =>
+        route.fulfill({
+          json: {
+            courses: [
+              {
+                id: courseId,
+                name: courseName,
+                open: true,
+                globalDefault: true,
+                pointsEnabled: false,
+              },
+              { id: otherCourseId, name: otherCourseName, open: true, pointsEnabled: false },
+            ],
+            student: {
+              studentId,
+              name: ar ? 'طالب تجريبي' : 'Synthetic Student',
+              group: '',
+              groupName: ar ? 'مجموعة تجريبية' : 'Synthetic Group',
+            },
+            attendance: [
+              { courseId, date: '2026-12-30', status: 'present', course: courseName },
+              {
+                courseId: otherCourseId,
+                date: '2026-12-30',
+                status: 'excused',
+                course: otherCourseName,
+              },
+            ],
+          },
+        }),
+      )
+      const capture = async (name: string) => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          page.viewportSize()!.width,
+        )
+        await testInfo.attach(`${name}-${language}`, {
+          body: await page.screenshot({ scale: 'css', animations: 'disabled' }),
+          contentType: 'image/png',
+        })
+      }
+
+      await page.goto('/?page=app')
+      const counts = page.locator('.student-counts')
+      await expect(counts).toBeVisible()
+      const offline = await offlineCheckpoint(page, 'signed-in')
+      if (offline) await page.reload()
+      const excused = counts.locator('[data-status="excused"]')
+      const legend = page.locator('.student-calendar-legend')
+      await expect(counts.locator('strong')).toHaveText(['1', '0'])
+      await expect(counts.locator('[data-status="absent"] strong')).toHaveText('0')
+      await expect(excused).toHaveCount(0)
+      await expect(legend).toContainText(ar ? 'غياب مبرر' : 'Excused')
+      if (!offline) await capture('zero-excused')
+      await page.locator('.workspace-course-switcher summary').click()
+      await page.getByRole('button', { name: otherCourseName, exact: true }).click()
+      await expect(counts.locator('strong')).toHaveText(['0', '0', '1'])
+      await expect(counts.locator('[data-status="present"] strong')).toHaveText('0')
+      await expect(excused).toContainText(ar ? 'غياب مبرر' : 'excused')
+      const markedDay = page.locator('.student-calendar-grid td').filter({
+        has: page.locator('time[datetime="2026-12-30"]'),
+      })
+      await expect(markedDay).toHaveAccessibleName(ar ? /غياب مبرر/ : /Excused/)
+      if (!offline) await capture('positive-excused')
+      if (!offline) {
+        await legend.evaluate((element) => {
+          element.scrollIntoView({ block: 'center' })
+        })
+        await capture('calendar-legend')
+      }
+    },
+  )
+}
+
 test(
   'student sees only their attendance and loses it after access is denied',
   { tag: '@landscape' },
@@ -1622,6 +1722,15 @@ for (const language of ['en', 'ar']) {
               canWrite: false,
               expiresAt: null,
             },
+          },
+        }),
+      )
+      await page.route('**/api/student/attendance', (route) =>
+        route.fulfill({
+          json: {
+            student: { studentId, name: 'Synthetic Student', group: '' },
+            courses: [{ id: courseId, name: 'Synthetic course', open: true, pointsEnabled: false }],
+            attendance: [],
           },
         }),
       )
