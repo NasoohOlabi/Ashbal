@@ -1408,7 +1408,7 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
 }
-button.student-calendar-day {
+.student-calendar-day:not(.student-calendar-unmarked) {
   font-weight: 650;
 }
 .student-calendar-day:hover[aria-pressed],
