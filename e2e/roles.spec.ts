@@ -1,4 +1,5 @@
 import { chatFixture } from './assistantHistory'
+import { offlineCheckpoint, reconnect } from './offlineCheckpoint'
 import { clickAccountAction, openProfile } from './profileActions'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
@@ -1573,7 +1574,7 @@ for (const language of ['en', 'ar']) {
 for (const language of ['en', 'ar']) {
   test(
     'student lifetime achievements in ' + language,
-    { tag: '@landscape' },
+    { tag: ['@landscape', '@offline'] },
     async ({ page }, info) => {
       await mockAuth(page, studentUserId)
       await page.addInitScript(
@@ -1638,6 +1639,17 @@ for (const language of ['en', 'ar']) {
       await expect(region.getByRole('list')).toContainText('95')
       await region.getByRole('list').evaluate((el) => el.scrollIntoView({ block: 'center' }))
       await shot('awqaf')
+      if (await offlineCheckpoint(page, 'signed-in')) {
+        await page.reload()
+        await expect(page.getByRole('main').getByRole('status')).toContainText(
+          language === 'ar' ? 'لفتح هذه الصفحة' : 'to open this page',
+        )
+        await expect(region).toHaveCount(0)
+        await reconnect(page)
+        await expect(buttons).toHaveCount(2)
+        await buttons.last().click()
+        await expect(region.getByRole('list')).toContainText('95')
+      }
       await buttons.last().click({ position: { x: 6, y: 6 } })
       await expect(region.getByRole('list')).toHaveCount(0)
       await page.route('**/api/student/achievements', (r) =>
