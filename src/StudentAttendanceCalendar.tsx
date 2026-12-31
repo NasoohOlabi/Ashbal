@@ -33,12 +33,14 @@ function utcDate(date: string) {
 
 export function StudentAttendanceCalendar({
   records,
+  excusedLabel,
   courses = [],
   memberships = [],
   onEdit,
   editDisabled,
 }: {
   records: AttendanceRecord[]
+  excusedLabel?: string
   courses?: Course[]
   memberships?: Enrollment[]
   onEdit?: (value: Attendance, status: Status) => Promise<boolean>
@@ -111,7 +113,7 @@ export function StudentAttendanceCalendar({
   const labels = {
     present: ar ? t('present') : 'Present',
     absent: ar ? t('absent') : 'Absent',
-    excused: ar ? t('excused') : 'Excused',
+    excused: excusedLabel ?? (ar ? t('excused') : 'Excused'),
   }
   const previousMonth = ar ? 'الشهر السابق' : 'Previous month'
   const nextMonth = ar ? 'الشهر التالي' : 'Next month'

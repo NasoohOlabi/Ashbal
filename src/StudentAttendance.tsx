@@ -278,20 +278,23 @@ export function AttendanceHistory(
   const courseOnly = 'studentId' in props
   const { language, t } = useLanguage()
   const ar = language === 'ar'
+  const excusedLabel = courseOnly && ar ? 'غياب مبرر' : undefined
   const today = attendanceToday()
   return (
     <section className="panel student-history">
       {attendance.length > 0 && (
         <div className="student-counts">
           {(['present', 'absent', 'excused'] as const).map((status) => {
+            const count = attendance.filter((item) => item.status === status).length
+            if (courseOnly && status === 'excused' && count === 0) return null
             const Icon = statusIcons[status]
             return (
               <div key={status} data-status={status}>
                 <strong>
                   <Icon size={18} aria-hidden="true" />
-                  {attendance.filter((item) => item.status === status).length}
+                  {count}
                 </strong>
-                {t(status)}
+                {status === 'excused' ? (excusedLabel ?? t(status)) : t(status)}
               </div>
             )
           })}
@@ -307,6 +310,7 @@ export function AttendanceHistory(
       {attendance.length ? (
         courseOnly ? (
           <StudentAttendanceCalendar
+            excusedLabel={excusedLabel}
             records={attendance.map((item) => ({
               value: { ...item, kind: 'attendance', studentId: props.studentId },
               courseName: item.course ?? props.courseName,
