@@ -122,17 +122,14 @@ export async function verifyCoursePointsVisibility(
   await page.goto(`/?page=app&view=points&pointsAction=add&course=${courseId}`)
   await expect(attendance).toHaveAttribute('aria-current', 'page')
   await expect(page).toHaveURL(new RegExp(`course=${courseId}`))
-  expect.soft(await targets()).toEqual(initialTargets)
-  await expect(points).toBeDisabled()
-  await expect(points).toHaveAttribute(
-    'title',
-    ar ? 'النقاط غير مفعّلة لهذه الدورة' : 'Points are off for this course',
-  )
+  await expect(points).toHaveCount(0)
+  const withoutPoints = await targets()
+  expect(withoutPoints).toHaveLength(initialTargets.length - 1)
   await expect(page.locator('.homework-bell')).toHaveCount(0)
   await capture('course-without-points')
   await page.goto(`/?page=app&view=homework&homeworkView=summary&course=${courseId}`)
   await expect(attendance).toHaveAttribute('aria-current', 'page')
-  await expect(points).toBeDisabled()
+  await expect(points).toHaveCount(0)
   const messages = nav.getByRole('link', { name: ar ? 'الرسائل' : 'Messages', exact: true })
   const students = nav.getByRole('button', { name: ar ? 'الطلاب' : 'Students', exact: true })
   await page.route('**/api/messages/direct/rooms', (route) =>
@@ -141,12 +138,12 @@ export async function verifyCoursePointsVisibility(
   await page.route('**/api/assistant/chats', (route) => route.fulfill({ json: { chats: [] } }))
   await messages.click()
   await expect(messages).toHaveAttribute('aria-current', 'page')
-  await expect(points).toBeDisabled()
-  expect(await targets()).toEqual(initialTargets)
+  await expect(points).toHaveCount(0)
+  expect(await targets()).toEqual(withoutPoints)
   await students.click()
   await expect(students).toHaveAttribute('aria-current', 'page')
-  await expect(points).toBeDisabled()
-  expect(await targets()).toEqual(initialTargets)
+  await expect(points).toHaveCount(0)
+  expect(await targets()).toEqual(withoutPoints)
 
   for (const section of ['points', 'memorization']) {
     await page.goto(`${settingsLink}&courseView=${section}`)
@@ -203,7 +200,8 @@ export async function verifyCoursePointsVisibility(
   await page.goto(`/?page=app&course=${courseId}`)
   const home = page.locator('.dashboard')
   await home.getByRole('searchbox', { name: ar ? 'ابحث عن طالب' : 'Find a student' }).fill(student)
-  await expect(points).toBeDisabled()
+  await expect(points).toHaveCount(0)
+  await capture('teacher')
   await home.getByRole('button', { name: student, exact: true }).click()
   const actions = page.getByRole('dialog', { name: student })
   await expect(
