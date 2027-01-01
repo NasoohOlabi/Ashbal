@@ -1,4 +1,5 @@
 import { StudentDuplicateWarning } from './StudentDuplicateWarning'
+import { StudentNameHint } from './StudentNameHint'
 import { useStudentNameSuggestions } from './StudentNameSuggestions'
 import { hasActiveDuplicate, studentNameErrorMessage } from './studentNameErrors'
 import { StudentQrCard } from './StudentQrCard'
@@ -810,6 +811,7 @@ function TeacherStudentForm({
           <label>
             {ar ? '\u0627\u0633\u0645 \u0627\u0644\u0639\u0627\u0626\u0644\u0629' : 'Last name'}
             <input
+              aria-label={ar ? 'اسم العائلة' : 'Last name'}
               readOnly={busy}
               placeholder={ar ? 'أدخل اسم العائلة' : 'Enter last name'}
               maxLength={200}
@@ -817,6 +819,14 @@ function TeacherStudentForm({
               value={lastName}
               onChange={(e) => setLastName(e.target.value)}
             />
+            {changedName && !offline && (
+              <StudentNameHint
+                userId={userId}
+                firstName={firstName}
+                lastName={lastName}
+                studentId={student.studentId}
+              />
+            )}
           </label>
           <label>
             {ar ? '\u0627\u0644\u0645\u0646\u0637\u0642\u0629' : 'Location'}

@@ -71,6 +71,7 @@ import {
   type InactiveStudentMatches,
 } from './studentNameErrors'
 import { StudentDuplicateWarning } from './StudentDuplicateWarning'
+import { StudentNameHint } from './StudentNameHint'
 import { useStudentNameSuggestions } from './StudentNameSuggestions'
 import type { CachedAccess } from './offlineAccess'
 import { workspaceChangeSchema } from '../shared/workspaceEdits'
@@ -1682,6 +1683,7 @@ function StudentForm({
         <label>
           {ar ? 'اسم العائلة' : 'Last name'}
           <input
+            aria-label={ar ? 'اسم العائلة' : 'Last name'}
             placeholder={ar ? 'أدخل اسم العائلة' : 'Enter last name'}
             ref={lastNameInput}
             required={needsLastName}
@@ -1696,6 +1698,19 @@ function StudentForm({
               changeName()
             }}
           />
+          {rename && (
+            <StudentNameHint
+              userId={userId}
+              firstName={firstName}
+              lastName={lastName}
+              studentId={student?.studentId}
+              fatherName={
+                fatherName.trim() === (student?.fatherName ?? '')
+                  ? undefined
+                  : fatherName.trim() || null
+              }
+            />
+          )}
         </label>
         <label>
           {ar ? 'اسم الأب' : 'Father’s name'}
