@@ -37,10 +37,9 @@ for (const language of ['en', 'ar'] as const) {
       })
       type QuickAttendance = z.infer<typeof quickAttendance>
       const saves: QuickAttendance[] = []
-      let lookups = 0
+      let lookupUnavailable = false
       await page.route('**/api/student/name-suggestions', (route) => {
-        lookups++
-        if (lookups > 1) return route.fulfill({ status: 503 })
+        if (lookupUnavailable) return route.fulfill({ status: 503 })
         const [candidate] = notebook.students
         return route.fulfill({
           json: {
@@ -135,6 +134,7 @@ for (const language of ['en', 'ar'] as const) {
         name: label('Is this name a typo?', 'هل يوجد خطأ إملائي في الاسم؟'),
       })
       await expect(popup).toBeVisible()
+      lookupUnavailable = true
       expect(saves).toHaveLength(0)
       await popup
         .getByRole('button', { name: label('No, it’s a different person', 'لا، هذا طالب آخر') })

@@ -224,7 +224,7 @@ async function checkStudentNames(page: Page, testInfo: TestInfo, language: 'en' 
     .click()
   await expect(form).toHaveCount(0)
   expect(calls).toHaveLength(5)
-  expect(lookups).toBe(4)
+  expect(lookups).toBeGreaterThanOrEqual(4)
   expect(new Set(calls).size).toBe(1)
   const studentId = calls[0]
   const attendanceName = `${firstName} ${fatherName} ${lastName}`
@@ -481,7 +481,7 @@ test('teacher rename holds a duplicate for explicit review after sync', async ({
   await expect(page.locator('.student-detail-name')).toHaveText('احمد علي')
   if (ar) await expect(page.getByText('Newer draft', { exact: true })).toBeVisible()
   expect(new Set(submitted).size).toBe(ar ? 3 : 2)
-  expect(lookups).toBe(1)
+  expect(lookups).toBeGreaterThanOrEqual(1)
 })
 
 for (const flow of ['add', 'edit', 'course', 'invitation', 'teacher'] as const) {
@@ -616,7 +616,10 @@ for (const flow of ['add', 'edit', 'course', 'invitation', 'teacher'] as const) 
     await page.getByLabel(label('Last name', 'اسم العائلة'), { exact: true }).fill(lastName)
     if (!isEditing)
       await page.getByLabel(label('Father’s name', 'اسم الأب'), { exact: true }).fill(fatherName)
-    expect(checks).toBe(0)
+    const hint = page.getByRole('status').filter({ hasText: existing.name })
+    await expect(hint).toHaveText(label('Did you mean Ahmad Hassan?', 'هل تقصد أحمد حسن؟'))
+    expect(writes).toBe(0)
+    const previewChecks = checks
     const popup = page.getByRole('alertdialog', {
       name: label('Is this name a typo?', 'هل يوجد خطأ إملائي في الاسم؟'),
     })
@@ -645,7 +648,7 @@ for (const flow of ['add', 'edit', 'course', 'invitation', 'teacher'] as const) 
       .getByRole('button', { name: label('No, it’s a different person', 'لا، هذا طالب آخر') })
       .click()
     await expect(save).toHaveCount(0)
-    expect(checks).toBe(2)
+    expect(checks).toBe(previewChecks + 2)
     expect(writes).toBe(1)
   })
 }

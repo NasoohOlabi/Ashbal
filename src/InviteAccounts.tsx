@@ -16,6 +16,7 @@ import {
   type InactiveStudentMatches,
 } from './studentNameErrors'
 import { StudentDuplicateWarning } from './StudentDuplicateWarning'
+import { StudentNameHint } from './StudentNameHint'
 import { useStudentNameSuggestions } from './StudentNameSuggestions'
 import { pointDigits } from './pointPages'
 
@@ -171,6 +172,7 @@ export function InviteAccounts({
           <label>
             {ar ? 'اسم العائلة' : 'Last name'}
             <input
+              aria-label={ar ? 'اسم العائلة' : 'Last name'}
               placeholder={ar ? 'أدخل اسم العائلة' : 'Enter last name'}
               dir="auto"
               maxLength={49}
@@ -180,6 +182,14 @@ export function InviteAccounts({
                 clearNameIssue()
               }}
             />
+            {role === 'student' && (
+              <StudentNameHint
+                userId={userId}
+                firstName={firstName}
+                lastName={lastName}
+                fatherName={fatherName.trim() || undefined}
+              />
+            )}
           </label>
           {role === 'student' && (
             <label>
