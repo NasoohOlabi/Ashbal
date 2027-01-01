@@ -253,7 +253,11 @@ export const neonStudentAttendanceSchema = z.object({
           open: true,
           globalDefault: true,
         })
-        .extend({ pointsEnabled: z.boolean().optional(), enrolled: z.boolean().optional() }),
+        .extend({
+          groupName: z.string().optional(),
+          pointsEnabled: z.boolean().optional(),
+          enrolled: z.boolean().optional(),
+        }),
     )
     .optional(),
   attendance: z.array(
