@@ -48,6 +48,7 @@ export function StudentAttendance({
     assignments,
     homeworkCourses,
   } = workspace
+  const groupName = course?.groupName?.trim()
   const points = query.view === 'points'
   const homework = query.view === 'homework'
   const courseId = navigation.id
@@ -141,6 +142,11 @@ export function StudentAttendance({
                     <span className="sr-only">{ar ? 'حضوري' : 'My attendance'} — </span>
                     {ar ? 'أهلًا يا' : 'Welcome,'} <bdi>{studentDisplayName(data.student)}</bdi>
                   </h1>
+                  {groupName && (
+                    <p>
+                      {ar ? 'المجموعة' : 'Group'}: <bdi>{groupName}</bdi>
+                    </p>
+                  )}
                 </header>
               )}
               {!disabled && homeworkCourses.error != null && (

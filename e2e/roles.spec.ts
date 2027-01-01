@@ -405,7 +405,12 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   const paths: string[] = []
   let pageReads = 0
   let denied = false
-  const previous = { id: crypto.randomUUID(), name: 'First course', open: true }
+  const previous = {
+    id: crypto.randomUUID(),
+    name: 'First course',
+    open: true,
+    groupName: 'Horizon',
+  }
   let hasGlobalCourse = false
   await page.route(`${api}/**`, async (route) => {
     if (new URL(route.request().url()).pathname.startsWith('/api/auth/')) return route.fallback()
@@ -560,7 +565,7 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
     .click()
   await expect(page.getByRole('heading', { name: 'History & corrections' })).toHaveCount(0)
   await expect(page.getByText('Synthetic Student')).toBeVisible()
-  await expect(page.locator('.student-welcome p')).toHaveCount(0)
+  await expect(page.locator('.student-welcome p')).toHaveText('Group: Horizon')
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 })
     const welcome = page.locator('.student-welcome')
@@ -740,6 +745,7 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await expect(page.getByRole('region', { name: 'الحفظ والنقاط' })).toContainText('43')
   await expect(page.getByRole('region', { name: 'الحفظ والنقاط' })).toContainText('322')
   await checkPoints(true)
+  await expect(page.locator('.student-welcome p bdi')).toHaveText('Horizon')
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 })
     const welcome = page.locator('.student-welcome')
@@ -766,6 +772,7 @@ async function verifyStudentAccess({ page }: { page: Page }, testInfo: TestInfo)
   await page.evaluate(() => localStorage.setItem('halaqa-language-preference', 'en'))
   await page.goto(`${origin}/?page=app`)
   await expect(page.locator('.workspace-course-name')).toHaveText('Synthetic course')
+  await expect(page.locator('.student-welcome p')).toHaveCount(0)
   await expect(calendar.locator('time[datetime="2026-11-12"]')).toBeVisible()
   await expect(calendar.locator('time[datetime="2026-11-14"]')).toHaveCount(0)
   await studentNav.getByRole('button', { name: 'My points' }).click()
