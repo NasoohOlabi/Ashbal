@@ -1,3 +1,4 @@
+﻿import { createHash } from 'node:crypto'
 import { readdirSync } from 'node:fs'
 import { expect, it } from 'vitest-runner'
 import { loadSite, profileSchema, siteAssets } from '../scripts/site'
@@ -43,7 +44,16 @@ it('keeps every deployment, launcher, station and icon set independent', () => {
         background_color: palette.splash,
         related_applications: [{ id: origin + (station ? '/attendance-station' : '/') }],
       })
-      for (const icon of manifest.icons) expect(files.has(icon.src.slice(2))).toBe(true)
+      expect(manifest.icons).toHaveLength(3)
+      for (const icon of manifest.icons) {
+        const name =
+          icon.purpose === 'maskable' ? 'pwa-maskable-512' : 'pwa-' + icon.sizes.split('x')[0]
+        const bytes = files.get(name + '.png')
+        if (!bytes) throw new Error('Missing legacy icon ' + name)
+        const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16)
+        expect(icon.src).toBe('./' + name + '-' + hash + '.png')
+        expect(files.get(icon.src.slice(2))?.equals(bytes)).toBe(true)
+      }
     }
     expect(files.has('brand/ashbal/mark-light.png')).toBe(true)
     expect(files.has('brand/ashbal/mark-dark.png')).toBe(true)

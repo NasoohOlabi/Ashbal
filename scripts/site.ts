@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
@@ -30,6 +31,13 @@ export function loadSite(slug = process.env.ASHBAL_SITE ?? 'al-bouti') {
   )
   const palette = colors[profile.palette]
   return { directory, profile, palette, path: resolve(directory, 'site.json') }
+}
+
+export function iconFilename(files: Map<string, Buffer>, name: string) {
+  const bytes = files.get(name + '.png')
+  if (!bytes) throw new Error('Missing icon ' + name)
+  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16)
+  return name + '-' + hash + '.png'
 }
 
 export function siteAssets({ directory, profile, palette }: ReturnType<typeof loadSite>) {
@@ -65,8 +73,14 @@ export function siteAssets({ directory, profile, palette }: ReturnType<typeof lo
   for (const name of ['favicon.svg', 'favicon.ico']) {
     files.set(name, readFileSync(join(directory, name)))
   }
+  function publishIcon(name: string) {
+    const filename = iconFilename(files, name)
+    files.set(filename, files.get(name + '.png')!)
+    return './' + filename
+  }
+  publishIcon('apple-touch-icon-180x180')
   const icons = [192, 512].map((size) => ({
-    src: `./pwa-${size}.png`,
+    src: publishIcon('pwa-' + size),
     sizes: `${size}x${size}`,
     type: 'image/png',
     purpose: 'any',
@@ -76,7 +90,7 @@ export function siteAssets({ directory, profile, palette }: ReturnType<typeof lo
   files.set('pwa-maskable-512.png', mask)
   files.set('maskable-icon-512x512.png', mask)
   icons.push({
-    src: './pwa-maskable-512.png',
+    src: publishIcon('pwa-maskable-512'),
     sizes: '512x512',
     type: 'image/png',
     purpose: 'maskable',
