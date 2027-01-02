@@ -28,7 +28,7 @@ use url::Url;
 #[path = "worker_tests.rs"]
 mod tests;
 
-use crate::agent::{Agent, AssistantAccess, SignInRequired, diagnostic, response_key};
+use crate::agent::{Agent, AssistantAccess, SignInRequired, StaffOnly, diagnostic, response_key};
 use crate::assistant::ActiveQuestions;
 use crate::screens::{Screen, render};
 use crate::{
@@ -845,8 +845,8 @@ impl Worker {
                 );
                 let help = if self.agent.is_some() {
                     lang.text(
-                        "Try asking “Show my attendance”. Type your question directly and leave out passwords and sign-in codes.",
-                        "جرّب «أرني سجل حضوري». اكتب سؤالك مباشرة وتجنّب كلمات المرور ورموز الدخول.",
+                        "Students can check attendance in /menu. Teachers and administrators can ask questions here. Leave out passwords and sign-in codes.",
+                        "للطلاب متابعة الحضور من /menu. يمكن للمعلمين والإداريين طرح الأسئلة هنا. تجنّب كلمات المرور ورموز الدخول.",
                     )
                 } else {
                     lang.text("Open /menu to choose a task.", "افتح /menu واختر المهمة.")
@@ -874,6 +874,14 @@ impl Worker {
                 self.ask(chat, lang, &message, text).await
             }
         }
+    }
+
+    async fn staff_only(&self, chat: PrivateChat, lang: Language) -> Result<()> {
+        self.invalidate_assistant(chat)?;
+        self.say(chat, lang.text(
+            "The Telegram assistant is for teachers and administrators. Open /menu to check your attendance.",
+            "مساعد تيليغرام متاح للمعلمين والإداريين فقط. افتح /menu لمتابعة حضورك.",
+        )).await
     }
 
     async fn ask(
@@ -980,6 +988,9 @@ impl Worker {
                         let _ = worker.invalidate_assistant(chat);
                     }
                 }
+                Err(error) if error.is::<StaffOnly>() => {
+                    let _ = worker.staff_only(chat, lang).await;
+                }
                 Err(error) if error.is::<SignInRequired>() => {
                     diagnostic("sign_in_required");
                     let _ = worker.invalidate_assistant(chat);
@@ -1062,6 +1073,9 @@ impl Worker {
                             {
                                 let _ = worker.invalidate_assistant(chat);
                             }
+                        }
+                        Err(error) if error.is::<StaffOnly>() => {
+                            let _ = worker.staff_only(chat, lang).await;
                         }
                         Err(error) if error.is::<SignInRequired>() => {
                             let _ = worker.invalidate_assistant(chat);

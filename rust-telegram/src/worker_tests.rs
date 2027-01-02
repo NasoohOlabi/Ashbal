@@ -1275,6 +1275,42 @@ async fn disabled_assistant_uses_menu_help_and_rejects_private_input() -> Result
 }
 
 #[tokio::test]
+async fn student_questions_return_to_menu_and_discard_old_agent_state() -> Result<()> {
+    let mock = Arc::new(Fixtures::default());
+    let server = Router::new()
+        .route("/bottest/{method}", post(telegram))
+        .route("/api/telegram/student", post(student));
+    let (url, task) = spawn(server.with_state(mock.clone())).await?;
+    let mut worker = test_worker(&url, &url)?;
+    worker.agent = Some(Arc::new(Agent::without_model()));
+    worker
+        .auth
+        .store
+        .set("student:9", &json!("synthetic-student"), 0)?;
+    worker
+        .auth
+        .store
+        .set("native-agent-context:9", &json!({}), 0)?;
+    let mut poller = Poller::new(&worker.telegram, &worker.auth.store);
+    mock.update(message(1, 9, "Show my attendance"));
+    poll(&worker, &mut poller).await?;
+    wait_for_calls(&mock, "SendMessage", 1).await?;
+    assert!(
+        mock.last("SendMessage")["text"]
+            .as_str()
+            .unwrap()
+            .contains("/menu")
+    );
+    assert!(worker.auth.store.get("native-agent-context:9")?.is_none());
+    assert_eq!(mock.count("attendance"), 0);
+    mock.update(message(2, 9, "/menu"));
+    poll(&worker, &mut poller).await?;
+    assert_eq!(mock.count("attendance"), 1);
+    task.abort();
+    Ok(())
+}
+
+#[tokio::test]
 async fn signed_out_chat_stays_in_the_telegram_router() -> Result<()> {
     let mock = Arc::new(Fixtures::default());
     let server = Router::new().route("/bottest/{method}", post(telegram));

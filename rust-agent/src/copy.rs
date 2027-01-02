@@ -115,8 +115,8 @@ pub(super) fn canned(question: &str, lang: Language) -> Option<Help> {
         &question,
     ) {
         return Some(guidance(
-            r#"Ask how to sign in or use Ashbal. If you’re a student, try “Show my attendance”. Staff can list courses or search for a student. Open /menu for more options."#,
-            r#"اسأل كيف تسجّل الدخول أو تستخدم أشبال. إذا كنت طالباً، جرّب «أرني سجل حضوري». يمكن للمعلمين والمسؤولين عرض الدورات أو البحث عن طالب. افتح /menu للمزيد."#,
+            r#"Ask how to sign in or use Ashbal. You can list courses or search for a student. Open /menu for more options."#,
+            r#"اسأل كيف تسجّل الدخول أو تستخدم أشبال. يمكنك عرض الدورات أو البحث عن طالب. افتح /menu للمزيد."#,
             "Ask how to use Ashbal. If you’re a student, try “Show my attendance”. Staff can list courses or search for a student.",
             "اسأل كيف تستخدم أشبال. إذا كنت طالباً فجرّب «أرني سجل حضوري». يمكن للمعلمين والمسؤولين عرض الدورات أو البحث عن طالب.",
         ));
