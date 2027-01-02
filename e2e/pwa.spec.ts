@@ -5,6 +5,7 @@ import {
   prepareOfflineShell,
 } from './offlineCheckpoint'
 import { createNotebookOrigin } from './notebookOrigin'
+import { iconFilename, loadSite, siteAssets } from '../scripts/site'
 import { courseId, mockSyntheticNotebook } from './syntheticNotebook'
 import { expect, test, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
@@ -978,7 +979,9 @@ test.describe('attendance station installation', () => {
       startUrl: stationUrl,
       display: expect.stringMatching(/^k?standalone$/i),
       icons: expect.arrayContaining([
-        expect.objectContaining({ url: new URL('/pwa-192.png', manifestUrl).href }),
+        expect.objectContaining({
+          url: new URL(iconFilename(siteAssets(loadSite()), 'pwa-192'), manifestUrl).href,
+        }),
       ]),
     })
     await page.getByRole('button', { name: 'Install station' }).click()
