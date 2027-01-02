@@ -11,7 +11,7 @@ pub(crate) const TELEGRAM_STATUS: &str = "/mcp/teacher-memorization";
 pub(crate) const AWQAF: &str = "/mcp/awqaf-assessments";
 
 // Course Points starts at 10 per page. Its editable factors apply only to that view and export.
-const DEFAULT_POINTS_PER_PAGE: u32 = 10;
+pub(crate) const DEFAULT_POINTS_PER_PAGE: u32 = 10;
 
 mod coverage;
 pub(crate) mod plan;
@@ -71,7 +71,7 @@ async fn enrollment(tx: &Transaction<'_>, student: &str, id: Option<&str>) -> Re
     }
     Ok(())
 }
-const EFFECTIVE: &str = r#"
+pub(crate) const EFFECTIVE: &str = r#"
     SELECT DISTINCT ON ((payload->>'page')::int)
         id::text, (payload->>'page')::int AS page, payload->>'memorizedOn' AS day,
         enrollment_id::text AS enrollment, COALESCE((payload->>'removed')::boolean,false) AS removed,

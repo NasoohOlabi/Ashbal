@@ -21,6 +21,7 @@ use tokio_postgres::{IsolationLevel, Row, Transaction};
 
 use crate::{ledger, session_identity};
 
+mod contact_admin;
 mod managed;
 mod outreach;
 mod push;
@@ -53,6 +54,7 @@ pub(crate) fn router(pool: Pool, origin: String, secret: Arc<str>) -> Router {
 
 fn routes(app: AppState) -> Router {
     Router::new()
+        .merge(contact_admin::routes())
         .merge(managed::routes(app.clone()))
         .route("/api/messages/whatsapp", post(outreach::handle))
         .route("/api/messages/direct/rooms", get(rooms))

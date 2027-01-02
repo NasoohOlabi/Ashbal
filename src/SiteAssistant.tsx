@@ -63,7 +63,6 @@ const copy = {
     welcome: 'What would you like to check?',
     prompts: 'Suggested questions',
     staff: ['List courses', 'How do I take attendance?'],
-    student: ['Show my attendance', 'What does excused mean?'],
     intro:
       'AI may process your question and relevant records. Leave out passwords, phone numbers and sign-in codes.',
     offline: 'Connect to Ashbal to use the assistant.',
@@ -105,7 +104,6 @@ const copy = {
     welcome: 'كيف أساعدك؟',
     prompts: 'أسئلة مقترحة',
     staff: ['اعرض الدورات', 'كيف أسجّل الحضور؟'],
-    student: ['أرني سجل حضوري', 'ما معنى معذور؟'],
     intro:
       'قد يعالج الذكاء الاصطناعي سؤالك والسجلات المرتبطة به. لا ترسل كلمات المرور أو أرقام الهاتف أو رموز تسجيل الدخول.',
     offline: 'اتصل بأشبال لاستخدام المساعد.',
@@ -146,7 +144,7 @@ type Message =
   | AnswerMessage
   | { kind: 'report'; workbook: Blob }
 
-export type AssistantRole = 'administrator' | 'teacher' | 'student'
+export type AssistantRole = 'administrator' | 'teacher'
 export type AssistantLaunchMode = 'resume' | 'new' | 'history'
 
 function fromHistory(message: AssistantChatMessage): Message {
@@ -849,7 +847,7 @@ export function AssistantDialog({
                       aria-label={labels.prompts}
                       className="site-assistant-prompts"
                     >
-                      {(role === 'student' ? labels.student : labels.staff).map((prompt) => (
+                      {labels.staff.map((prompt) => (
                         <button
                           key={prompt}
                           type="button"

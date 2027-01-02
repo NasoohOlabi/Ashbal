@@ -72,13 +72,9 @@ impl<'a> Browser<'a> {
 }
 
 fn allowed(role: Role, name: &str) -> bool {
-    Tool::method(name).is_some()
+    matches!(role, Role::Teacher | Role::Administrator)
+        && Tool::method(name).is_some()
         && (!HOMEWORK_TOOLS.contains(&name) || role == Role::Administrator)
-        && (role != Role::Student
-            || matches!(
-                name,
-                "get_account" | "get_my_attendance" | "get_profile" | "update_profile"
-            ))
 }
 
 fn permitted_student_patch(args: &Value) -> bool {
@@ -345,6 +341,18 @@ fn unwrap_result(result: Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn site_assistant_has_no_student_tools() {
+        for name in [
+            "get_account",
+            "get_my_attendance",
+            "get_profile",
+            "update_profile",
+        ] {
+            assert!(!allowed(Role::Student, name));
+        }
+    }
 
     #[test]
     fn assistant_student_patches_exclude_contact_and_sign_in_fields() {

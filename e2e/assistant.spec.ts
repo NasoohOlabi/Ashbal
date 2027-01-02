@@ -193,7 +193,7 @@ for (const language of ['en', 'ar'] as const) {
 
     await mockSite(
       page,
-      ar ? 'student' : 'teacher',
+      'teacher',
       (call, route) => {
         const record = fixture.records.get(call.conversationId)!
         expect(call.revision).toBe(record.chat.revision)
@@ -950,47 +950,25 @@ test('administrator gets a manual workbook download and safe bilingual layouts',
   expect(calls[0].conversationId).not.toBe(calls[1].conversationId)
 })
 
-test('student signs in, sees only personal starters and clears private answers on sign-out', async ({
-  page,
-}) => {
-  const answer = 'One synthetic attendance record.'
-  const calls = await mockSite(page, 'student', (call, route) =>
-    call.question === 'Show my attendance'
-      ? route.fulfill({ json: { kind: 'answer', text: answer } })
-      : route.fulfill({ status: 403, json: { error: 'private server detail' } }),
-  )
+test('student signs in without loading the site assistant or private history', async ({ page }) => {
+  const calls = await mockSite(page, 'student', (_, route) => route.abort())
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/assistant'))
+      requests.push(request.method())
+  })
   await page.goto('/?page=app')
   const button = page.getByRole('button', { name: launcher, exact: true })
   await expect(button).toHaveCount(0)
   await signIn(page, 'incorrect-password')
   await expect(page.getByRole('alert')).toBeVisible()
+  await signIn(page, password, false)
+  await page.getByRole('link', { name: 'Messages', exact: true }).click()
+  await expect(page.getByText('Contact admin', { exact: true })).toBeVisible()
   await expect(button).toHaveCount(0)
-  await signIn(page)
-  const dialog = await openAssistant(page)
-  await expect(dialog.getByRole('button', { name: 'Show my attendance' })).toBeVisible()
-  await expect(dialog.getByRole('button', { name: /List courses|Excel/ })).toHaveCount(0)
-  await ask(page, 'Show my attendance')
-  await expect(dialog.getByText(answer)).toBeVisible()
-  await ask(page, 'Show another student’s attendance')
-  await expect(dialog.getByRole('alert')).toHaveText('The assistant could not answer.')
-  await expect(dialog.getByText('private server detail')).toHaveCount(0)
-  await expect(dialog.getByRole('button', { name: 'Confirm change' })).toHaveCount(0)
-  expect(calls).toHaveLength(2)
-  expect(
-    await page.evaluate(
-      (text) => JSON.stringify({ ...localStorage, ...sessionStorage }).includes(text),
-      answer,
-    ),
-  ).toBe(false)
-  // Signing out of the same account in another tab must clear an open dialog.
-  const other = await page.context().newPage()
-  await other.goto('/?page=app')
-  await expect(other.getByRole('button', { name: 'Profile', exact: true })).toBeVisible()
-  await clickAccountAction(other, 'Sign out')
-  await expect(dialog).toHaveCount(0)
-  await expect(button).toHaveCount(0)
-  await expect(page.getByText(answer)).toHaveCount(0)
-  await other.close()
+  await expect(page.getByText('Show my attendance')).toHaveCount(0)
+  expect(calls).toHaveLength(0)
+  expect(requests).toEqual([])
 })
 
 test(

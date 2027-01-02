@@ -7,7 +7,15 @@ import { request } from './neon'
 import type { CachedAccess } from './offlineAccess'
 import type { Profile } from './ProfileMenu'
 import { ProfileSettings } from './ProfileSettings'
-import { attendanceToday, openChildView, setQuery, useQueryState } from './queryState'
+import {
+  attendanceToday,
+  openChildView,
+  returnToParent,
+  setQuery,
+  useQueryState,
+} from './queryState'
+import { ContactChat, ContactEntry } from './messaging/ContactChat'
+import { messageLabels } from './messaging/messageLabels'
 import { useAttendanceHistory } from './useAttendanceHistory'
 import { AttendanceHistory } from './StudentAttendance'
 import { subscribeWorkspaceChanges } from './syncStream'
@@ -90,6 +98,35 @@ export function FamilyAttendance({
   )
   if (query.view === 'profile' && !cached)
     return <ProfileSettings workspaceRole="guardian" profile={profile} signOut={signOut} />
+  const child = Array.isArray(result)
+    ? result.find((item) => item.student.studentId === query.student)
+    : undefined
+  if (query.messageView === 'contact' && child) {
+    const back = {
+      label: messageLabels(language).back,
+      onClick: () => returnToParent({ view: 'notebook', student: query.student }),
+    }
+    return (
+      <div className="workspace messages-workspace">
+        <WorkspaceNavigation
+          workspaceRole="guardian"
+          profile={profile}
+          offline={!!cached}
+          leave={signOut}
+          back={back}
+        />
+        <main id="main-content" className="workspace-main messages-main" tabIndex={-1}>
+          <ContactChat
+            key={query.student}
+            userId={userId}
+            child={child.student}
+            back={back}
+            cached={cached}
+          />
+        </main>
+      </div>
+    )
+  }
   return (
     <div className="workspace">
       <WorkspaceNavigation
@@ -145,6 +182,7 @@ export function FamilyAttendance({
                 </strong>
               )}
             </div>
+            <ContactEntry studentId={selected.student.studentId} />
             <AttendanceHistory {...history} />
           </>
         ) : (

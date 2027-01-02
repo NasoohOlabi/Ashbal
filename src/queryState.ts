@@ -281,6 +281,10 @@ function workspaceParent(query: URLSearchParams): URLSearchParams | undefined {
     case 'homework':
       return query.has('homeworkOccurrence') ? parent({ homeworkOccurrence: '' }) : notebook()
     case 'messages':
+      if (query.get('messageView') === 'contact' && query.has('student'))
+        return parent({ view: 'notebook', messageView: '' })
+      if (query.get('messageView') === 'review' && query.has('messagePeer'))
+        return parent({ messagePeer: '' })
       if (query.has('waPage')) return parent({ waPage: '', waStudent: '', waTask: '' })
       return query.has('messagePeer') || query.has('messageView')
         ? parent(messagesInbox)
