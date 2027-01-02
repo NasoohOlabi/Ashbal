@@ -513,6 +513,17 @@ impl Confirmation {
 }
 
 impl Agent {
+    /// Word a fixed, data-free reply template. This path has no backend,
+    /// conversation history, tool definitions or confirmation handles.
+    pub async fn family_reply_template(&self, template: &'static str) -> Option<String> {
+        let model::Model::OpenAi(model) = self.model.as_ref()?;
+        let response = model.propose(&[
+            serde_json::json!({"role":"system","content":"Write a short, warm reply from a Quran course team to a family, in the same language as the provided template. Return only plain text. Preserve every {placeholder} exactly once and keep all facts unchanged. Do not invent names, dates, numbers, actions, or commitments."}),
+            serde_json::json!({"role":"user","content":template}),
+        ], &[], &mut openai::Replay::new(), &mut Recorder::new()).await.ok()?;
+        Some(response["content"].as_str()?.trim().to_owned())
+    }
+
     pub fn from_env() -> Result<Self> {
         Ok(Self {
             model: model::Model::from_env()?,

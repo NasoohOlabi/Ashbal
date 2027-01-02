@@ -12,6 +12,13 @@ use webpush::{Keys, Subscription, VapidKey};
 use super::*;
 
 const LEASE: Duration = Duration::from_secs(60);
+const CONTACT_CLAIM: &str = include_str!("push/contact.sql");
+
+#[derive(Clone, Copy)]
+enum Queue {
+    Direct,
+    Contact,
+}
 
 pub(super) struct Delivery {
     signer: webpush::Client,
@@ -48,6 +55,30 @@ impl Delivery {
         };
         let payload = private_payload(language).to_string();
         self.signer
+            .request(subscription, payload.as_bytes())
+            .ok()?
+            .try_into()
+            .ok()
+    }
+
+    fn contact_request(
+        &self,
+        subscription: &Subscription,
+        language: &str,
+        review: bool,
+    ) -> Option<reqwest::Request> {
+        if !allowed_endpoint(&subscription.endpoint) || !matches!(language, "ar" | "en") {
+            return None;
+        }
+        let kind = if review {
+            "ashbal-contact-review"
+        } else {
+            "ashbal-contact-reply"
+        };
+        let payload = json!({"kind": kind, "language": language}).to_string();
+        self.signer
+            .clone()
+            .with_topic(kind)
             .request(subscription, payload.as_bytes())
             .ok()?
             .try_into()
@@ -183,7 +214,9 @@ pub(super) async fn subscription(
                        session_id = excluded.session_id, p256dh = excluded.p256dh,
                        auth = excluded.auth, language = excluded.language,
                        pending_message_id = CASE WHEN p.session_id = excluded.session_id
-                         THEN p.pending_message_id END
+                         THEN p.pending_message_id END,
+                       pending_contact_id = CASE WHEN p.session_id = excluded.session_id
+                         THEN p.pending_contact_id END
                    WHERE (p.p256dh, p.auth) = (excluded.p256dh, excluded.auth)"#,
                     &[
                         &subscription.endpoint,
@@ -330,15 +363,32 @@ async fn dispatch(pool: &Pool, delivery: &Delivery, sweep: bool) -> Result<usize
             )
             .await?;
     }
-    let batch = claim(pool).await?;
-    let count = batch.len();
-    for result in join_all(batch.into_iter().map(|row| deliver(pool, delivery, row))).await {
-        result?;
+    let mut count = 0;
+    for queue in [Queue::Direct, Queue::Contact] {
+        let batch = match queue {
+            Queue::Direct => claim(pool).await?,
+            Queue::Contact => {
+                pool.get()
+                    .await?
+                    .query(CONTACT_CLAIM, &[&LEASE.as_secs_f64()])
+                    .await?
+            }
+        };
+        count += batch.len();
+        for result in join_all(
+            batch
+                .into_iter()
+                .map(|row| deliver(pool, delivery, queue, row)),
+        )
+        .await
+        {
+            result?;
+        }
     }
     Ok(count)
 }
 
-async fn deliver(pool: &Pool, delivery: &Delivery, row: Row) -> Result<(), Problem> {
+async fn deliver(pool: &Pool, delivery: &Delivery, queue: Queue, row: Row) -> Result<(), Problem> {
     let subscription = Subscription {
         endpoint: row.get("endpoint"),
         keys: Keys {
@@ -347,7 +397,13 @@ async fn deliver(pool: &Pool, delivery: &Delivery, row: Row) -> Result<(), Probl
         },
     };
     let remove = if row.get::<_, bool>("eligible") {
-        match delivery.request(&subscription, row.get("language")) {
+        let request = match queue {
+            Queue::Direct => delivery.request(&subscription, row.get("language")),
+            Queue::Contact => {
+                delivery.contact_request(&subscription, row.get("language"), row.get("review"))
+            }
+        };
+        match request {
             Some(request) => {
                 let Ok(response) = delivery.http.execute(request).await else {
                     eprintln!("Direct message push request failed");
@@ -369,24 +425,31 @@ async fn deliver(pool: &Pool, delivery: &Delivery, row: Row) -> Result<(), Probl
         false
     };
     let session: &str = row.get("session_id");
-    let message: &str = row.get("pending_message_id");
+    let slot = match queue {
+        Queue::Direct => "pending_message_id",
+        Queue::Contact => "pending_contact_id",
+    };
+    let message: &str = row.get(slot);
     let sql = if remove {
-        "DELETE FROM public.direct_message_push_subscriptions"
+        "DELETE FROM public.direct_message_push_subscriptions".to_owned()
     } else {
-        "UPDATE public.direct_message_push_subscriptions SET pending_message_id = NULL"
+        format!("UPDATE public.direct_message_push_subscriptions SET {slot} = NULL")
     };
     pool.get()
         .await?
         .execute(
             &format!(
                 "{sql} WHERE endpoint = $1 AND session_id = $2::text::uuid
-                  AND pending_message_id = $3::text::uuid"
+                  AND {slot} = $3::text::uuid"
             ),
             &[&subscription.endpoint, &session, &message],
         )
         .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
 #[test]

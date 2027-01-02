@@ -588,12 +588,19 @@ integration(
       const pointsVisibility = '050-course-points-visibility.sql'
       const rosterPhotos = '051-roster-photos.sql'
       const parentVisibility = '070-parent-course-visibility.sql'
+      const contactAdmin = '071-contact-admin.sql'
       const primaryPhone = '068-primary-phone.sql'
       const migrations = (await readdir('neon'))
         .filter(
           (name) =>
             name.endsWith('.sql') &&
-            ![pointsVisibility, rosterPhotos, primaryPhone, parentVisibility].includes(name),
+            ![
+              pointsVisibility,
+              rosterPhotos,
+              primaryPhone,
+              parentVisibility,
+              contactAdmin,
+            ].includes(name),
         )
         .sort()
       for (const pool of current) {
@@ -658,7 +665,10 @@ integration(
       run('compare', beforePhones, urls[0])
       await source.query("UPDATE students SET unspecified_phone = '01005' WHERE id = $1", [student])
       run('compare', beforePhones, urls[0], false)
-      for (const pool of current) await migrate(pool, 'neon/' + parentVisibility)
+      for (const pool of current) {
+        await migrate(pool, 'neon/' + parentVisibility)
+        await migrate(pool, 'neon/' + contactAdmin)
+      }
       await source.query('UPDATE courses SET visible_to_parents = false WHERE id = $1', [courseB])
       const currentFile = resolve(directory, 'v30.json')
       run('export', currentFile, urls[0])

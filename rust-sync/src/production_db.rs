@@ -65,6 +65,13 @@ pub(crate) async fn health(pool: &Pool) -> Response {
             &[],
         )
         .await?;
+        db.query(
+            "SELECT r.reviewer, m.operation_id, p.pending_contact_id
+             FROM public.contact_reviewers r, public.contact_messages m,
+                  public.direct_message_push_subscriptions p LIMIT 0",
+            &[],
+        )
+        .await?;
         let roster_accounts: bool = db.query_one(
             "SELECT to_regprocedure('public.ashbal_provision_roster_student(uuid)') IS NOT NULL
                 AND to_regprocedure('public.ashbal_provision_roster_teacher(uuid)') IS NOT NULL

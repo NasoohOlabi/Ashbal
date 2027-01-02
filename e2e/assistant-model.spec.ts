@@ -420,6 +420,12 @@ for (const role of ['teacher', 'student'] as const) {
       0,
     )
     await messages.click()
+    if (role === 'student') {
+      await expect(page.getByText('Contact admin', { exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Open site assistant' })).toHaveCount(0)
+      expect(calls).toHaveLength(0)
+      return
+    }
     await page.getByRole('button', { name: 'Open site assistant' }).click()
     const dialog = page.getByRole('dialog', { name: 'Site assistant' })
     await expect(dialog.getByRole('button', { name: 'Assistant quality' })).toHaveCount(0)

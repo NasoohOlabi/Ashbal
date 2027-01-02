@@ -156,7 +156,7 @@ for (const role of ['student', 'teacher'] as const) {
               box.y + box.height <= ring.y ||
               box.y >= ring.y + ring.height,
           ).toBe(true)
-          if (i === 0 || i === 1 || i === catalog.length - 1) await capture(id)
+          if (i === 0 || i === 1 || id === 'messages' || i === catalog.length - 1) await capture(id)
           if (i === catalog.length - 1)
             await dialog.getByRole('button', { name: ar ? 'إنهاء' : 'Finish' }).click()
           else await next.click()

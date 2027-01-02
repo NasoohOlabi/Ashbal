@@ -1,0 +1,217 @@
+.contact-entry.panel,
+.contact-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+.contact-entry.panel {
+  padding: 0.55rem 0.85rem;
+  color: inherit;
+  text-decoration: none;
+}
+.messages-main > .contact-entry.panel {
+  max-inline-size: 58rem;
+}
+.contact-entry:hover {
+  background: var(--workspace-soft);
+}
+.student-identity + .contact-entry {
+  margin-block-end: 1rem;
+}
+:is(.contact-entry, .contact-heading) .ashbal-mark {
+  width: 40px;
+  height: 40px;
+}
+:is(.contact-entry, .contact-heading) > span[aria-hidden] {
+  display: flex;
+}
+.contact-entry small,
+.contact-child {
+  display: block;
+  color: var(--workspace-muted);
+}
+.contact-child {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.direct-chat .workspace-page-title h1:has(.contact-heading) {
+  white-space: normal;
+  font-size: clamp(1rem, 4vw, 1.25rem);
+}
+@container direct (height < 300px) {
+  .contact-heading .ashbal-mark {
+    width: 32px;
+    height: 32px;
+  }
+}
+@container direct (width > 460px) {
+  .direct-chat > .workspace-page-header:has(.contact-child) {
+    display: flex;
+    align-items: center;
+  }
+  .contact-child {
+    flex-shrink: 0;
+    max-inline-size: 45%;
+  }
+}
+.contact-count {
+  min-inline-size: 1.35rem;
+  border-radius: 1rem;
+  margin-inline-start: 0.35rem;
+  background: var(--assistant-accent);
+  color: var(--dark-page, #fff);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.contact-queue {
+  display: grid;
+  gap: 0.75rem;
+  max-inline-size: 58rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.contact-queue h2 {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.contact-queue h2:not(:first-child) {
+  margin-block-start: 0.75rem;
+}
+.contact-queue time,
+.contact-summary small,
+.contact-review small {
+  color: var(--assistant-muted);
+  font-size: 0.875rem;
+}
+.contact-queue time {
+  align-self: start;
+  font-size: 0.8125rem;
+}
+.contact-summary {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.contact-summary small {
+  display: block;
+}
+.contact-review {
+  max-inline-size: 38rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+  padding-block-end: 1rem;
+}
+.contact-review .workspace-page-header {
+  gap: 0.25rem;
+  margin-block-end: 0.5rem;
+}
+.contact-review .direct-chat-log {
+  max-block-size: max(12rem, 35dvh);
+}
+.contact-review .chat-bubble {
+  border: 1px solid var(--assistant-border);
+}
+.contact-decision,
+.contact-confirm,
+.contact-result,
+.contact-changed {
+  margin-block-start: 0.75rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+}
+.contact-review h2,
+.contact-result > strong,
+.contact-review button:not(.icon-button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--assistant-accent);
+}
+.contact-review button:not(.icon-button) {
+  min-block-size: 44px;
+}
+.contact-review button.primary {
+  color: var(--dark-page, #fff);
+  background: var(--assistant-accent);
+}
+.contact-review h2,
+.contact-result > strong {
+  justify-content: start;
+}
+.contact-confirm.panel,
+.contact-changed,
+.contact-result {
+  background: var(--assistant-soft);
+  border-radius: 0.875rem;
+  padding: 1rem;
+}
+.contact-confirm p,
+.contact-changed p {
+  white-space: pre-wrap;
+}
+.contact-evidence {
+  display: grid;
+  gap: 0.35rem;
+  padding-block: 0.8rem;
+  margin-block-end: 0.25rem;
+  border-block: 1px solid var(--assistant-border);
+  font-size: 0.9375rem;
+}
+.contact-impact,
+.contact-caption,
+.contact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+.contact-actions button {
+  text-decoration: underline;
+  text-underline-offset: 0.2rem;
+}
+.contact-impact small {
+  flex-basis: 100%;
+}
+.contact-caption label {
+  font-weight: 600;
+}
+.contact-decision textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.6;
+  padding: 0.625rem;
+  min-height: 6rem;
+}
+.contact-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  align-items: end;
+  gap: 0.5rem;
+}
+.contact-page input {
+  display: block;
+  width: 100%;
+  margin-block-start: 0.25rem;
+}
+@media (width <= 480px) {
+  .contact-queue .messages-list a {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.125rem 0.625rem;
+  }
+  .contact-queue time {
+    grid-column: 2;
+  }
+  .wa-channels.workspace-sections button {
+    flex: auto;
+    padding-inline: 0.25rem;
+    font-size: 0.875rem;
+  }
+}
+@media (width <= 360px) {
+  .contact-page label {
+    grid-column: 1/-1;
+  }
+}

@@ -286,22 +286,11 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
             .await
             .is_err()
     );
-    let student_session = BrowserSession::authenticate(&pool, student_user.clone(), student_user)
-        .await
-        .unwrap()
-        .unwrap();
-    let student_backend = super::backend::Browser::new(&pool, ORIGIN, &student_session, false);
     assert!(
-        student_backend
-            .call("get_my_attendance", json!({}))
+        BrowserSession::authenticate(&pool, student_user.clone(), student_user)
             .await
-            .is_ok()
-    );
-    assert!(
-        student_backend
-            .call("find_students", json!({}))
-            .await
-            .is_err()
+            .unwrap()
+            .is_none()
     );
 
     let mut public = request(&proposal, teacher, teacher);
@@ -366,29 +355,46 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     assert!(!opened.to_string().contains(id));
     assert!(opened["messages"][1].get("approvalId").is_none());
     assert!(opened.get("context").is_none());
-    let other = history(
-        &restarted,
-        list(),
-        student_user,
-        student_user,
-        StatusCode::OK,
-    )
-    .await;
-    assert_eq!(other["chats"], json!([]));
-    history(
-        &restarted,
-        open(),
-        student_user,
-        student_user,
-        StatusCode::NOT_FOUND,
-    )
-    .await;
-    send(
-        &restarted,
-        request(&first, student_user, student_user),
-        StatusCode::NOT_FOUND,
-    )
-    .await;
+    // A valid family login cannot use any of the old website assistant surfaces,
+    // including local answers, selections, previews and previously issued handles.
+    for (path, body) in [
+        (
+            "/api/assistant",
+            ask_for(student_user, "Show my attendance"),
+        ),
+        ("/api/assistant", ask("Option 2")),
+        ("/api/assistant", correct.clone()),
+        ("/api/assistant", confirm("cancel", conversation, id)),
+        ("/api/assistant/chats", list()),
+        ("/api/assistant/chats", open()),
+        (
+            "/api/assistant/chats",
+            json!({"action":"delete","conversationId":conversation,"revision":2}),
+        ),
+        (
+            "/api/assistant/quality",
+            json!({"action":"rate","feedbackId":pending["feedbackId"],"rating":"up"}),
+        ),
+        ("/api/assistant/quality", json!({"action":"summary"})),
+        (SETTINGS_PATH, json!({"action":"read"})),
+    ] {
+        send(
+            &route,
+            request_at(path, &body, student_user, student_user),
+            StatusCode::UNAUTHORIZED,
+        )
+        .await;
+    }
+    assert_eq!(
+        db.query_one(
+            "SELECT count(*) FROM assistant_chats WHERE owner_account_id = $1",
+            &[student_user],
+        )
+        .await
+        .unwrap()
+        .get::<_, i64>(0),
+        0
+    );
     send(
         &restarted,
         request(&correct, teacher, teacher),
@@ -485,12 +491,6 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     .await;
     send(
         &route,
-        request(&correct, student_user, student_user),
-        StatusCode::CONFLICT,
-    )
-    .await;
-    send(
-        &route,
         request(
             &confirm("confirm", OTHER_CONVERSATION, id),
             teacher,
@@ -579,51 +579,16 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
         approved["chat"]["revision"].as_i64().unwrap() + 1,
     );
     assert_eq!(event_count().await, 1, "{saved}");
-    let student_chat = ask_for(student_user, "Show my attendance on 2026-12-01");
-    let student_open = || json!({"action":"open","conversationId":student_user});
-    send(
-        &route,
-        request(&student_chat, student_user, student_user),
-        StatusCode::OK,
-    )
-    .await;
-    history(
-        &route,
-        student_open(),
-        student_user,
-        student_user,
-        StatusCode::OK,
-    )
-    .await;
-    let before = student_backend
-        .call("get_my_attendance", json!({}))
+    // The family portal still projects only attendance in visible courses.
+    let mut reader = pool.get().await.unwrap();
+    let tx = reader.transaction().await.unwrap();
+    let before = crate::api::project_attendance(&tx, student, "Assistant Learner", "Fixture")
         .await
         .unwrap();
+    tx.rollback().await.unwrap();
     assert_eq!(before["attendance"][0]["course"], "Assistant Alpha");
     let visibility = "UPDATE courses SET visible_to_parents=$2 WHERE id=$1::text::uuid";
     db.execute(visibility, &[course, &false]).await.unwrap();
-    assert_eq!(
-        student_backend.revalidate().await,
-        Err(StatusCode::UNAUTHORIZED)
-    );
-    history(
-        &route,
-        student_open(),
-        student_user,
-        student_user,
-        StatusCode::NOT_FOUND,
-    )
-    .await;
-    let filtered = history(&route, list(), student_user, student_user, StatusCode::OK).await;
-    assert_eq!(filtered["chats"], json!([]));
-    let restricted = BrowserSession::authenticate(&pool, student_user.clone(), student_user)
-        .await
-        .unwrap()
-        .unwrap();
-    let current = super::backend::Browser::new(&pool, ORIGIN, &restricted, false);
-    let after = current.call("get_my_attendance", json!({})).await.unwrap();
-    assert_eq!(after["attendance"], json!([]));
-    let mut reader = pool.get().await.unwrap();
     let tx = reader.transaction().await.unwrap();
     let portal = crate::api::project_attendance(&tx, student, "Assistant Learner", "Fixture")
         .await
@@ -640,14 +605,6 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
     drop(reader);
     history(&route, open(), teacher, teacher, StatusCode::OK).await;
     db.execute(visibility, &[course, &true]).await.unwrap();
-    history(
-        &route,
-        student_open(),
-        student_user,
-        student_user,
-        StatusCode::OK,
-    )
-    .await;
     send(
         &route,
         request(&confirm_once, teacher, teacher),
@@ -880,12 +837,6 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
         .unwrap()
         .get(0);
     assert!(deleted_contents);
-    db.execute(
-        "DELETE FROM students WHERE id = $1::text::uuid",
-        &[second_student],
-    )
-    .await
-    .unwrap();
 
     let request_change = send(
         &route,
@@ -898,6 +849,38 @@ async fn migrated_database_scopes_approvals_to_the_session_and_dispatches_once()
         conversation,
         request_change["approvalId"].as_str().unwrap(),
     );
+    // Keep the session and the real approval handle, then remove staff access.
+    // Even an already constructed assistant backend must stop serving tools.
+    let in_flight = super::backend::Browser::new(&pool, ORIGIN, &wider_identity, false);
+    in_flight.revalidate().await.unwrap();
+    db.execute(
+        "UPDATE app_accounts SET role = 'student', student_id = $2::text::uuid WHERE auth_user_id = $1",
+        &[teacher, second_student],
+    )
+    .await
+    .unwrap();
+    assert!(in_flight.call("get_account", json!({})).await.is_err());
+    assert_eq!(in_flight.revalidate().await, Err(StatusCode::UNAUTHORIZED));
+    history(&route, open(), teacher, teacher, StatusCode::UNAUTHORIZED).await;
+    send(
+        &route,
+        request(&stale, teacher, teacher),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    assert_eq!(event_count().await, 1);
+    db.execute(
+        "UPDATE app_accounts SET role = 'teacher', student_id = NULL WHERE auth_user_id = $1",
+        &[teacher],
+    )
+    .await
+    .unwrap();
+    db.execute(
+        "DELETE FROM students WHERE id = $1::text::uuid",
+        &[second_student],
+    )
+    .await
+    .unwrap();
     db.execute(
         "UPDATE students SET teacher_id = NULL WHERE id = $1::text::uuid",
         &[student],
@@ -1269,9 +1252,9 @@ async fn migrated_history_survives_switching_chats_and_rate_limits_without_evict
         .iter()
         .map(|row| row.get(0))
         .collect();
-    let (user, student, first_chat) = (&ids[0], &ids[1], &ids[2]);
+    let (user, teacher, first_chat) = (&ids[0], &ids[1], &ids[2]);
     db.execute(
-        r#"INSERT INTO neon_auth."user" (id, name, email) VALUES ($1::text::uuid, 'Fixture Learner', $2)"#,
+        r#"INSERT INTO neon_auth."user" (id, name, email) VALUES ($1::text::uuid, 'Fixture Teacher', $2)"#,
         &[user, &format!("{user}@example.test")],
     ).await.unwrap();
     db.execute(
@@ -1282,14 +1265,14 @@ async fn migrated_history_survives_switching_chats_and_rate_limits_without_evict
     .await
     .unwrap();
     db.execute(
-        "INSERT INTO students (id, name) VALUES ($1::text::uuid, 'Fixture Learner')",
-        &[student],
+        "INSERT INTO teachers (id, auth_user_id, name, access_mode) VALUES ($1::text::uuid, $2, 'Fixture Teacher', 'read_write')",
+        &[teacher, user],
     )
     .await
     .unwrap();
     db.execute(
-        "INSERT INTO app_accounts (auth_user_id, role, student_id) VALUES ($1, 'student', $2::text::uuid)",
-        &[user, student],
+        "INSERT INTO app_accounts (auth_user_id, role, teacher_id) VALUES ($1, 'teacher', $2::text::uuid)",
+        &[user, teacher],
     ).await.unwrap();
 
     for id in &ids[2..11] {
@@ -1404,7 +1387,13 @@ async fn migrated_history_survives_switching_chats_and_rate_limits_without_evict
     db.execute("DELETE FROM app_accounts WHERE auth_user_id = $1", &[user])
         .await
         .unwrap();
-    db.execute("DELETE FROM students WHERE id = $1::text::uuid", &[student])
+    db.execute(
+        "DELETE FROM groups WHERE teacher_id = $1::text::uuid",
+        &[teacher],
+    )
+    .await
+    .unwrap();
+    db.execute("DELETE FROM teachers WHERE id = $1::text::uuid", &[teacher])
         .await
         .unwrap();
 }

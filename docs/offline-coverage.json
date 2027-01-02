@@ -77,6 +77,10 @@
       "messaging.spec.ts :: Messages separates assistant history from staff contacts and direct replies in ar"
     ],
     "cases": [
+      "contact-admin.spec.ts :: Staff approve family messages as teacher in en",
+      "contact-admin.spec.ts :: Staff approve family messages as teacher in ar",
+      "contact-admin.spec.ts :: Staff approve family messages as administrator in en",
+      "contact-admin.spec.ts :: Staff approve family messages as administrator in ar",
       "assistant.spec.ts :: assistant quality ratings toggle, roll back and reload in en",
       "assistant.spec.ts :: admin assistant quality shows the website trend and recovers in en",
       "assistant.spec.ts :: assistant quality ratings toggle, roll back and reload in ar",
@@ -89,7 +93,7 @@
       "assistant.spec.ts :: composer handles multiline questions, long answers, copying and a fresh chat",
       "assistant.spec.ts :: session replies keep names, marks and date readable in both directions",
       "assistant.spec.ts :: administrator gets a manual workbook download and safe bilingual layouts",
-      "assistant.spec.ts :: student signs in, sees only personal starters and clears private answers on sign-out",
+      "assistant.spec.ts :: student signs in without loading the site assistant or private history",
       "assistant.spec.ts :: a late response from a closed conversation cannot populate a new dialog",
       "assistant.spec.ts :: assistant is unavailable with write-only access",
       "assistant.spec.ts :: assistant is unavailable with pending setup",

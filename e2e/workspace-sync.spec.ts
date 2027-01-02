@@ -236,11 +236,15 @@ test(
         expect(list.headers()['cache-control']).toContain('no-store')
         const { chats } = await list.json()
         expect(chats).toHaveLength(1)
-        const other = await learner.request.post('/api/assistant/chats', {
-          headers: { origin, 'x-user-id': identities[1] },
-          data: { action: 'open', conversationId: chats[0].id },
-        })
-        expect(other.status()).toBe(404)
+        // Student sessions are rejected before the assistant looks up a conversation.
+        for (const data of [{ action: 'list' }, { action: 'open', conversationId: chats[0].id }]) {
+          const denied = await learner.request.post('/api/assistant/chats', {
+            headers: { origin, 'x-user-id': identities[1] },
+            data,
+          })
+          expect(denied.status()).toBe(401)
+          expect(denied.headers()['cache-control']).toContain('no-store')
+        }
         await ask('What about 2026-11-19?')
         await expect(log.locator('time[datetime="2026-11-19"]')).toBeVisible()
         await expect(session.last().getByRole('row', { name: /Sync Student/u })).toContainText(

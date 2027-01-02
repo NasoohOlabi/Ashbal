@@ -18,8 +18,8 @@ export const tours = {
       ar: 'افتح رصيد نقاطك لتراجع الصفحات التي حفظتها وتعرف كيف كسبت نقاطك.',
     },
     messages: {
-      en: 'When you’re online, open a conversation to read a message from your teacher and reply.',
-      ar: 'عند الاتصال بالإنترنت، افتح المحادثة لقراءة رسالة معلّمك والردّ عليها.',
+      en: 'When you’re online, choose “Contact admin” to message the team or open a chat to reply to your teacher.',
+      ar: 'عند الاتصال بالإنترنت، اختر «تواصل مع الإدارة» لمراسلتنا أو افتح محادثة معلّمك للردّ عليه.',
     },
     profile: {
       en: 'Update your photo here. To change the language or theme, use your picture at the top of the page.',
@@ -44,8 +44,8 @@ export const tours = {
       ar: 'اختر طالبًا لمراجعة الصفحات التي حفظها ونقاطه. وافتح الواجبات هنا لمراجعة التقارير المرسلة.',
     },
     messages: {
-      en: 'When you’re online, open a conversation to follow up with a student. Check the recipient before sending.',
-      ar: 'عند الاتصال بالإنترنت، افتح محادثة لمتابعة طالب، وتحقّق من اسم المستلم قبل الإرسال.',
+      en: 'Open “For review” to answer families or choose a student to message directly. Check the recipient before sending.',
+      ar: 'افتح «للمراجعة» للردّ على الأهالي أو اختر طالبًا لمراسلته مباشرةً. تحقّق من اسم المستلم قبل الإرسال.',
     },
   },
 } satisfies Record<'student' | 'teacher', Partial<Record<Tab | WorkspaceView, BilingualCopy>>>

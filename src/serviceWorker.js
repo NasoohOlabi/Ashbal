@@ -129,6 +129,8 @@ const messages = createMessagePushHandlers({
   clients: self.clients,
 })
 const homeworkTag = 'ashbal-homework'
+const reviewTag = 'ashbal-contact-review'
+const replyTag = 'ashbal-contact-reply'
 self.addEventListener('push', (event) => {
   let payload
   try {
@@ -136,8 +138,26 @@ self.addEventListener('push', (event) => {
   } catch {
     return messages.push(event)
   }
+  const ar = payload?.language === 'ar'
+  if (payload?.kind === reviewTag || payload?.kind === replyTag) {
+    const title =
+      payload.kind === reviewTag
+        ? ar
+          ? 'رسالة جديدة للمراجعة'
+          : 'New message for review'
+        : ar
+          ? 'رسالة جديدة'
+          : 'New message'
+    event.waitUntil(
+      self.registration.showNotification(title, {
+        tag: payload.kind,
+        lang: ar ? 'ar' : 'en',
+        dir: ar ? 'rtl' : 'ltr',
+      }),
+    )
+    return
+  }
   if (payload?.kind !== homeworkTag) return messages.push(event)
-  const ar = payload.language === 'ar'
   event.waitUntil(
     self.registration.showNotification(ar ? 'تذكير بالواجب' : 'Homework reminder', {
       body: ar
@@ -149,9 +169,14 @@ self.addEventListener('push', (event) => {
   )
 })
 self.addEventListener('notificationclick', (event) => {
-  if (event.notification.tag !== homeworkTag) return messages.notificationclick(event)
+  const tag = event.notification.tag
+  let destination
+  if (tag === homeworkTag) destination = '?page=app&view=homework'
+  else if (tag === reviewTag) destination = '?page=app&view=messages&messageView=review'
+  else if (tag === replyTag) destination = '?page=app&view=messages&messageView=contact'
+  else return messages.notificationclick(event)
   event.notification.close()
-  event.waitUntil(self.clients.openWindow(new URL('?page=app&view=homework', scope).href))
+  event.waitUntil(self.clients.openWindow(new URL(destination, scope).href))
 })
 
 const appNavigation = createShellNavigation({ scope, keys: appNavigationKeys })

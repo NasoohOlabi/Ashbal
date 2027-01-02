@@ -202,6 +202,40 @@ fn no_provider_call(_: usize, _: &Value) -> Value {
     panic!("expected a deterministic reply")
 }
 
+#[tokio::test]
+async fn family_wording_has_no_tools_or_chat_history() -> Result<()> {
+    let template = "Page {page} was recorded on {date}.";
+    let (agent, requests, server) = model_fixture(move |index, _| {
+        if index == 0 {
+            proposal_text(template)
+        } else {
+            proposal("record_memorization", json!({}))
+        }
+    })
+    .await?;
+    assert_eq!(
+        agent.family_reply_template(template).await.as_deref(),
+        Some(template)
+    );
+    assert!(agent.family_reply_template(template).await.is_none());
+    assert!(
+        Agent::without_model()
+            .family_reply_template(template)
+            .await
+            .is_none()
+    );
+    server.abort();
+    let sent = requests.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    for request in sent.iter() {
+        assert_eq!(request["tools"], json!([]));
+        assert_eq!(request["store"], false);
+        assert_eq!(request["input"].as_array().unwrap().len(), 2);
+        assert_eq!(request["input"][1]["content"], template);
+    }
+    Ok(())
+}
+
 const SECOND_STUDENT: &str = "10000000-0000-4000-8000-000000000005";
 const SECOND_ENROLLMENT: &str = "10000000-0000-4000-8000-000000000006";
 

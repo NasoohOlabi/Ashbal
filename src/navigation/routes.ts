@@ -96,7 +96,7 @@ export const homeworkRangeSchema = z.enum(['all', 'week', 'month', 'custom'])
 export const qrScopeSchema = z.enum(['all', 'group', 'course', 'selection'])
 export const qrCourseStudentsSchema = z.enum(['active', 'enrolled'])
 export const qrCardFilterSchema = z.enum(['unprinted', 'printed', 'all'])
-export const messageViewSchema = z.enum(['new', 'whatsapp'])
+export const messageViewSchema = z.enum(['new', 'whatsapp', 'contact', 'review'])
 export const waPageSchema = z.enum([
   'new',
   'contact',
@@ -197,17 +197,24 @@ function sanitizeMessageNavigation(query: URLSearchParams) {
   }
   for (const key of waKeys) query.delete(key)
   if (query.get('view') === 'messages') {
+    if (query.get('messageView') === 'contact') {
+      for (const key of [...query.keys()])
+        if (!['page', 'view', 'login', 'messageView', 'student'].includes(key)) query.delete(key)
+      if (!uuidSchema.safeParse(query.get('student')).success) query.delete('student')
+      return
+    }
     for (const key of [...query.keys()]) if (!messageKeys.has(key)) query.delete(key)
     const peer = uuidSchema.safeParse(query.get('messagePeer')).data
     if (peer) {
       query.set('messagePeer', peer.toLowerCase())
-      query.delete('messageView')
+      if (query.get('messageView') !== 'review') query.delete('messageView')
       query.delete('q')
       return
     }
     query.delete('messagePeer')
     if (query.get('messageView') === 'new') return
     query.delete('q')
+    if (query.get('messageView') === 'review') return
   }
   query.delete('messagePeer')
   query.delete('messageView')
@@ -525,6 +532,19 @@ export type TelegramRoute = {
 }
 
 export type MessagesRoute =
+  | {
+      readonly view: 'messages'
+      readonly messageView: 'contact'
+      readonly messagePeer?: undefined
+      readonly student?: string
+      readonly login?: LoginMethod
+    }
+  | {
+      readonly view: 'messages'
+      readonly messageView: 'review'
+      readonly messagePeer?: string
+      readonly login?: LoginMethod
+    }
   | {
       readonly view: 'messages'
       readonly messageView?: undefined
@@ -1128,14 +1148,26 @@ export function parseAppRoute(search: string | URLSearchParams): AppRoute {
     }
     case 'messages': {
       const messagePeer = parseOptional(uuidSchema, query.get('messagePeer'))
+      const messageView = parseOptional(messageViewSchema, query.get('messageView'))
+      if (messageView === 'contact') {
+        const student = parseOptional(uuidSchema, query.get('student'))
+        return {
+          view: 'messages',
+          messageView,
+          ...(student !== undefined ? { student } : {}),
+          ...(login !== undefined ? { login } : {}),
+        }
+      }
       if (messagePeer) {
         return {
           view: 'messages',
           messagePeer: messagePeer.toLowerCase(),
+          ...(messageView === 'review' ? { messageView } : {}),
           ...(login !== undefined ? { login } : {}),
         }
       }
-      const messageView = parseOptional(messageViewSchema, query.get('messageView'))
+      if (messageView === 'review')
+        return { view: 'messages', messageView, ...(login !== undefined ? { login } : {}) }
       if (messageView === 'new') {
         const q = nonEmpty(query.get('q'))
         return {
@@ -1445,9 +1477,15 @@ export function routeToParams(route: AppRoute): URLSearchParams {
       )
       break
     case 'messages':
-      if (route.messagePeer !== undefined) {
+      if (route.messageView === 'contact') {
+        params.set('messageView', 'contact')
+        setValidated(params, 'student', uuidSchema, route.student)
+      } else if (route.messagePeer !== undefined) {
         const peer = parseOptional(uuidSchema, route.messagePeer)
         if (peer) params.set('messagePeer', peer.toLowerCase())
+        if (route.messageView === 'review') params.set('messageView', 'review')
+      } else if (route.messageView === 'review') {
+        params.set('messageView', 'review')
       } else if (route.messageView === 'new') {
         params.set('messageView', 'new')
         setNonEmpty(params, 'q', route.q)

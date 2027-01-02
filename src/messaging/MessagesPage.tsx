@@ -1,16 +1,7 @@
-import { WorkspaceSections } from '../WorkspaceSections'
 import { Button } from '@base-ui/react/button'
 import { Input } from '@base-ui/react/input'
 import { MessageCircle, Plus, Search, X } from 'lucide-react'
-import {
-  lazy,
-  Suspense,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import { StaffLedgerContext } from '../staffReplicaContext'
 import { matchesText } from '../../shared/studentSearch'
 import type { CachedAccess } from '../offlineAccess'
@@ -29,6 +20,10 @@ import { WorkspaceBackButton } from '../WorkspaceBackButton'
 import { WorkspaceNavigation, type WorkspaceAudience } from '../WorkspaceNavigation'
 import { WorkspacePageHeader } from '../WorkspacePageHeader'
 import { DirectChat } from './DirectChat'
+import { ContactChat, ContactEntry } from './ContactChat'
+import { useMessagesOnline } from './useContactFeed'
+import { ContactReview } from './ContactReview'
+import { MessageChannels } from './MessageChannels'
 import {
   accessDenied,
   readDirectContacts,
@@ -43,14 +38,6 @@ import './messages.css'
 import './outreach.css'
 
 const WhatsApp = lazy(() => import('./WhatsApp'))
-function subscribeOnline(update: () => void) {
-  window.addEventListener('online', update)
-  window.addEventListener('offline', update)
-  return () => {
-    window.removeEventListener('online', update)
-    window.removeEventListener('offline', update)
-  }
-}
 
 export default function MessagesPage({
   preview,
@@ -87,7 +74,7 @@ export default function MessagesPage({
     courses,
     query,
   )
-  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine)
+  const online = useMessagesOnline()
   const course =
     courses.find(({ id }) => id === returnCourse) ??
     (returnCourse === 'all' || returnCourse === 'none'
@@ -96,17 +83,20 @@ export default function MessagesPage({
   const connected = online && !cached
   const canStart = canWrite && role !== 'student'
   const picker = messageView === 'new'
-  const inbox = !messagePeer && !picker
+  const contact = messageView === 'contact' && role === 'student' && !query.student
+  const review = messageView === 'review'
+  const inbox = !messagePeer && !picker && !contact
   const [managedNotifications, setManagedNotifications] = useState(false)
   const whatsapp = messageView === 'whatsapp'
-  const ar = language === 'ar'
   const back = {
     label: labels.back,
     onClick: () =>
       returnToParent(
-        whatsapp
-          ? { ...messagesInbox, messageView: 'whatsapp', waPage: '', waTask: '', waStudent: '' }
-          : messagesInbox,
+        review && role !== 'student'
+          ? { ...messagesInbox, messageView: 'review' }
+          : whatsapp
+            ? { ...messagesInbox, messageView: 'whatsapp', waPage: '', waTask: '', waStudent: '' }
+            : messagesInbox,
       ),
   }
 
@@ -128,14 +118,15 @@ export default function MessagesPage({
         back={!inbox || (whatsapp && !!query.waPage) ? back : undefined}
       />
       <main id="main-content" tabIndex={-1} className="workspace-main messages-main">
-        {(!messagePeer || !connected) && (
+        {!contact && (!messagePeer || !connected || (review && role === 'student')) && (
           <WorkspacePageHeader
             title={picker && canStart ? labels.newMessage : labels.messages}
             parent={(!inbox || (whatsapp && !!query.waPage)) && <WorkspaceBackButton {...back} />}
             actions={
               inbox &&
               connected &&
-              !whatsapp && (
+              !whatsapp &&
+              !review && (
                 <>
                   <MessageNotifications
                     userId={userId}
@@ -161,26 +152,17 @@ export default function MessagesPage({
             }
           />
         )}
-        {inbox && connected && canStart && (!whatsapp || !query.waPage) && (
-          <WorkspaceSections
-            className="wa-channels"
-            label={ar ? 'قناة الرسائل' : 'Message channel'}
-          >
-            <Button
-              aria-current={!whatsapp ? 'page' : undefined}
-              onClick={() => setQuery(messagesInbox)}
-            >
-              {ar ? 'أشبال' : 'Ashbal'}
-            </Button>
-            <Button
-              aria-current={whatsapp ? 'page' : undefined}
-              onClick={() => setQuery({ ...messagesInbox, messageView: 'whatsapp' })}
-            >
-              {ar ? 'واتساب' : 'WhatsApp'}
-            </Button>
-          </WorkspaceSections>
+        {inbox && connected && role !== 'student' && (!whatsapp || !query.waPage) && (
+          <MessageChannels
+            userId={userId}
+            admin={role === 'administrator'}
+            canStart={canStart}
+            review={review}
+            whatsapp={whatsapp}
+          />
         )}
-        {inbox && !whatsapp && (
+        {inbox && !whatsapp && !review && role === 'student' && connected && <ContactEntry />}
+        {inbox && !whatsapp && !review && role !== 'student' && (
           <InboxAssistant
             preview={preview.title}
             dialog={assistant}
@@ -190,7 +172,9 @@ export default function MessagesPage({
             role={role}
           />
         )}
-        {!connected ? (
+        {contact ? (
+          <ContactChat userId={userId} back={back} cached={cached} />
+        ) : !connected ? (
           <>
             <p role="status">
               {cached && !cached.offline ? t('Checking your access…') : labels.offline}
@@ -208,12 +192,24 @@ export default function MessagesPage({
                 userId={userId}
                 admin={role === 'administrator'}
                 preferred={course?.id ?? ''}
-                ar={ar}
+                ar={language === 'ar'}
               />
             </Suspense>
           ) : (
             <p role="status">{labels.denied}</p>
           )
+        ) : review ? (
+          role === 'student' ? (
+            <p role="status">{labels.denied}</p>
+          ) : messagePeer ? (
+            <ContactReview
+              key={messagePeer}
+              userId={userId}
+              id={messagePeer}
+              back={back}
+              admin={role === 'administrator'}
+            />
+          ) : null
         ) : messagePeer ? (
           <DirectChat key={messagePeer} userId={userId} peerId={messagePeer} back={back} />
         ) : picker && !canStart ? (

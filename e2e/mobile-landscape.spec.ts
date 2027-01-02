@@ -136,6 +136,63 @@ for (const language of ['en', 'ar'] as const) {
   )
   const ar = language === 'ar'
   test(
+    `Contact admin composer fits Android landscape in ${language}`,
+    { tag: '@landscape' },
+    async ({ page }, info) => {
+      const { calls } = await mockSiteMessages(page, language)
+      const studentId = crypto.randomUUID()
+      await page.route('**/api/me', (route) =>
+        route.fulfill({
+          json: {
+            account: {
+              role: 'student',
+              id: studentId,
+              name: 'Omar',
+              canRead: true,
+              canWrite: false,
+              expiresAt: null,
+            },
+          },
+        }),
+      )
+      await page.route('**/api/student/attendance', (route) =>
+        route.fulfill({
+          json: {
+            student: { studentId, name: 'Omar', group: '' },
+            attendance: [],
+          },
+        }),
+      )
+      await page.route('**/api/messages/contact-admin/history', (route) =>
+        route.fulfill({
+          json: {
+            messages: [
+              {
+                id: crypto.randomUUID(),
+                body: ar ? 'السلام عليكم' : 'Hello',
+                mine: true,
+                createdAt: '2026-12-30T10:00:00Z',
+              },
+            ],
+          },
+        }),
+      )
+      await page.goto('/?page=app&view=messages')
+      const entry = page.getByRole('link', { name: ar ? 'تواصل مع الإدارة' : 'Contact admin' })
+      await touchTarget(entry)
+      await entry.tap()
+      await checkChatKeyboard(
+        page,
+        page.locator('.chat-compose textarea'),
+        page.locator('.chat-send'),
+        ar,
+      )
+      await expect(page.locator('.chat-bubble')).toBeInViewport()
+      await capture(page, info, `contact-admin-${language}`)
+      expect(calls).toEqual([])
+    },
+  )
+  test(
     `Messages, assistant and staff contacts fit Android landscape in ${language}`,
     { tag: '@landscape' },
     async ({ page }, testInfo) => {
