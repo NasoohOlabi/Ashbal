@@ -1,0 +1,105 @@
+.tour-invite {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  background: var(--workspace-soft);
+  color: var(--workspace-accent);
+  border-radius: 2rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.tour-invite button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: inherit;
+}
+.tour-invite button:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.tour-invite button:first-child:not(:only-child) {
+  padding-inline: 0.75rem 0.375rem;
+}
+.student-welcome:has(.tour-invite) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.75rem;
+  align-items: center;
+  padding-inline-end: 1rem;
+}
+.student-greeting {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.student-welcome .tour-invite {
+  margin-inline-start: auto;
+  background: #ffffff19;
+  color: white;
+  box-shadow: inset 0 0 0 1px #dfbf6577;
+}
+.workspace-page-title .workspace-page-actions:has(.tour-invite) {
+  max-inline-size: none;
+}
+@media (width < 380px) {
+  .workspace-page-actions .tour-invite button:first-child:not(:only-child) {
+    font-size: 0.8125rem;
+    padding-inline: 0.5rem 0;
+  }
+  .workspace-page-actions .tour-invite button:not(:only-child):first-child svg {
+    display: none;
+  }
+}
+@media (width <= 640px) {
+  .workspace-page-title:has(.tour-invite) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .workspace-page-title .workspace-page-actions:has(.tour-invite) {
+    order: 0;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+}
+.tour-spotlight {
+  position: absolute;
+  border-radius: 0.625rem;
+  box-shadow:
+    0 0 0 2px #f4d276,
+    0 0 0 160vmax rgb(12 14 9 / 65%);
+  pointer-events: none;
+}
+.tour-panel {
+  position: fixed;
+  z-index: 1003;
+  inset: 0;
+  inset-inline-start: var(--tour-rail, 0px);
+  inset-block-end: var(--tour-bar, 0px);
+  margin: auto;
+  width: min(25rem, 100vw - var(--tour-rail, 0px) - 1.5rem);
+  height: fit-content;
+  max-height: calc(100dvh - var(--tour-bar, 0px) - 1.5rem);
+  overflow: auto;
+  border-radius: 1.125rem;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 20%);
+}
+.tour-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+  color: var(--workspace-accent);
+}
+.tour-panel progress {
+  display: block;
+  height: 0.375rem;
+  margin-block-start: 0.625rem;
+}
+@media (width <= 700px), (height < 480px) {
+  .tour-panel {
+    padding: 1rem;
+  }
+}
