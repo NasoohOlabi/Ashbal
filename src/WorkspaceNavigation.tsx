@@ -28,11 +28,12 @@ import {
 import { AshbalIcon, AshbalLogo } from './brand/components'
 import { HomeworkBell } from './homework/StaffHomework'
 import type { StudentCourseNavigation } from './useStudentWorkspace'
+import { tourTarget } from './walkthrough/catalog'
 
-const tabs: { id: Exclude<Tab, 'dashboard'>; label: TranslationKey }[] = [
+const tabs = [
   { id: 'attendance', label: 'Attendance' },
   { id: 'roster', label: 'Students' },
-]
+] satisfies { id: Exclude<Tab, 'dashboard'>; label: TranslationKey }[]
 
 export type WorkspaceBack = { label: string; onClick: () => void }
 
@@ -143,6 +144,7 @@ export function WorkspaceNavigation({
       : messagesInbox
   const messagesLink = (
     <a
+      {...tourTarget('messages')}
       href={queryHref(messageTarget)}
       className={messages ? 'active' : ''}
       aria-current={messages ? 'page' : undefined}
@@ -407,6 +409,7 @@ export function WorkspaceNavigation({
             ) : (
               <>
                 <button
+                  {...tourTarget('attendance')}
                   className={
                     query.view !== 'profile' && !messages && !points && !homework ? 'active' : ''
                   }
@@ -431,6 +434,7 @@ export function WorkspaceNavigation({
                 {studentCourse?.pointsEnabled && (
                   <>
                     <button
+                      {...tourTarget('homework')}
                       disabled={!studentCourse.hasHomework}
                       className={homework ? 'active' : ''}
                       aria-current={homework ? 'page' : undefined}
@@ -448,6 +452,7 @@ export function WorkspaceNavigation({
                       <span>{ar ? 'واجباتي' : 'My homework'}</span>
                     </button>
                     <button
+                      {...tourTarget('points')}
                       className={points ? 'active' : ''}
                       aria-current={points ? 'page' : undefined}
                       onClick={() =>
@@ -469,6 +474,7 @@ export function WorkspaceNavigation({
               </>
             )}
             <button
+              {...tourTarget('profile')}
               className={query.view === 'profile' ? 'active' : ''}
               aria-current={query.view === 'profile' ? 'page' : undefined}
               disabled={offline && !profile?.localName}
@@ -481,6 +487,7 @@ export function WorkspaceNavigation({
         ) : (
           <>
             <button
+              {...tourTarget('dashboard')}
               className={notebookActive && query.tab === 'dashboard' ? 'active' : ''}
               aria-label={language === 'ar' ? 'الرئيسية' : 'Dashboard'}
               aria-current={notebookActive && query.tab === 'dashboard' ? 'page' : undefined}
@@ -505,6 +512,7 @@ export function WorkspaceNavigation({
             </button>
             {pointsEnabled && (
               <button
+                {...tourTarget('points')}
                 className={points ? 'active' : ''}
                 aria-current={points ? 'page' : undefined}
                 onClick={() =>
@@ -538,6 +546,7 @@ export function WorkspaceNavigation({
                   : query.tab === tab.id || (tab.id === 'attendance' && query.tab === 'summary'))
               return (
                 <button
+                  {...tourTarget(tab.id)}
                   key={tab.id}
                   className={active ? 'active' : ''}
                   aria-label={t(tab.label)}

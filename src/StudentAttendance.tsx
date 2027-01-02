@@ -16,6 +16,7 @@ import { StudentHomework } from './homework/StudentHomework'
 import type { Drafts } from './homework/drafts'
 import { StudentOverview } from './StudentOverview'
 import { useStudentOverview } from './useStudentOverview'
+import { Walkthrough } from './walkthrough/Walkthrough'
 const statusIcons = { present: CircleCheck, absent: CircleX, excused: CircleMinus }
 
 export function StudentAttendance({
@@ -138,15 +139,18 @@ export function StudentAttendance({
             <>
               {data && (
                 <header className="student-welcome">
-                  <h1>
-                    <span className="sr-only">{ar ? 'حضوري' : 'My attendance'} — </span>
-                    {ar ? 'أهلًا يا' : 'Welcome,'} <bdi>{studentDisplayName(data.student)}</bdi>
-                  </h1>
-                  {groupName && (
-                    <p>
-                      {ar ? 'المجموعة' : 'Group'}: <bdi>{groupName}</bdi>
-                    </p>
-                  )}
+                  <div className="student-greeting">
+                    <h1>
+                      <span className="sr-only">{ar ? 'حضوري' : 'My attendance'} — </span>
+                      {ar ? 'أهلًا يا' : 'Welcome,'} <bdi>{studentDisplayName(data.student)}</bdi>
+                    </h1>
+                    {groupName && (
+                      <p>
+                        {ar ? 'المجموعة' : 'Group'}: <bdi>{groupName}</bdi>
+                      </p>
+                    )}
+                  </div>
+                  <Walkthrough audience="student" userId={userId} />
                 </header>
               )}
               {!disabled && homeworkCourses.error != null && (

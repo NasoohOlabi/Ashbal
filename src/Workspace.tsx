@@ -61,6 +61,7 @@ import { StaffHomework } from './homework/StaffHomework'
 import type { Drafts } from './homework/drafts'
 import { CoursePageHeader, Courses, dawnCourseName } from './Courses'
 import { WorkspacePageHeader } from './WorkspacePageHeader'
+import { Walkthrough } from './walkthrough/Walkthrough'
 import type { Profile } from './ProfileMenu'
 import { ProfileSettings } from './ProfileSettings'
 import { Points } from './Points'
@@ -1297,7 +1298,12 @@ function Notebook({
           <WorkspacePageHeader
             title={t('Attendance & notes')}
             actions={
-              scopePicker || (
+              scopePicker ? (
+                <>
+                  {scopePicker}
+                  {teacherHome && <Walkthrough audience="teacher" userId={userId} />}
+                </>
+              ) : (
                 <div className="workspace-count">
                   <strong>{rosterStudentCount}</strong>
                   <span>{t('Students')}</span>
