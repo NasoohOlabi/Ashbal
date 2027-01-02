@@ -17,7 +17,7 @@ WITH next AS (
         AND NOT a.paused AND NOT a.retired
         AND homework_scheduled(a,e.id,d.report_on)
         AND NOT EXISTS (SELECT FROM homework_occurrences o WHERE o.assignment_id=a.id
-                        AND o.enrollment_id=e.id AND o.report_on=d.report_on)
+                        AND o.enrollment_id=e.id AND o.report_on=d.report_on AND o.answers<>'{}'::jsonb)
     )
   LIMIT 8 FOR UPDATE OF p SKIP LOCKED
 )
