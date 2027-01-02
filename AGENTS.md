@@ -29,6 +29,8 @@ In T3 Code, on turn 1 before editing or opening PRs (and on resume or after a PR
 
 ## UI changes
 
+When a student or teacher destination changes, check the [Quick tour maintenance checklist](docs/journeys/walkthrough.md). Keep the affected guidance in [the bilingual catalog](src/walkthrough/catalog.ts) current in the same PR. Run `bun run test tests/walkthrough.test.mjs` to compare both tours with rendered navigation.
+
 Before editing, inspect the rendered screen with the affected role, data and feature flags. Map existing navigation and actions. Follow [UI flow and navigation](CODING_STANDARDS.md#ui-flow-and-navigation). Use [verify-halaqa](.agents/skills/verify-halaqa/SKILL.md) to compare whole screens and have an independent reviewer (a separate agent or person) inspect the actual images. Block merge on missing evidence or visual defects. Fix and repeat review after visual changes. Record the [review evidence](CONTRIBUTING.md#visual-review) in the PR description.
 
 ## Verification and tooling
