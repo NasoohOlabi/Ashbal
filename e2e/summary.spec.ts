@@ -677,83 +677,87 @@ for (const ar of [false, true]) {
     })
   }
 
-  test(`dawn ranking filters and downloads PDF in ${ar ? 'Arabic' : 'English'} @landscape`, async ({
-    page,
-  }, testInfo) => {
-    if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 800 })
-    if (ar) await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
-    const { courseB } = await openSummary(page, 'teacher', 'رجال الفجر')
-    const attendance = Array.from({ length: 26 }, (_, index) => ({
-      rank: index + 1,
-      name: `${ar ? 'طالب تجريبي' : 'Synthetic learner'} ${index + 1}`,
-      presentDays: index < 23 ? 27 : 4,
-    }))
-    let failOnce = true
-    await page.route('**/api/dawn-report', async (route) => {
-      if (failOnce) {
-        failOnce = false
-        await route.fulfill({ status: 503, json: { error: 'Unavailable' } })
-      } else {
-        await route.fulfill({ json: { attendance } })
-      }
-    })
-    const trigger = page.getByRole('button', {
-      name: ar ? 'تصدير ترتيب الحضور PDF' : 'Export attendance ranking PDF',
-    })
-    const triggerBox = await trigger.boundingBox()
-    const titleBox = await page
-      .getByRole('heading', { name: ar ? 'نظرة عامة على الحضور' : 'Attendance overview' })
-      .boundingBox()
-    if (!triggerBox || !titleBox)
-      throw new Error('Expected the ranking action in the summary toolbar')
-    expect(triggerBox.width).toBeGreaterThanOrEqual(44)
-    expect(triggerBox.height).toBeGreaterThanOrEqual(44)
-    expect(triggerBox.y).toBeLessThan(titleBox.y + titleBox.height)
-    expect(triggerBox.y + triggerBox.height).toBeGreaterThan(titleBox.y)
-    await trigger.click()
-    await page.getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Retry' }).click()
-    const count = page.getByRole('textbox', {
-      name: ar ? 'عدد مرات الحضور' : 'Exact present count',
-    })
-    const downloadButton = page.getByRole('button', { name: ar ? 'تنزيل PDF' : 'Download PDF' })
-    await expect(downloadButton).toBeEnabled()
-    await count.fill(ar ? '٢٧' : '27')
-    await expect(page.getByText(ar ? 'النتائج: ٢٣' : 'Matching rows: 23')).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath('dawn-export-controls.png') })
-    const [filtered] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
-    const filteredPath = testInfo.outputPath('dawn-attendance-filtered.pdf')
-    await filtered.saveAs(filteredPath)
-    const filteredContent = (await readFile(filteredPath)).toString('latin1')
-    // The table fits 23 single-line rows when it starts directly below the header.
-    expect(filteredContent.match(/\/Type \/Page\b/g)).toHaveLength(1)
-    await count.fill('0')
-    await expect(downloadButton).toBeDisabled()
-    await expect(page.getByText(ar ? 'لا توجد نتائج مطابقة.' : 'No matching rows.')).toBeVisible()
-    await count.fill('three')
-    await expect(count).toHaveAttribute('aria-invalid', 'true')
-    await expect(downloadButton).toBeDisabled()
-    await count.clear()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      await page.evaluate(() => innerWidth),
-    )
-    await page.clock.setFixedTime(new Date('2026-11-30T21:21:40.123Z'))
-    const [pdf] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
-    const filenameTitle = ar ? 'ترتيب حضور رجال الفجر' : 'Dawn attendance ranking'
-    expect(pdf.suggestedFilename()).toBe(`${filenameTitle} - 2026-12-01 00-21-40.123.pdf`)
-    const path = testInfo.outputPath('dawn-attendance.pdf')
-    await pdf.saveAs(path)
-    const content = (await readFile(path)).toString('latin1')
-    expect(content.startsWith('%PDF-')).toBe(true)
-    expect(content.match(/\/Type \/Page\b/g)).toHaveLength(2)
-    await page.clock.setFixedTime(new Date('2026-11-30T21:21:40.124Z'))
-    const [repeat] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
-    expect(repeat.suggestedFilename()).toBe(`${filenameTitle} - 2026-12-01 00-21-40.124.pdf`)
-    await page.keyboard.press('Escape')
-    await expect(count).toBeHidden()
-    await expect(trigger).toBeFocused()
-    await page.goto(`/?page=app&view=notebook&tab=summary&course=${courseB}`)
-    await expect(trigger).toHaveCount(0)
-  })
+  test(
+    `dawn ranking filters and downloads PDF in ${ar ? 'Arabic' : 'English'}`,
+    { tag: '@landscape' },
+    async ({ page }, testInfo) => {
+      if (testInfo.project.name === 'mobile')
+        await page.setViewportSize({ width: 320, height: 800 })
+      if (ar)
+        await page.addInitScript(() => localStorage.setItem('halaqa-language-preference', 'ar'))
+      const { courseB } = await openSummary(page, 'teacher', 'رجال الفجر')
+      const attendance = Array.from({ length: 26 }, (_, index) => ({
+        rank: index + 1,
+        name: `${ar ? 'طالب تجريبي' : 'Synthetic learner'} ${index + 1}`,
+        presentDays: index < 23 ? 27 : 4,
+      }))
+      let failOnce = true
+      await page.route('**/api/dawn-report', async (route) => {
+        if (failOnce) {
+          failOnce = false
+          await route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+        } else {
+          await route.fulfill({ json: { attendance } })
+        }
+      })
+      const trigger = page.getByRole('button', {
+        name: ar ? 'تصدير ترتيب الحضور PDF' : 'Export attendance ranking PDF',
+      })
+      const triggerBox = await trigger.boundingBox()
+      const titleBox = await page
+        .getByRole('heading', { name: ar ? 'نظرة عامة على الحضور' : 'Attendance overview' })
+        .boundingBox()
+      if (!triggerBox || !titleBox)
+        throw new Error('Expected the ranking action in the summary toolbar')
+      expect(triggerBox.width).toBeGreaterThanOrEqual(44)
+      expect(triggerBox.height).toBeGreaterThanOrEqual(44)
+      expect(triggerBox.y).toBeLessThan(titleBox.y + titleBox.height)
+      expect(triggerBox.y + triggerBox.height).toBeGreaterThan(titleBox.y)
+      await trigger.click()
+      await page.getByRole('button', { name: ar ? 'إعادة المحاولة' : 'Retry' }).click()
+      const count = page.getByRole('textbox', {
+        name: ar ? 'عدد مرات الحضور' : 'Exact present count',
+      })
+      const downloadButton = page.getByRole('button', { name: ar ? 'تنزيل PDF' : 'Download PDF' })
+      await expect(downloadButton).toBeEnabled()
+      await count.fill(ar ? '٢٧' : '27')
+      await expect(page.getByText(ar ? 'النتائج: ٢٣' : 'Matching rows: 23')).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath('dawn-export-controls.png') })
+      const [filtered] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
+      const filteredPath = testInfo.outputPath('dawn-attendance-filtered.pdf')
+      await filtered.saveAs(filteredPath)
+      const filteredContent = (await readFile(filteredPath)).toString('latin1')
+      // The table fits 23 single-line rows when it starts directly below the header.
+      expect(filteredContent.match(/\/Type \/Page\b/g)).toHaveLength(1)
+      await count.fill('0')
+      await expect(downloadButton).toBeDisabled()
+      await expect(page.getByText(ar ? 'لا توجد نتائج مطابقة.' : 'No matching rows.')).toBeVisible()
+      await count.fill('three')
+      await expect(count).toHaveAttribute('aria-invalid', 'true')
+      await expect(downloadButton).toBeDisabled()
+      await count.clear()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        await page.evaluate(() => innerWidth),
+      )
+      await page.clock.setFixedTime(new Date('2026-11-30T21:21:40.123Z'))
+      const [pdf] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
+      const filenameTitle = ar ? 'ترتيب حضور رجال الفجر' : 'Dawn attendance ranking'
+      expect(pdf.suggestedFilename()).toBe(`${filenameTitle} - 2026-12-01 00-21-40.123.pdf`)
+      const path = testInfo.outputPath('dawn-attendance.pdf')
+      await pdf.saveAs(path)
+      const content = (await readFile(path)).toString('latin1')
+      expect(content.startsWith('%PDF-')).toBe(true)
+      expect(content.match(/\/Type \/Page\b/g)).toHaveLength(2)
+      await page.clock.setFixedTime(new Date('2026-11-30T21:21:40.124Z'))
+      const [repeat] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
+      expect(repeat.suggestedFilename()).toBe(`${filenameTitle} - 2026-12-01 00-21-40.124.pdf`)
+      await page.keyboard.press('Escape')
+      await expect(count).toBeHidden()
+      await expect(trigger).toBeFocused()
+      await page.goto(`/?page=app&view=notebook&tab=summary&course=${courseB}`)
+      await expect(trigger).toHaveCount(0)
+    },
+  )
 }
 
 test(
