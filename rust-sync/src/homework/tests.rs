@@ -906,7 +906,7 @@ async fn assistant_lists_and_clears_student_homework_preserving_audit_and_reopen
             "schedule":{"course":course,"audience":{"kind":"group","id":group},"cadence":{"kind":"daily"},"startsOn":today},
         }))
         .unwrap(),
-        false,
+        true,
     )
     .await
     .unwrap();
@@ -914,7 +914,7 @@ async fn assistant_lists_and_clears_student_homework_preserving_audit_and_reopen
         &tx,
         "synthetic-admin",
         stored(json!({"proposal":preview["proposal"]})).unwrap(),
-        false,
+        true,
     )
     .await
     .unwrap();
@@ -981,7 +981,7 @@ async fn assistant_lists_and_clears_student_homework_preserving_audit_and_reopen
         &staff,
         "hw-cleanup-staff",
         "/api/homework/reviews",
-        "filter=outstanding",
+        &format!("course={course}&filter=outstanding"),
         &[],
     )
     .await
