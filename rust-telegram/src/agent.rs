@@ -177,19 +177,6 @@ pub(crate) struct AssistantAccess {
 }
 
 impl AssistantAccess {
-    fn context(&self, auth: &Auth, chat: &str, grant: &str) -> Result<Context> {
-        let mut context = load_context(auth, chat, grant)?;
-        // Applies to both phone and OAuth student sessions.
-        if self
-            .catalog
-            .iter()
-            .any(|tool| tool.name == "get_my_attendance")
-        {
-            context.forget_student_results();
-        }
-        Ok(context)
-    }
-
     pub(crate) async fn verify(auth: &Auth, chat: &str) -> Result<Self> {
         let access = auth.access(chat).await?.ok_or(SignInRequired)?;
         let catalog = live_catalog(auth, &access).await?;
@@ -198,32 +185,22 @@ impl AssistantAccess {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct StaffOnly;
+
+impl std::fmt::Display for StaffOnly {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Telegram assistant requires staff access")
+    }
+}
+
+impl std::error::Error for StaffOnly {}
+
 async fn live_catalog(auth: &Auth, access: &Access) -> Result<Vec<Tool>> {
-    let result = match access {
-        Access::Student(token) => auth
-            .phone::<Value>(json!({"action":"assistant-access","token":token}))
-            .await
-            .and_then(|reply| {
-                if reply["ok"] != true {
-                    return Err(SignInRequired.into());
-                }
-                Ok(vec![Tool {
-                    name: "get_my_attendance".into(),
-                    description: "View your own attendance".into(),
-                    input_schema: json!({"type": "object", "properties": {}, "additionalProperties": false}),
-                }])
-            }),
-        access => Mcp::new(&auth.http, &auth.origin, access)
-            .catalog()
-            .await
-            .map(|catalog| {
-                catalog.into_iter().map(|tool| Tool {
-                    name: tool.name,
-                    description: tool.description,
-                    input_schema: tool.input_schema,
-                }).collect()
-            }),
-    };
+    if matches!(access, Access::Student(_)) {
+        return Err(StaffOnly.into());
+    }
+    let result = Mcp::new(&auth.http, &auth.origin, access).catalog().await;
     match result {
         Err(error)
             if error.downcast_ref::<RequestFailure>().is_some_and(|error| {
@@ -233,7 +210,24 @@ async fn live_catalog(auth: &Auth, access: &Access) -> Result<Vec<Tool>> {
             Err(SignInRequired.into())
         }
         Ok(catalog) if catalog.is_empty() => Err(SignInRequired.into()),
-        result => result,
+        // Only staff can read the notebook or append events. OAuth students can
+        // have profile tools even when their attendance tool is unavailable.
+        Ok(catalog)
+            if !catalog
+                .iter()
+                .any(|tool| matches!(tool.name.as_str(), "list_courses" | "append_events")) =>
+        {
+            Err(StaffOnly.into())
+        }
+        Ok(catalog) => Ok(catalog
+            .into_iter()
+            .map(|tool| Tool {
+                name: tool.name,
+                description: tool.description,
+                input_schema: tool.input_schema,
+            })
+            .collect()),
+        Err(error) => Err(error),
     }
 }
 
@@ -278,22 +272,17 @@ impl Backend for TelegramBackend<'_> {
             .lock()
             .map_err(|_| "agent catalog lock failed")? = match &result {
             Ok(_) => CatalogState::Live,
-            Err(error) if error.is::<SignInRequired>() => CatalogState::Denied,
+            Err(error) if error.is::<SignInRequired>() || error.is::<StaffOnly>() => {
+                CatalogState::Denied
+            }
             Err(_) => CatalogState::Unavailable,
         };
         result
     }
 
     async fn call(&self, name: &str, args: Value) -> Result<Value> {
-        match self.access.as_ref().ok_or("agent access unavailable")? {
-            Access::Student(token) if name == "get_my_attendance" => {
-                self.auth
-                    .phone(json!({"action":"attendance","token":token}))
-                    .await
-            }
-            Access::Student(_) => Err("agent student tool denied".into()),
-            access => self.mcp(access).call(name, args).await,
-        }
+        let access = self.access.as_ref().ok_or("agent access unavailable")?;
+        self.mcp(access).call(name, args).await
     }
 }
 
@@ -355,7 +344,7 @@ impl Agent {
             )?;
         }
         let grant = fingerprint(&verified.access);
-        let mut context = verified.context(auth, chat, &grant)?;
+        let mut context = load_context(auth, chat, &grant)?;
         let AssistantAccess { access, catalog } = verified;
         let backend = TelegramBackend {
             auth,
@@ -496,7 +485,7 @@ impl Agent {
             (selection, pending.grant, pending.lang)
         };
         let verified = AssistantAccess::verify(auth, chat).await?;
-        let mut context = verified.context(auth, chat, &grant)?;
+        let mut context = load_context(auth, chat, &grant)?;
         let AssistantAccess { access, catalog } = verified;
         let backend = TelegramBackend {
             auth,

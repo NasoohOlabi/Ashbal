@@ -49,8 +49,8 @@ for (const lang of ['', 'ar']) {
   await configure('setMyDescription', {
     language_code: lang,
     description: ar
-      ? 'اكتب سؤالك عن استخدام التطبيق مباشرةً في المحادثة. يمكن لمسؤولي الدورة مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك. اضغط على بدء لتسجيل الدخول، ثم استخدم الأزرار للحضور والطلاب والدورات. يرى الطالب سجل حضوره فقط.'
-      : 'Type a question about using the app directly in the chat. Administrators may review assistant questions and replies for three days to support the service. Leave personal details out of questions. Tap Start to sign in, then use the buttons for attendance, students or courses. Students can check their own attendance.',
+      ? 'يمكن للمعلمين والإداريين طرح الأسئلة مباشرةً في المحادثة. يمكن لمسؤولي الدورة مراجعة أسئلتك للمساعد وردوده لمدة ثلاثة أيام. تجنّب إرسال المعلومات الشخصية في أسئلتك. اضغط على بدء لتسجيل الدخول، ثم استخدم الأزرار للحضور والطلاب والدورات. يرى الطالب سجل حضوره فقط.'
+      : 'Teachers and administrators can ask questions directly in the chat. Administrators may review assistant questions and replies for three days to support the service. Leave personal details out of questions. Tap Start to sign in, then use the buttons for attendance, students or courses. Students can check their own attendance.',
   })
 }
 await configure('setChatMenuButton', { menu_button: { type: 'commands' } })

@@ -77,6 +77,7 @@ struct Fake {
     denied: bool,
     outcome: ServerOutcome,
     extra_course: bool,
+    oauth_tools: Option<Vec<&'static str>>,
 }
 
 fn catalog() -> Value {
@@ -220,6 +221,9 @@ async fn fake_mcp(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Valu
         if !fake.denied {
             names.push("sync_attendance");
         }
+        if let Some(tools) = &fake.oauth_tools {
+            names = tools.clone();
+        }
         json!({"tools": names.iter().map(|name| &catalog[*name]).collect::<Vec<_>>()})
     } else {
         let content = match name {
@@ -269,32 +273,13 @@ async fn fake_mcp(State(fake): State<Arc<Mutex<Fake>>>, Json(request): Json<Valu
     Json(json!({"jsonrpc":"2.0","id":request["id"],"result":result})).into_response()
 }
 
-async fn fake_student(
-    State(fake): State<Arc<Mutex<Fake>>>,
-    Json(request): Json<Value>,
-) -> Json<Value> {
-    assert_eq!(request["token"], "synthetic-student-grant");
-    let action = request["action"].as_str().unwrap();
-    fake.lock()
-        .unwrap()
-        .requests
-        .push((action.into(), Value::Null));
-    if action == "assistant-access" {
-        return Json(json!({"ok":true}));
-    }
-    assert_eq!(action, "attendance");
-    Json(
-        json!({"student":{"name":"Demo Lina"},"attendance":[{"course":"Demo Recitation","date":DATE,"status":"excused"}]}),
-    )
-}
-
 async fn server() -> Result<(Auth, Agent, Arc<Mutex<Fake>>, tokio::task::JoinHandle<()>)> {
     let fake = Arc::new(Mutex::new(Fake::default()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let origin: url::Url = format!("http://{}", listener.local_addr()?).parse()?;
     let app = Router::new()
         .route("/api/telegram/teacher-mcp", post(fake_mcp))
-        .route("/api/telegram/student", post(fake_student))
+        .route("/mcp", post(fake_mcp))
         .route("/v1/responses", post(fake_model))
         .with_state(fake.clone());
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -443,7 +428,7 @@ async fn attendance_approval_survives_reload_and_consumes_exact_draft_once() -> 
 }
 
 #[tokio::test]
-async fn student_tool_scope_and_report_delivery_keep_documents_and_grants_private() -> Result<()> {
+async fn report_delivery_keeps_documents_private() -> Result<()> {
     let (auth, agent, fake, server) = server().await?;
     let report = turn(
         &agent,
@@ -458,42 +443,59 @@ async fn student_tool_scope_and_report_delivery_keep_documents_and_grants_privat
         name == "model" && args.to_string().contains("synthetic-workbook")
     }));
 
+    server.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn student_grants_never_reach_the_model_or_attendance_tools() -> Result<()> {
+    let (auth, agent, fake, server) = server().await?;
+    auth.store.replace(&["teacher:101"], &[])?;
+    auth.store.set(
+        "credentials:101",
+        &json!({
+            "access_token":"synthetic-access","refresh_token":"synthetic-refresh",
+            "client":"synthetic-client","expires":now()? + 3_600_000,
+        }),
+        0,
+    )?;
+    // A linked teacher can lose staff access without changing the local OAuth token.
+    let review = turn(
+        &agent,
+        &auth,
+        "Mark Demo Lina present in Demo Recitation on 2026-11-23.",
+    )
+    .await?;
+    fake.lock().unwrap().oauth_tools = Some(vec!["get_account", "get_my_attendance"]);
     fake.lock().unwrap().requests.clear();
+    agent
+        .confirm(&auth, CHAT, approval(&review, 0), Language::En)
+        .await?;
+    assert!(fake.lock().unwrap().writes.is_empty());
+    assert_eq!(
+        fake.lock().unwrap().requests,
+        [("catalog".into(), Value::Null)]
+    );
+    fake.lock().unwrap().requests.clear();
+
+    for tools in [
+        vec!["get_account", "get_my_attendance", "update_profile"],
+        vec!["get_profile", "update_profile"],
+    ] {
+        fake.lock().unwrap().oauth_tools = Some(tools);
+        let result = turn(&agent, &auth, "Show my attendance").await;
+        assert!(result.is_err_and(|e| e.is::<StaffOnly>()));
+        assert_eq!(
+            fake.lock().unwrap().requests,
+            [("catalog".into(), Value::Null)]
+        );
+        fake.lock().unwrap().requests.clear();
+    }
     auth.store
         .set("student:101", &json!("synthetic-student-grant"), 0)?;
-    let verified = AssistantAccess::verify(&auth, CHAT).await?;
-    let grant = fingerprint(&verified.access);
-    auth.store.set(
-        &key("context", CHAT),
-        &json!({
-            "grant":grant,
-            "context":{
-                "turns":["Show my attendance"],
-                "history":[{"role":"user","content":"Show my attendance"},
-                           {"role":"assistant","content":"Internal class: present"}],
-                "labels":{COURSE:"Internal class"}
-            }
-        }),
-        now()? + CONTEXT_TTL,
-    )?;
-    let resumed = serde_json::to_value(verified.context(&auth, CHAT, &grant)?)?;
-    assert_eq!(
-        resumed["history"],
-        json!([{"role":"user","content":"Show my attendance"}])
-    );
-    assert_eq!(resumed["labels"], json!({}));
-    fake.lock().unwrap().requests.clear();
-    let show = turn(&Agent::without_model(), &auth, "Show my attendance").await?;
-    assert!(show.text.contains("Excused: 1"));
-    assert_eq!(
-        fake.lock()
-            .unwrap()
-            .requests
-            .iter()
-            .map(|(name, _)| name.as_str())
-            .collect::<Vec<_>>(),
-        vec!["assistant-access", "attendance", "assistant-access"]
-    );
+    let result = turn(&agent, &auth, "Show my attendance").await;
+    assert!(result.is_err_and(|e| e.is::<StaffOnly>()));
+    assert!(fake.lock().unwrap().requests.is_empty());
     server.abort();
     Ok(())
 }

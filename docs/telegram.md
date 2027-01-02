@@ -38,7 +38,9 @@ Choose a name and enter a Madani mushaf page from 1 to 604 or an inclusive range
 
 ## Ask about Ashbal
 
-Type a question directly in the private bot chat, such as **How do I take attendance?** or **كيف أسجّل الحضور؟**. You can get sign-in and menu help before linking your account. Once signed in, ask for a record you can access, then ask a follow-up. For example, ask who was absent from a course on one date and then ask **What about the next day?**
+The bot assistant is available to teachers and administrators. Student accounts, including those used by parents, can still open **My attendance** from `/menu` and use the other account menus. This applies to both phone and browser linking. The Mini App uses the website and its access rules.
+
+Staff can type a question directly in the private bot chat, such as **How do I take attendance?** or **كيف أسجّل الحضور؟**. Ask who was absent from a course on one date and then ask **What about the next day?**
 
 When you ask the assistant to make a change in a question, it shows what it will save with **Confirm** and **Cancel**. Review the target, date and values before tapping. If the outcome is uncertain, check the record in `/menu` before trying again. Account security changes and private invitation messages use the existing menus and browser steps. Use `/cancel` to clear the current request or `/menu` to open the notebook.
 
@@ -48,7 +50,7 @@ Rate a plain assistant answer within 15 minutes using 👍 or 👎 below it. You
 
 ## Synthetic assistant checks
 
-Run `bun run --no-env-file scripts/agent-fixtures.ts --json` to exercise the legacy offline fixtures. These use synthetic records without a live provider, Telegram account or database.
+For the deployed Rust worker, see the [staff-only assistant checks](journeys/telegram-staff-assistant.md). The following table describes the legacy offline fixtures only. Run `bun run --no-env-file scripts/agent-fixtures.ts --json` to exercise these synthetic records without a live provider, Telegram account or database.
 
 | Ask                                                 | What happens                                                     |
 | --------------------------------------------------- | ---------------------------------------------------------------- |

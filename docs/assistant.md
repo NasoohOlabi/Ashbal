@@ -1,6 +1,6 @@
 # Ashbal assistant
 
-Sign in to an active Ashbal account to use the assistant. Open **Messages → Site assistant** on the website or sign in separately in a private Telegram chat. Use English or Arabic. The assistant requires a connection. Keep passwords, sign-in links and private codes out of questions.
+Sign in to an active Ashbal account to use the assistant. Open **Messages → Site assistant** on the website or, for teachers and administrators, sign in separately in a private Telegram chat. Use English or Arabic. The assistant requires a connection. Keep passwords, sign-in links and private codes out of questions.
 
 Try a question using an exact course or student name. With the synthetic course **Sync Course**, try **Attendance for Sync Course on 2026-11-18**. Students can ask **Show my attendance** or **أرني سجل حضوري**.
 
@@ -22,7 +22,7 @@ Administrators can ask the assistant to merge an inactive duplicate into an acti
 
 ## Saved chats on the website
 
-Internal courses are staff-only. Students can ask about their own attendance in accessible courses. The website keeps student chats separate whenever the set of internal courses on their record changes, so an older answer cannot disclose a newly restricted course. Restoring the same access restores those chats. Telegram keeps student questions for follow-ups and reads attendance again without reusing earlier answers.
+Internal courses are staff-only. Students can ask about their own attendance in accessible courses. The website keeps student chats separate whenever the set of internal courses on their record changes, so an older answer cannot disclose a newly restricted course. Restoring the same access restores those chats. In Telegram, Student accounts can use **My attendance** from `/menu`. The bot assistant is staff-only, including for browser-linked accounts. The Mini App follows website permissions.
 
 The site saves conversations to your Ashbal account. Reopen the assistant to continue the most recent active chat. **New chat** opens an empty conversation and leaves earlier chats in history. Unsent drafts are temporary. Once the site accepts your question it saves it before asking the assistant, then saves the reply before sending it back. If a request is interrupted, you may see just the question. Reopen the chat to check for a reply before trying again. Detected passwords and other private input stay out of history. Telegram has its own separate, short-lived context.
 
@@ -74,7 +74,7 @@ If several records match, type a displayed choice in either channel or tap a Tel
 
 ## Ashbal permissions
 
-The site and Telegram assistant use the assignment-scoped catalog. Teachers can work with assigned students. Grading requires an administrator. A student can ask for their own projected attendance. An unmarked filter uses saved marks even where course rules count a missing mark as an absence. The website assistant can change your display name after confirmation. Teachers can check and record assigned memorization. Administrators can create and enroll students, manage flags, review QR card status and consolidate eligible duplicates. Use the account screens for invitations, access changes, passwords and sign-in numbers.
+The site and Telegram assistant use the assignment-scoped catalog. Teachers can work with assigned students. Grading requires an administrator. On the website, a student can ask for their own projected attendance. An unmarked filter uses saved marks even where course rules count a missing mark as an absence. The website assistant can change your display name after confirmation. Teachers can check and record assigned memorization. Administrators can create and enroll students, manage flags, review QR card status and consolidate eligible duplicates. Use the account screens for invitations, access changes, passwords and sign-in numbers.
 
 ## Configuration and recovery
 
