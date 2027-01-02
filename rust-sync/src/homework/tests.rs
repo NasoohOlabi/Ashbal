@@ -903,7 +903,7 @@ async fn assistant_lists_and_clears_student_homework_preserving_audit_and_reopen
         "synthetic-admin",
         stored(json!({
             "operation":"publish","rubric":daily(),"template":"daily",
-            "schedule":{"course":course,"audience":{"kind":"group","id":group},"cadence":{"kind":"daily"},"startsOn":day_one},
+            "schedule":{"course":course,"audience":{"kind":"group","id":group},"cadence":{"kind":"daily"},"startsOn":today},
         }))
         .unwrap(),
         false,
@@ -919,6 +919,18 @@ async fn assistant_lists_and_clears_student_homework_preserving_audit_and_reopen
     .await
     .unwrap();
     let assignment = activated["assignment"].as_str().unwrap().to_owned();
+    tx.execute(
+        "UPDATE homework_assignments SET starts_on=$1::text::date WHERE id=$2::text::uuid",
+        &[&day_one, &assignment],
+    )
+    .await
+    .unwrap();
+    tx.execute(
+        "UPDATE homework_assignment_versions SET effective_on=$1::text::date WHERE assignment_id=$2::text::uuid",
+        &[&day_one, &assignment],
+    )
+    .await
+    .unwrap();
     tx.execute(
         "UPDATE homework_membership SET joined_at=now()-interval '5 days', enrolled_at=now()-interval '5 days' WHERE enrollment_id=$1::text::uuid",
         &[&enrollment],
@@ -1135,7 +1147,7 @@ async fn assistant_lists_and_clears_student_homework_preserving_audit_and_reopen
         &staff,
         "hw-cleanup-staff",
         "/api/homework/reviews",
-        "filter=all",
+        &format!("course={course}&filter=all"),
         &[],
     )
     .await
@@ -1143,9 +1155,13 @@ async fn assistant_lists_and_clears_student_homework_preserving_audit_and_reopen
     assert_eq!(reviews_after["rows"], json!([]));
     let audit_count: i64 = tx
         .query_one(
-            "SELECT count(*) FROM homework_report_events
-             WHERE actor='synthetic-admin' AND kind='undo' AND payload->>'operation'='adminClearReport'",
-            &[],
+            "SELECT count(*) FROM homework_report_events r
+             JOIN homework_occurrences o ON o.id=r.occurrence_id
+             WHERE o.enrollment_id=$1::text::uuid
+               AND r.actor='synthetic-admin'
+               AND r.kind='undo'
+               AND r.payload->>'operation'='adminClearReport'",
+            &[&enrollment],
         )
         .await
         .unwrap()
@@ -1204,7 +1220,7 @@ async fn assistant_lists_and_clears_student_homework_preserving_audit_and_reopen
         &staff,
         "hw-cleanup-staff",
         "/api/homework/reviews",
-        "filter=outstanding",
+        &format!("course={course}&filter=outstanding"),
         &[],
     )
     .await
