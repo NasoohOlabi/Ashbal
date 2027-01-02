@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_postgres::{Row, Transaction};
@@ -59,7 +61,7 @@ pub(super) async fn mine(
       WHERE ($2::text IS NULL OR c.id=$2::text::uuid)
         AND (NOT a.retired AND e.active AND (a.audience='course'
           OR a.audience='group' AND a.group_id=e.group_id OR a.audience='selected' AND e.id=ANY(a.enrollment_ids))
-          OR EXISTS (SELECT FROM homework_occurrences o WHERE o.assignment_id=a.id AND o.enrollment_id=e.id)
+          OR EXISTS (SELECT FROM homework_occurrences o WHERE o.assignment_id=a.id AND o.enrollment_id=e.id AND o.answers<>'{{}}'::jsonb)
           OR (NOT a.retired AND e.active AND a.audience='group' AND EXISTS (
             SELECT FROM homework_membership m WHERE m.enrollment_id=e.id AND m.group_id=a.group_id
               AND (m.left_at IS NULL OR (m.left_at AT TIME ZONE 'Asia/Damascus')::date>a.starts_on)
@@ -171,7 +173,7 @@ async fn context(
       SELECT e.id::text,k.opportunity,COALESCE(o.version,v.version),a.program_id::text,r.rubric,
         o.id::text,o.latest_revision::text,COALESCE(o.answers,'{{}}'),c.points_enabled,
         e.active AND c.open AND NOT a.paused AND NOT a.retired AND k.day <= homework_today()
-          AND (o.id IS NOT NULL OR homework_scheduled(a,e.id,k.day) AND EXISTS (
+          AND ((o.id IS NOT NULL AND o.answers<>'{{}}'::jsonb) OR homework_scheduled(a,e.id,k.day) AND EXISTS (
              SELECT FROM homework_membership m WHERE m.enrollment_id=e.id AND m.left_at IS NULL
                AND (m.enrolled_at AT TIME ZONE 'Asia/Damascus')::date <= k.day
           )),
@@ -185,11 +187,11 @@ async fn context(
         WHERE assignment_id=a.id AND effective_on <= k.day ORDER BY effective_on DESC,version DESC LIMIT 1
       ) v ON true
       JOIN homework_versions r ON r.program_id=a.program_id AND r.version=COALESCE(o.version,v.version)
-      LEFT JOIN homework_day_drafts d ON d.enrollment_id=e.id AND d.assignment_id=a.id AND d.report_on=k.day AND o.id IS NULL
+      LEFT JOIN homework_day_drafts d ON d.enrollment_id=e.id AND d.assignment_id=a.id AND d.report_on=k.day AND (o.id IS NULL OR o.answers='{{}}'::jsonb)
       LEFT JOIN homework_versions prior ON prior.program_id=a.program_id AND prior.version=d.version AND d.version<>v.version
       WHERE a.id=$2::text::uuid
         AND (a.cadence<>'once' OR $3::text::date=COALESCE(o.report_on,k.day))
-        AND (o.id IS NOT NULL OR homework_scheduled(a,e.id,k.day))"),
+        AND ((o.id IS NOT NULL AND o.answers<>'{{}}'::jsonb) OR homework_scheduled(a,e.id,k.day))"),
         &[&student,&request.assignment,&request.date],
     ).await?.ok_or(Error::NotFound)?;
     Ok(Context {
@@ -260,9 +262,12 @@ pub(super) async fn save_draft(
     if !current.editable {
         return Err(Error::Forbidden);
     }
-    if current.occurrence.is_some()
+    if current
+        .answers
+        .as_object()
+        .is_some_and(|answers| !answers.is_empty())
         || current.version != input.version
-        || input.expected_revision.is_some()
+        || current.revision != input.expected_revision
     {
         return Err(Error::Conflict);
     }
@@ -893,4 +898,347 @@ async fn decide(
         ON CONFLICT (reader,occurrence_id) DO UPDATE SET seen_sequence=greatest(homework_read_receipts.seen_sequence,excluded.seen_sequence)",
         &[&actor,&input.occurrence]).await?;
     Ok(event.id)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AssistantList {
+    student_id: String,
+    course_id: Option<String>,
+    from: Option<String>,
+    through: Option<String>,
+}
+
+pub(super) async fn assistant_list(tx: &Transaction<'_>, args: Value) -> Result<Value, Error> {
+    if !super::installed(tx).await? {
+        return Err(Error::NotFound);
+    }
+    let input: AssistantList = serde_json::from_value(args).map_err(|_| Error::Invalid)?;
+    uuid(&input.student_id)?;
+    if let Some(course_id) = input.course_id.as_deref() {
+        uuid(course_id)?;
+    }
+    if let Some(from) = input.from.as_deref() {
+        date(from)?;
+    }
+    if let Some(through) = input.through.as_deref() {
+        date(through)?;
+    }
+    if matches!((input.from.as_deref(), input.through.as_deref()), (Some(a), Some(b)) if a > b) {
+        return Err(Error::Invalid);
+    }
+    let student_name: String = tx
+        .query_opt(
+            "SELECT name FROM students WHERE id=$1::text::uuid AND deleted_at IS NULL",
+            &[&input.student_id],
+        )
+        .await?
+        .ok_or(Error::NotFound)?
+        .get(0);
+    let report_rows = tx
+        .query(
+            "SELECT o.id::text, o.assignment_id::text, o.enrollment_id::text, c.id::text, c.name,
+               o.report_on::text, o.latest_revision::text, v.rubric->'label',
+               o.personal_points, o.official_points, cardinality(o.pending),
+               o.official_answers <> '{}'::jsonb, o.corrected
+             FROM homework_occurrences o
+             JOIN course_enrollments e ON e.id=o.enrollment_id
+             JOIN courses c ON c.id=e.course_id
+             JOIN homework_versions v ON v.program_id=o.program_id AND v.version=o.version
+             WHERE e.student_id=$1::text::uuid
+               AND ($2::text IS NULL OR e.course_id=$2::text::uuid)
+               AND ($3::text IS NULL OR o.report_on>=$3::text::date)
+               AND ($4::text IS NULL OR o.report_on<=$4::text::date)
+               AND (o.answers<>'{}'::jsonb OR o.report_sequence IS NOT NULL)
+             ORDER BY o.report_on DESC, o.id
+             LIMIT 51",
+            &[
+                &input.student_id,
+                &input.course_id,
+                &input.from,
+                &input.through,
+            ],
+        )
+        .await?;
+    let draft_rows = tx
+        .query(
+            "SELECT d.enrollment_id::text, d.assignment_id::text, c.id::text, c.name,
+               d.report_on::text, d.revision::text, v.rubric->'label'
+             FROM homework_day_drafts d
+             JOIN course_enrollments e ON e.id=d.enrollment_id
+             JOIN courses c ON c.id=e.course_id
+             JOIN homework_assignments a ON a.id=d.assignment_id
+             JOIN homework_versions v ON v.program_id=a.program_id AND v.version=d.version
+             WHERE e.student_id=$1::text::uuid
+               AND ($2::text IS NULL OR e.course_id=$2::text::uuid)
+               AND ($3::text IS NULL OR d.report_on>=$3::text::date)
+               AND ($4::text IS NULL OR d.report_on<=$4::text::date)
+             ORDER BY d.report_on DESC, d.assignment_id, d.enrollment_id
+             LIMIT 51",
+            &[
+                &input.student_id,
+                &input.course_id,
+                &input.from,
+                &input.through,
+            ],
+        )
+        .await?;
+    let mut reports = Vec::new();
+    let mut personal_points = 0i64;
+    let mut official_points = 0i64;
+    for row in report_rows.iter().take(50) {
+        let personal = row.get::<_, i32>(8);
+        let official = row.get::<_, i32>(9);
+        let pending = row.get::<_, i32>(10);
+        let has_official = row.get::<_, bool>(11);
+        personal_points += i64::from(personal);
+        official_points += i64::from(official);
+        reports.push(json!({
+            "occurrenceId": row.get::<_, String>(0),
+            "assignmentId": row.get::<_, String>(1),
+            "enrollmentId": row.get::<_, String>(2),
+            "courseId": row.get::<_, String>(3),
+            "courseName": row.get::<_, String>(4),
+            "date": row.get::<_, String>(5),
+            "revision": row.get::<_, Option<String>>(6),
+            "programLabel": row.get::<_, Value>(7),
+            "personalPoints": personal,
+            "officialPoints": official,
+            "pendingCount": pending,
+            "approved": pending == 0 && has_official,
+            "corrected": row.get::<_, bool>(12),
+        }));
+    }
+    let drafts: Vec<_> = draft_rows
+        .iter()
+        .take(50)
+        .map(|row| {
+            json!({
+                "enrollmentId": row.get::<_, String>(0),
+                "assignmentId": row.get::<_, String>(1),
+                "courseId": row.get::<_, String>(2),
+                "courseName": row.get::<_, String>(3),
+                "date": row.get::<_, String>(4),
+                "draftRevision": row.get::<_, String>(5),
+                "programLabel": row.get::<_, Value>(6),
+            })
+        })
+        .collect();
+    Ok(json!({
+        "studentId": input.student_id,
+        "studentName": student_name,
+        "reports": reports,
+        "drafts": drafts,
+        "totals": {
+            "reports": reports.len(),
+            "drafts": drafts.len(),
+            "personalPoints": personal_points,
+            "officialPoints": official_points,
+        },
+        "hasMore": report_rows.len() > 50 || draft_rows.len() > 50,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ClearReportTarget {
+    occurrence_id: String,
+    expected_revision: String,
+    request_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ClearDraftTarget {
+    enrollment_id: String,
+    assignment_id: String,
+    date: String,
+    expected_revision: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AssistantClear {
+    student_id: String,
+    course_id: String,
+    #[serde(default)]
+    reports: Vec<ClearReportTarget>,
+    #[serde(default)]
+    drafts: Vec<ClearDraftTarget>,
+    reason: Option<String>,
+}
+
+pub(super) async fn assistant_clear(
+    tx: &Transaction<'_>,
+    actor: &str,
+    args: Value,
+) -> Result<Value, Error> {
+    if !super::installed(tx).await? {
+        return Err(Error::NotFound);
+    }
+    let mut input: AssistantClear = serde_json::from_value(args).map_err(|_| Error::Invalid)?;
+    uuid(&input.student_id)?;
+    uuid(&input.course_id)?;
+    if (input.reports.is_empty() && input.drafts.is_empty())
+        || input.reports.len() > 20
+        || input.drafts.len() > 20
+    {
+        return Err(Error::Invalid);
+    }
+    let reason = match input.reason.as_deref().map(str::trim) {
+        None | Some("") => "Admin homework cleanup",
+        Some(text) if text.chars().count() <= 200 && !text.chars().any(char::is_control) => text,
+        _ => return Err(Error::Invalid),
+    };
+    let mut seen_reports = BTreeSet::new();
+    let mut seen_requests = BTreeSet::new();
+    for item in &input.reports {
+        uuid(&item.occurrence_id)?;
+        uuid(&item.expected_revision)?;
+        uuid(&item.request_id)?;
+        if !seen_reports.insert(item.occurrence_id.to_ascii_lowercase())
+            || !seen_requests.insert(item.request_id.to_ascii_lowercase())
+        {
+            return Err(Error::Invalid);
+        }
+    }
+    let mut seen_drafts = BTreeSet::new();
+    for item in &input.drafts {
+        uuid(&item.enrollment_id)?;
+        uuid(&item.assignment_id)?;
+        date(&item.date)?;
+        uuid(&item.expected_revision)?;
+        if !seen_drafts.insert((
+            item.enrollment_id.to_ascii_lowercase(),
+            item.assignment_id.to_ascii_lowercase(),
+            item.date.clone(),
+        )) {
+            return Err(Error::Invalid);
+        }
+    }
+    let enrollments = tx
+        .query(
+            "SELECT e.id FROM course_enrollments e
+             JOIN students s ON s.id=e.student_id
+             WHERE e.student_id=$1::text::uuid AND e.course_id=$2::text::uuid AND s.deleted_at IS NULL
+             ORDER BY e.id FOR UPDATE OF e",
+            &[&input.student_id, &input.course_id],
+        )
+        .await?;
+    if enrollments.is_empty() {
+        return Err(Error::NotFound);
+    }
+    input
+        .reports
+        .sort_by(|a, b| a.occurrence_id.cmp(&b.occurrence_id));
+    input.drafts.sort_by(|a, b| {
+        (&a.enrollment_id, &a.assignment_id, &a.date).cmp(&(
+            &b.enrollment_id,
+            &b.assignment_id,
+            &b.date,
+        ))
+    });
+    let payload = json!({"operation":"adminClearReport","reason":reason});
+    let mut personal_points_reset = 0i64;
+    let mut official_points_reset = 0i64;
+    for target in &input.reports {
+        let row = tx
+            .query_opt(
+                "SELECT o.id::text AS occurrence, o.latest_revision::text, o.report_revision::text,
+                   o.report_sequence, o.answers, o.family_note, o.official_answers, o.pending,
+                   o.personal_points, o.official_points
+                 FROM homework_occurrences o
+                 JOIN course_enrollments e ON e.id=o.enrollment_id
+                 WHERE o.id=$1::text::uuid
+                   AND e.student_id=$2::text::uuid
+                   AND e.course_id=$3::text::uuid
+                 FOR UPDATE OF o",
+                &[&target.occurrence_id, &input.student_id, &input.course_id],
+            )
+            .await?
+            .ok_or(Error::Conflict)?;
+        if replay(
+            tx,
+            actor,
+            &target.request_id,
+            &payload,
+            Some(&target.occurrence_id),
+        )
+        .await?
+        {
+            continue;
+        }
+        let prior = report(&row)?;
+        let report_seq: Option<i64> = row.get("report_sequence");
+        if row.get::<_, Option<&str>>("latest_revision") != Some(target.expected_revision.as_str())
+            || (prior.answers.is_empty() && report_seq.is_none())
+        {
+            return Err(Error::Conflict);
+        }
+        personal_points_reset += i64::from(row.get::<_, i32>("personal_points"));
+        official_points_reset += i64::from(row.get::<_, i32>("official_points"));
+        let event = append(
+            tx,
+            actor,
+            &target.request_id,
+            &row,
+            "undo",
+            &payload,
+            &prior,
+        )
+        .await?;
+        tx.execute(
+            "UPDATE homework_occurrences
+             SET latest_revision=$2::text::uuid,
+                 report_revision=NULL,
+                 report_sequence=NULL,
+                 receipt_sequence=$3,
+                 reported_at=NULL,
+                 corrected=false,
+                 answers='{}'::jsonb,
+                 family_note='',
+                 official_answers='{}'::jsonb,
+                 pending='{}'::text[],
+                 personal_points=0,
+                 official_points=0,
+                 personal_grade=NULL,
+                 official_grade=NULL
+             WHERE id=$1::text::uuid",
+            &[&target.occurrence_id, &event.id, &event.sequence],
+        )
+        .await?;
+    }
+    for target in &input.drafts {
+        let deleted = tx
+            .execute(
+                "DELETE FROM homework_day_drafts d
+                 USING course_enrollments e
+                 WHERE d.enrollment_id=e.id
+                   AND e.student_id=$1::text::uuid
+                   AND e.course_id=$2::text::uuid
+                   AND d.enrollment_id=$3::text::uuid
+                   AND d.assignment_id=$4::text::uuid
+                   AND d.report_on=$5::text::date
+                   AND d.revision=$6::text::uuid",
+                &[
+                    &input.student_id,
+                    &input.course_id,
+                    &target.enrollment_id,
+                    &target.assignment_id,
+                    &target.date,
+                    &target.expected_revision,
+                ],
+            )
+            .await?;
+        if deleted != 1 {
+            return Err(Error::Conflict);
+        }
+    }
+    Ok(json!({
+        "cleared": true,
+        "reports": input.reports.len(),
+        "drafts": input.drafts.len(),
+        "personalPointsReset": personal_points_reset,
+        "officialPointsReset": official_points_reset,
+    }))
 }

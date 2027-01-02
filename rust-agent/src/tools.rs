@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{SecondsFormat, Utc};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -31,6 +31,8 @@ pub(super) enum Name {
     PreviewHomeworkProgram,
     GetHomeworkPreview,
     ConfirmHomeworkProgram,
+    ListStudentHomework,
+    ClearStudentHomework,
     SetStudentFlag,
     ClearStudentFlag,
     GetAccount,
@@ -74,6 +76,8 @@ impl Name {
             Self::PreviewHomeworkProgram => "preview_homework_program",
             Self::GetHomeworkPreview => "get_homework_preview",
             Self::ConfirmHomeworkProgram => "confirm_homework_program",
+            Self::ListStudentHomework => "list_student_homework",
+            Self::ClearStudentHomework => "clear_student_homework",
             Self::SetStudentFlag => "set_student_flag",
             Self::ClearStudentFlag => "clear_student_flag",
             Self::GetAccount => "get_account",
@@ -119,7 +123,8 @@ impl Name {
             | Self::ExportCourseReport => false,
             Self::ListHomeworkPrograms
             | Self::PreviewHomeworkProgram
-            | Self::GetHomeworkPreview => false,
+            | Self::GetHomeworkPreview
+            | Self::ListStudentHomework => false,
             Self::SaveStudent
             | Self::CreateStudentInCourse
             | Self::MergeStudents
@@ -138,7 +143,7 @@ impl Name {
             | Self::SaveGrades
             | Self::SaveGradeDecision
             | Self::SetHandbookReceived => true,
-            Self::ConfirmHomeworkProgram => true,
+            Self::ConfirmHomeworkProgram | Self::ClearStudentHomework => true,
         }
     }
 
@@ -171,6 +176,9 @@ impl Name {
             Self::SetStudentFlag => lang.text("Change student flag", "تعديل علامة الطالب"),
             Self::ClearStudentFlag => {
                 lang.text("Clear flag for all students", "إزالة العلامة عن جميع الطلاب")
+            }
+            Self::ClearStudentHomework => {
+                lang.text("Clear student homework records", "مسح سجلات واجبات الطالب")
             }
             _ => "",
         }
@@ -403,6 +411,7 @@ impl Allowed {
                             && event.get("editTime").is_none()
                     })
             }),
+            Name::ClearStudentHomework => valid_homework_clear(args),
             _ => true,
         };
         if !allowed {
@@ -417,6 +426,16 @@ impl Allowed {
             Name::RecordAwqafAssessments => {
                 if let Some(record) = parameters.pointer_mut("/properties/records/items") {
                     hide_event_version(record);
+                }
+            }
+            Name::ClearStudentHomework => {
+                if let Some(item) = parameters.pointer_mut("/properties/reports/items") {
+                    if let Some(fields) = item["properties"].as_object_mut() {
+                        fields.remove("requestId");
+                    }
+                    if let Some(required) = item["required"].as_array_mut() {
+                        required.retain(|key| key != "requestId");
+                    }
                 }
             }
             Name::UpdateProfile => {
@@ -540,6 +559,48 @@ fn valid_student_change(operation: &Value) -> bool {
     }
 }
 
+fn valid_homework_clear(args: &Value) -> bool {
+    let reports = args.get("reports").and_then(Value::as_array);
+    let drafts = args.get("drafts").and_then(Value::as_array);
+    if (args.get("reports").is_some() && reports.is_none())
+        || (args.get("drafts").is_some() && drafts.is_none())
+    {
+        return false;
+    }
+    let reports = reports.map_or(&[][..], Vec::as_slice);
+    let drafts = drafts.map_or(&[][..], Vec::as_slice);
+    if reports.is_empty() && drafts.is_empty() {
+        return false;
+    }
+    let mut seen_reports = BTreeSet::new();
+    for item in reports {
+        let Some(id) = item["occurrenceId"].as_str() else {
+            return false;
+        };
+        if !seen_reports.insert(id.to_ascii_lowercase()) {
+            return false;
+        }
+    }
+    let mut seen_drafts = BTreeSet::new();
+    for item in drafts {
+        let (Some(enrollment), Some(assignment), Some(date)) = (
+            item["enrollmentId"].as_str(),
+            item["assignmentId"].as_str(),
+            item["date"].as_str(),
+        ) else {
+            return false;
+        };
+        if !seen_drafts.insert((
+            enrollment.to_ascii_lowercase(),
+            assignment.to_ascii_lowercase(),
+            date.to_owned(),
+        )) {
+            return false;
+        }
+    }
+    true
+}
+
 fn hide_event_version(schema: &mut Value) {
     if let Some(fields) = schema["properties"].as_object_mut() {
         for key in ["id", "clientTime", "editTime"] {
@@ -608,6 +669,24 @@ pub(super) fn prepare(name: Name, mut args: Value) -> Result<Value> {
                     .as_object_mut()
                     .ok_or("invalid assessment")?
                     .insert("id".into(), json!(uuid()?));
+            }
+        }
+        Name::ClearStudentHomework => {
+            let object = args.as_object_mut().ok_or("invalid homework cleanup")?;
+            if !object.contains_key("reports") {
+                object.insert("reports".into(), json!([]));
+            }
+            if !object.contains_key("drafts") {
+                object.insert("drafts".into(), json!([]));
+            }
+            for item in object
+                .get_mut("reports")
+                .and_then(Value::as_array_mut)
+                .ok_or("invalid homework reports")?
+            {
+                item.as_object_mut()
+                    .ok_or("invalid homework report")?
+                    .insert("requestId".into(), json!(uuid()?));
             }
         }
         Name::AppendEvents => {
@@ -860,6 +939,8 @@ pub(super) fn serialize_for_model(value: &Value) -> String {
                 "session",
                 "rows",
                 "records",
+                "reports",
+                "drafts",
                 "students",
                 "totals",
                 "followUp",

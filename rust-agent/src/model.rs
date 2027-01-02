@@ -125,6 +125,9 @@ fn tool_guidance(available: &[&Allowed]) -> String {
     if has(ExportCourseReport) {
         rules.push_str("- Only pass format='xlsx' to export_course_report when the user explicitly asks to download an Excel file.\n");
     }
+    if has(ListStudentHomework) {
+        rules.push_str("- To inspect a student's homework reports or drafts, resolve the student with find_students first, then call list_student_homework(studentId=..., optional courseId/from/through).\n");
+    }
     if !available.iter().any(|tool| tool.name.write()) {
         rules.push_str("- This turn is read-only. Do not offer to save changes.\n");
         return rules;
@@ -153,6 +156,9 @@ fn tool_guidance(available: &[&Allowed]) -> String {
     rules.push_str("- Awqaf marks (سبر الأوقاف, علامات السبر) belong in Points. Never substitute grades, notes or memorization pages. A separate name correction must not resume a pending batch.\n");
     if has(RecordAwqafAssessments) && has(FindStudents) {
         rules.push_str("- Use record_awqaf_assessments for Awqaf marks. Resolve the open course and all students with find_students again on the proposal turn, using parallel searches. Put all rows in a single call, preserving the assessment (e.g. الجزء ٥) separately from the mark. Ask for the exact day if missing, never infer it from row numbers, birth years, scores or month/year. Retain the list for the reply. Apply a shared date (e.g. كلهم ٢٣ تشرين الثاني) to every row using the date allowed by the tool.\n");
+    }
+    if has(ClearStudentHomework) && has(ListStudentHomework) {
+        rules.push_str("- To delete, clear, or reset a student's homework reports or drafts (for example test records before handing an account over to a parent), first inspect them with list_student_homework in the same turn. If the student has homework in multiple courses and the course was not specified, ask which course to clear. Call clear_student_homework with exact studentId, courseId, report {occurrenceId, expectedRevision}, and draft {enrollmentId, assignmentId, date, expectedRevision} values from list_student_homework, plus a brief reason. Clearing resets submitted reports while preserving immutable audit history and removes unfinished drafts without touching attendance or memorization. If no matching records exist, report that instead of proposing a write.\n");
     }
     rules
 }
@@ -309,6 +315,12 @@ fn default_description(name: Name) -> &'static str {
         GetHomeworkPreview => "Read a homework proposal preview by proposal ID.",
         ConfirmHomeworkProgram => {
             "Present a previously validated homework proposal for administrator confirmation."
+        }
+        ListStudentHomework => {
+            "List a student's submitted homework reports and unfinished drafts with dates, points, status counts, and revision tokens."
+        }
+        ClearStudentHomework => {
+            "Propose clearing selected submitted homework reports and/or removing unfinished drafts for a student in one course using exact targets from list_student_homework."
         }
     }
 }
@@ -723,6 +735,29 @@ struct WriteSources {
     sessions: Vec<Value>,
     profiles: HashMap<String, Value>,
     enrollments: HashMap<String, (String, String, String)>,
+    student_homework: HashMap<String, StudentHomeworkSnapshot>,
+}
+
+#[derive(Default)]
+struct StudentHomeworkSnapshot {
+    student_name: String,
+    reports: HashMap<String, HomeworkReportSource>,
+    drafts: HashMap<(String, String, String), HomeworkDraftSource>,
+}
+
+struct HomeworkReportSource {
+    course_id: String,
+    course_name: String,
+    date: String,
+    revision: String,
+    personal_points: i64,
+    official_points: i64,
+}
+
+struct HomeworkDraftSource {
+    course_id: String,
+    course_name: String,
+    revision: String,
 }
 
 impl WriteSources {
@@ -738,6 +773,86 @@ impl WriteSources {
                 }
                 self.profiles.insert(id.to_owned(), profile);
             }
+        }
+        if name == Name::ListStudentHomework {
+            if let (Some(student_id), Some(student_name)) = (
+                data["studentId"].as_str(),
+                data["studentName"]
+                    .as_str()
+                    .filter(|name| tools::safe_label(name)),
+            ) {
+                let entry = self
+                    .student_homework
+                    .entry(student_id.to_ascii_lowercase())
+                    .or_default();
+                entry.student_name = student_name.to_owned();
+                for report in data["reports"].as_array().into_iter().flatten() {
+                    if let (
+                        Some(occurrence_id),
+                        Some(course_id),
+                        Some(course_name),
+                        Some(date),
+                        Some(revision),
+                        Some(personal_points),
+                        Some(official_points),
+                    ) = (
+                        report["occurrenceId"].as_str(),
+                        report["courseId"].as_str(),
+                        report["courseName"]
+                            .as_str()
+                            .filter(|name| tools::safe_label(name)),
+                        report["date"].as_str().filter(|date| schema::date(date)),
+                        report["revision"].as_str(),
+                        report["personalPoints"].as_i64(),
+                        report["officialPoints"].as_i64(),
+                    ) {
+                        entry.reports.insert(
+                            occurrence_id.to_ascii_lowercase(),
+                            HomeworkReportSource {
+                                course_id: course_id.to_ascii_lowercase(),
+                                course_name: course_name.to_owned(),
+                                date: date.to_owned(),
+                                revision: revision.to_owned(),
+                                personal_points,
+                                official_points,
+                            },
+                        );
+                    }
+                }
+                for draft in data["drafts"].as_array().into_iter().flatten() {
+                    if let (
+                        Some(enrollment_id),
+                        Some(assignment_id),
+                        Some(course_id),
+                        Some(course_name),
+                        Some(date),
+                        Some(revision),
+                    ) = (
+                        draft["enrollmentId"].as_str(),
+                        draft["assignmentId"].as_str(),
+                        draft["courseId"].as_str(),
+                        draft["courseName"]
+                            .as_str()
+                            .filter(|name| tools::safe_label(name)),
+                        draft["date"].as_str().filter(|date| schema::date(date)),
+                        draft["draftRevision"].as_str(),
+                    ) {
+                        entry.drafts.insert(
+                            (
+                                enrollment_id.to_ascii_lowercase(),
+                                assignment_id.to_ascii_lowercase(),
+                                date.to_owned(),
+                            ),
+                            HomeworkDraftSource {
+                                course_id: course_id.to_ascii_lowercase(),
+                                course_name: course_name.to_owned(),
+                                revision: revision.to_owned(),
+                            },
+                        );
+                    }
+                }
+            }
+            return;
         }
         if name != Name::FindStudents {
             return;
@@ -815,6 +930,132 @@ impl WriteSources {
         }
         Ok(())
     }
+
+    fn bind_homework_cleanup(&self, args: &Value, lang: Language) -> Result<String> {
+        let student_id = args["studentId"]
+            .as_str()
+            .ok_or("Missing studentId")?
+            .to_ascii_lowercase();
+        let course_id = args["courseId"]
+            .as_str()
+            .ok_or("Missing courseId")?
+            .to_ascii_lowercase();
+        let snapshot = self.student_homework.get(&student_id).ok_or(
+            "Inspect the student's homework with list_student_homework in this turn before calling clear_student_homework.",
+        )?;
+        let mut course_name: Option<&str> = None;
+        let mut report_dates = Vec::new();
+        let mut personal_points = 0i64;
+        let mut official_points = 0i64;
+        for item in args["reports"].as_array().into_iter().flatten() {
+            let occurrence_id = item["occurrenceId"]
+                .as_str()
+                .ok_or("Missing occurrenceId")?
+                .to_ascii_lowercase();
+            let expected_revision = item["expectedRevision"]
+                .as_str()
+                .ok_or("Missing expectedRevision")?;
+            let source = snapshot.reports.get(&occurrence_id).filter(|source| {
+                source.course_id == course_id
+                    && source.revision.eq_ignore_ascii_case(expected_revision)
+            }).ok_or(
+                "Each report must match a live occurrenceId, courseId, and revision returned by list_student_homework in this turn.",
+            )?;
+            course_name.get_or_insert(source.course_name.as_str());
+            report_dates.push(source.date.as_str());
+            personal_points += source.personal_points;
+            official_points += source.official_points;
+        }
+        let mut draft_dates = Vec::new();
+        for item in args["drafts"].as_array().into_iter().flatten() {
+            let enrollment_id = item["enrollmentId"]
+                .as_str()
+                .ok_or("Missing enrollmentId")?
+                .to_ascii_lowercase();
+            let assignment_id = item["assignmentId"]
+                .as_str()
+                .ok_or("Missing assignmentId")?
+                .to_ascii_lowercase();
+            let date = item["date"].as_str().ok_or("Missing draft date")?;
+            let expected_revision = item["expectedRevision"]
+                .as_str()
+                .ok_or("Missing expectedRevision")?;
+            let source = snapshot
+                .drafts
+                .get(&(enrollment_id, assignment_id, date.to_owned()))
+                .filter(|source| {
+                    source.course_id == course_id
+                        && source.revision.eq_ignore_ascii_case(expected_revision)
+                })
+                .ok_or(
+                    "Each draft must match a live enrollmentId, assignmentId, date, courseId, and draftRevision returned by list_student_homework in this turn.",
+                )?;
+            course_name.get_or_insert(source.course_name.as_str());
+            draft_dates.push(date);
+        }
+        let course_name = course_name.ok_or("Select at least one report or draft to clear.")?;
+        report_dates.sort_unstable();
+        draft_dates.sort_unstable();
+        let sep = lang.text(", ", "، ");
+        let mut lines = vec![
+            format!(
+                "{}: {}",
+                lang.text("Confirm", "تأكيد"),
+                lang.text("Clear student homework records", "مسح سجلات واجبات الطالب")
+            ),
+            format!(
+                "{}: {}",
+                lang.text("Student", "الطالب"),
+                snapshot.student_name
+            ),
+            format!("{}: {}", lang.text("Course", "الدورة"), course_name),
+        ];
+        if !report_dates.is_empty() {
+            lines.push(format!(
+                "{}: {} ({})",
+                lang.text("Submitted reports to clear", "التقارير المقدّمة للمسح"),
+                report_dates.len(),
+                report_dates.join(sep)
+            ));
+        }
+        if !draft_dates.is_empty() {
+            lines.push(format!(
+                "{}: {} ({})",
+                lang.text("Drafts to remove", "المسودات للحذف"),
+                draft_dates.len(),
+                draft_dates.join(sep)
+            ));
+        }
+        if !report_dates.is_empty() {
+            lines.push(format!(
+                "{}: {} {} · {} {}",
+                lang.text("Points reset", "تصفير النقاط"),
+                personal_points,
+                lang.text("personal", "شخصية"),
+                official_points,
+                lang.text("official", "رسمية")
+            ));
+        }
+        if let Some(reason) = args["reason"]
+            .as_str()
+            .map(str::trim)
+            .filter(|reason| !reason.is_empty())
+        {
+            lines.push(format!("{}: {reason}", lang.text("Reason", "السبب")));
+        }
+        lines.push(
+            lang.text(
+                "Audit history is preserved. Attendance and memorization are untouched.",
+                "يُحفظ سجل التدقيق دون تغيير الحضور أو الحفظ.",
+            )
+            .to_owned(),
+        );
+        let text = lines.join("\n");
+        if text.encode_utf16().count() > 3500 {
+            return Err("agent preview too large".into());
+        }
+        Ok(text)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -848,6 +1089,18 @@ async fn process_call(
             sources
                 .bind_assessments(&prepared, labels)
                 .map_err(|err| CallError::Recoverable(err.to_string()))?;
+        }
+        if tool.name == Name::ClearStudentHomework {
+            let text = sources
+                .bind_homework_cleanup(&prepared, lang)
+                .map_err(|err| CallError::Recoverable(err.to_string()))?;
+            return Ok(CallResult::Reply(Reply::Approval {
+                text,
+                draft: Draft {
+                    name: tool.name,
+                    args: prepared,
+                },
+            }));
         }
         if tool.name == Name::ConfirmHomeworkProgram {
             let preview = tokio::time::timeout_at(
@@ -1295,6 +1548,307 @@ mod homework_tests {
             );
         }
     }
+
+    fn list_student_homework_tool() -> crate::Tool {
+        crate::Tool {
+            name: "list_student_homework".into(),
+            description: String::new(),
+            input_schema: json!({
+                "type":"object",
+                "properties":{
+                    "studentId":{"type":"string","format":"uuid"},
+                    "courseId":{"type":"string","format":"uuid"},
+                    "from":{"type":"string","format":"date"},
+                    "through":{"type":"string","format":"date"}
+                },
+                "required":["studentId"],
+                "additionalProperties":false
+            }),
+        }
+    }
+
+    fn clear_student_homework_tool() -> crate::Tool {
+        crate::Tool {
+            name: "clear_student_homework".into(),
+            description: String::new(),
+            input_schema: json!({
+                "type":"object",
+                "properties":{
+                    "studentId":{"type":"string","format":"uuid"},
+                    "courseId":{"type":"string","format":"uuid"},
+                    "reports":{
+                        "type":"array",
+                        "maxItems":20,
+                        "items":{
+                            "type":"object",
+                            "properties":{
+                                "occurrenceId":{"type":"string","format":"uuid"},
+                                "expectedRevision":{"type":"string","format":"uuid"},
+                                "requestId":{"type":"string","format":"uuid"}
+                            },
+                            "required":["occurrenceId","expectedRevision","requestId"],
+                            "additionalProperties":false
+                        }
+                    },
+                    "drafts":{
+                        "type":"array",
+                        "maxItems":20,
+                        "items":{
+                            "type":"object",
+                            "properties":{
+                                "enrollmentId":{"type":"string","format":"uuid"},
+                                "assignmentId":{"type":"string","format":"uuid"},
+                                "date":{"type":"string","format":"date"},
+                                "expectedRevision":{"type":"string","format":"uuid"}
+                            },
+                            "required":["enrollmentId","assignmentId","date","expectedRevision"],
+                            "additionalProperties":false
+                        }
+                    },
+                    "reason":{"type":"string","maxLength":200}
+                },
+                "required":["studentId","courseId"],
+                "additionalProperties":false
+            }),
+        }
+    }
+
+    struct CleanupBackend {
+        dispatches: AtomicUsize,
+        conflict: bool,
+    }
+
+    impl Backend for CleanupBackend {
+        fn current(&self) -> Result<()> {
+            Ok(())
+        }
+
+        async fn catalog(&self) -> Result<Vec<crate::Tool>> {
+            Ok(vec![
+                list_student_homework_tool(),
+                clear_student_homework_tool(),
+            ])
+        }
+
+        async fn call(&self, name: &str, args: Value) -> Result<Value> {
+            match name {
+                "list_student_homework" => Ok(json!({
+                    "studentId": "10000000-0000-4000-8000-000000000010",
+                    "studentName": "Synthetic Pupil",
+                    "reports": [
+                        {
+                            "occurrenceId": "10000000-0000-4000-8000-000000000101",
+                            "assignmentId": "10000000-0000-4000-8000-000000000030",
+                            "enrollmentId": "10000000-0000-4000-8000-000000000040",
+                            "courseId": "10000000-0000-4000-8000-000000000020",
+                            "courseName": "Winter 2026",
+                            "date": "2026-12-30",
+                            "revision": "10000000-0000-4000-8000-000000000201",
+                            "programLabel": {"ar":"متابعة اليوم","en":"Daily check-in"},
+                            "personalPoints": 6,
+                            "officialPoints": 0,
+                            "pendingCount": 7,
+                            "approved": false,
+                            "corrected": false
+                        },
+                        {
+                            "occurrenceId": "10000000-0000-4000-8000-000000000102",
+                            "assignmentId": "10000000-0000-4000-8000-000000000030",
+                            "enrollmentId": "10000000-0000-4000-8000-000000000040",
+                            "courseId": "10000000-0000-4000-8000-000000000020",
+                            "courseName": "Winter 2026",
+                            "date": "2026-12-29",
+                            "revision": "10000000-0000-4000-8000-000000000202",
+                            "programLabel": {"ar":"متابعة اليوم","en":"Daily check-in"},
+                            "personalPoints": 6,
+                            "officialPoints": 0,
+                            "pendingCount": 7,
+                            "approved": false,
+                            "corrected": false
+                        }
+                    ],
+                    "drafts": [
+                        {
+                            "enrollmentId": "10000000-0000-4000-8000-000000000040",
+                            "assignmentId": "10000000-0000-4000-8000-000000000030",
+                            "courseId": "10000000-0000-4000-8000-000000000020",
+                            "courseName": "Winter 2026",
+                            "date": "2026-12-31",
+                            "draftRevision": "10000000-0000-4000-8000-000000000301",
+                            "programLabel": {"ar":"متابعة اليوم","en":"Daily check-in"}
+                        }
+                    ],
+                    "totals": {"reports": 2, "drafts": 1, "personalPoints": 12, "officialPoints": 0},
+                    "hasMore": false
+                })),
+                "clear_student_homework" => {
+                    self.dispatches.fetch_add(1, Ordering::Relaxed);
+                    if self.conflict {
+                        Ok(json!({"cleared": false}))
+                    } else {
+                        Ok(json!({
+                            "cleared": true,
+                            "reports": args["reports"].as_array().unwrap().len(),
+                            "drafts": args["drafts"].as_array().unwrap().len(),
+                            "personalPointsReset": 12,
+                            "officialPointsReset": 0
+                        }))
+                    }
+                }
+                _ => Err("unexpected cleanup dispatcher call".into()),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn student_homework_cleanup_requires_fresh_read_and_explicit_confirmation() {
+        let list_tool = Allowed::from_tool(list_student_homework_tool()).unwrap();
+        let clear_tool = Allowed::from_tool(clear_student_homework_tool()).unwrap();
+        let model_params = clear_tool.model_parameters();
+        assert!(
+            model_params
+                .pointer("/properties/reports/items/properties/requestId")
+                .is_none()
+        );
+        let prompt = system_prompt(
+            NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+            Language::En,
+            &[&list_tool, &clear_tool],
+        );
+        assert!(prompt.contains("list_student_homework"));
+        assert!(prompt.contains("clear_student_homework"));
+
+        let payload = json!({
+            "studentId": "10000000-0000-4000-8000-000000000010",
+            "courseId": "10000000-0000-4000-8000-000000000020",
+            "reports": [
+                {
+                    "occurrenceId": "10000000-0000-4000-8000-000000000101",
+                    "expectedRevision": "10000000-0000-4000-8000-000000000201"
+                },
+                {
+                    "occurrenceId": "10000000-0000-4000-8000-000000000102",
+                    "expectedRevision": "10000000-0000-4000-8000-000000000202"
+                }
+            ],
+            "drafts": [
+                {
+                    "enrollmentId": "10000000-0000-4000-8000-000000000040",
+                    "assignmentId": "10000000-0000-4000-8000-000000000030",
+                    "date": "2026-12-31",
+                    "expectedRevision": "10000000-0000-4000-8000-000000000301"
+                }
+            ],
+            "reason": "Account handover - remove test records"
+        });
+        let backend = CleanupBackend {
+            dispatches: AtomicUsize::new(0),
+            conflict: false,
+        };
+        let mut turn = Turn::new(&backend);
+        assert!(matches!(
+            process_call(
+                "Clear test homework",
+                Language::En,
+                &clear_tool,
+                &payload.to_string(),
+                &mut Labels::new(),
+                &WriteSources::default(),
+                &mut turn,
+            )
+            .await,
+            Err(CallError::Recoverable(_))
+        ));
+
+        let Ok(CallResult::Read(read)) = process_call(
+            "Clear test homework",
+            Language::En,
+            &list_tool,
+            &json!({"studentId": "10000000-0000-4000-8000-000000000010"}).to_string(),
+            &mut Labels::new(),
+            &WriteSources::default(),
+            &mut turn,
+        )
+        .await
+        else {
+            panic!("expected live homework listing");
+        };
+        let mut sources = WriteSources::default();
+        sources.remember(Name::ListStudentHomework, &read.data);
+
+        let mut wrong_revision = payload.clone();
+        wrong_revision["reports"][0]["expectedRevision"] =
+            json!("10000000-0000-4000-8000-000000000999");
+        assert!(matches!(
+            process_call(
+                "Clear test homework",
+                Language::En,
+                &clear_tool,
+                &wrong_revision.to_string(),
+                &mut Labels::new(),
+                &sources,
+                &mut turn,
+            )
+            .await,
+            Err(CallError::Recoverable(_))
+        ));
+
+        for language in [Language::En, Language::Ar] {
+            let prior = backend.dispatches.load(Ordering::Relaxed);
+            let result = process_call(
+                "Clear test homework",
+                language,
+                &clear_tool,
+                &payload.to_string(),
+                &mut Labels::new(),
+                &sources,
+                &mut turn,
+            )
+            .await;
+            let Ok(CallResult::Reply(Reply::Approval { text, draft })) = result else {
+                panic!("expected cleanup approval preview");
+            };
+            assert!(text.contains("Synthetic Pupil"));
+            assert!(text.contains("Winter 2026"));
+            assert!(text.contains("2026-12-29"));
+            assert!(text.contains("2026-12-30"));
+            assert!(text.contains("2026-12-31"));
+            assert!(text.contains("12"));
+            assert_eq!(backend.dispatches.load(Ordering::Relaxed), prior);
+            let saved = crate::Agent::without_model()
+                .confirm(&backend, draft, language)
+                .await
+                .unwrap();
+            assert_eq!(saved, crate::Confirmation::Saved.text(language));
+            assert_eq!(backend.dispatches.load(Ordering::Relaxed), prior + 1);
+        }
+
+        let conflict_backend = CleanupBackend {
+            dispatches: AtomicUsize::new(0),
+            conflict: true,
+        };
+        let Ok(CallResult::Reply(Reply::Approval { draft, .. })) = process_call(
+            "Clear test homework",
+            Language::En,
+            &clear_tool,
+            &payload.to_string(),
+            &mut Labels::new(),
+            &sources,
+            &mut turn,
+        )
+        .await
+        else {
+            panic!("expected approval draft");
+        };
+        let conflict = crate::Agent::without_model()
+            .confirm(&conflict_backend, draft, Language::En)
+            .await
+            .unwrap();
+        assert_eq!(
+            conflict,
+            crate::Confirmation::Conflict { attendance: false }.text(Language::En)
+        );
+    }
 }
 
 fn merge_context_labels(target: &mut Labels, fresh: &Labels) {
@@ -1335,6 +1889,11 @@ fn verify_read(name: Name, args: &Value, mut raw: Value) -> Result<Value> {
             raw["course"]["id"] == args["courseId"]
                 && raw["rows"].is_array()
                 && raw["columns"].is_array()
+        }
+        Name::ListStudentHomework => {
+            raw["studentId"] == args["studentId"]
+                && raw["reports"].is_array()
+                && raw["drafts"].is_array()
         }
         _ => true,
     };

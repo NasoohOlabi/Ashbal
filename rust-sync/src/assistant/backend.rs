@@ -16,11 +16,13 @@ use crate::{
 const MAX_TOOL_CALLS: usize = 16;
 const MAX_TOOL_INPUT: usize = 32 * 1024;
 const MAX_TOOL_OUTPUT: usize = 6 * 1024 * 1024;
-const HOMEWORK_TOOLS: [&str; 4] = [
+const HOMEWORK_TOOLS: [&str; 6] = [
     "list_homework_programs",
     "preview_homework_program",
     "get_homework_preview",
     "confirm_homework_program",
+    "list_student_homework",
+    "clear_student_homework",
 ];
 
 pub(super) struct Browser<'a> {
@@ -154,6 +156,60 @@ impl Backend for Browser<'_> {
                 Tool { name: HOMEWORK_TOOLS[3].into(),
                     description: "Present the saved homework preview for explicit administrator confirmation. Only call with a fresh proposal from preview_homework_program. For previews alone, stop after showing the preview and ask whether to proceed.".into(),
                     input_schema: proposal },
+                Tool { name: HOMEWORK_TOOLS[4].into(),
+                    description: "List a student's submitted homework reports and unfinished drafts with dates, points, status counts, and revision tokens. Optional courseId, from, and through (YYYY-MM-DD) filters. Use before proposing clear_student_homework.".into(),
+                    input_schema: json!({
+                        "type":"object",
+                        "properties":{
+                            "studentId":{"type":"string","format":"uuid"},
+                            "courseId":{"type":"string","format":"uuid"},
+                            "from":{"type":"string","format":"date"},
+                            "through":{"type":"string","format":"date"}
+                        },
+                        "required":["studentId"],
+                        "additionalProperties":false
+                    }) },
+                Tool { name: HOMEWORK_TOOLS[5].into(),
+                    description: "Propose clearing selected submitted homework reports (resetting points to zero while preserving immutable audit history) and/or removing unfinished drafts for one student in one course. Read live targets with list_student_homework in this turn first and pass exact IDs and expectedRevision values.".into(),
+                    input_schema: json!({
+                        "type":"object",
+                        "properties":{
+                            "studentId":{"type":"string","format":"uuid"},
+                            "courseId":{"type":"string","format":"uuid"},
+                            "reports":{
+                                "type":"array",
+                                "maxItems":20,
+                                "items":{
+                                    "type":"object",
+                                    "properties":{
+                                        "occurrenceId":{"type":"string","format":"uuid"},
+                                        "expectedRevision":{"type":"string","format":"uuid"},
+                                        "requestId":{"type":"string","format":"uuid"}
+                                    },
+                                    "required":["occurrenceId","expectedRevision","requestId"],
+                                    "additionalProperties":false
+                                }
+                            },
+                            "drafts":{
+                                "type":"array",
+                                "maxItems":20,
+                                "items":{
+                                    "type":"object",
+                                    "properties":{
+                                        "enrollmentId":{"type":"string","format":"uuid"},
+                                        "assignmentId":{"type":"string","format":"uuid"},
+                                        "date":{"type":"string","format":"date"},
+                                        "expectedRevision":{"type":"string","format":"uuid"}
+                                    },
+                                    "required":["enrollmentId","assignmentId","date","expectedRevision"],
+                                    "additionalProperties":false
+                                }
+                            },
+                            "reason":{"type":"string","maxLength":200}
+                        },
+                        "required":["studentId","courseId"],
+                        "additionalProperties":false
+                    }) },
             ]);
         }
         Ok(tools)
@@ -185,7 +241,7 @@ impl Backend for Browser<'_> {
                 return Err("Assistant write unavailable".into());
             }
             let mut connection = self.pool.get().await?;
-            let tx = connection.transaction().await?;
+            let mut tx = connection.transaction().await?;
             let grant = browser
                 .authorize(&tx)
                 .await
@@ -198,15 +254,16 @@ impl Backend for Browser<'_> {
             {
                 return Err("Assistant tool unavailable".into());
             }
-            let result = crate::homework::assistant(&tx, &browser.user_id, name, args)
+            let result = crate::homework::assistant(&mut tx, &browser.user_id, name, args)
                 .await
                 .map_err(|error| match error {
                     crate::writes::Error::Conflict => {
-                        "Homework selection changed. Read the programs and make a fresh preview."
+                        "Homework selection changed. Read the latest records and try again."
                     }
                     crate::writes::Error::Invalid => {
-                        "Invalid homework fields. Read the preset shape and repair the candidate."
+                        "Invalid homework fields. Verify the arguments and try again."
                     }
+                    crate::writes::Error::NotFound => "Homework record unavailable.",
                     _ => "Homework tool unavailable.",
                 })?;
             tx.commit().await?;

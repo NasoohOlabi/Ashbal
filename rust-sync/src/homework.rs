@@ -87,7 +87,7 @@ pub(super) async fn request(
 }
 
 pub(super) async fn assistant(
-    tx: &Transaction<'_>,
+    tx: &mut Transaction<'_>,
     actor: &str,
     name: &str,
     args: Value,
@@ -121,6 +121,24 @@ pub(super) async fn assistant(
                     Ok(serde_json::json!({"proposal":proposal,"saved":false}))
                 }
                 Err(error) => Err(error),
+            }
+        }
+        "list_student_homework" => reports::assistant_list(tx, args).await,
+        "clear_student_homework" => {
+            let savepoint = tx.transaction().await?;
+            match reports::assistant_clear(&savepoint, actor, args).await {
+                Ok(result) => {
+                    savepoint.commit().await?;
+                    Ok(result)
+                }
+                Err(Error::Conflict | Error::Forbidden | Error::NotFound) => {
+                    savepoint.rollback().await?;
+                    Ok(serde_json::json!({"cleared": false}))
+                }
+                Err(error) => {
+                    savepoint.rollback().await?;
+                    Err(error)
+                }
             }
         }
         _ => Err(Error::Forbidden),

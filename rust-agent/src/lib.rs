@@ -32,7 +32,7 @@ const MAX_HISTORY: usize = 12;
 const MAX_HISTORY_TEXT: usize = 1200;
 const MAX_LABELS: usize = 100;
 const MAX_QUESTION: usize = 1000;
-const WRITE_INTENT: &str = r"(?i)\b(merge|clear|flag|mark|record|add|create|save|change|edit|update|remove|delete|enroll|correct|set|undo|revert|retire|archive|pause|resume|rename)\b|ادمج|دمج|سجّل|سجل|حط|أضف|اضف|أنشئ|انشئ|عدل|عدّل|صحح|غيّر|غير|\b(?:[اإأ]?حذف(?:ه|ها|هم)?|أزل(?:ه|ها|هم)?|ازل(?:ه|ها|هم)?|إزالة|ازالة|ا?مسح(?:ه|ها|هم)?|إلغاء|الغاء|تراجع|أرشف(?:ة|ه|ها)?|ارشف(?:ة|ه|ها)?)\b";
+const WRITE_INTENT: &str = r"(?i)\b(merge|clear|reset|flag|mark|record|add|create|save|change|edit|update|remove|delete|enroll|correct|set|undo|revert|retire|archive|pause|resume|rename)\b|ادمج|دمج|سجّل|سجل|حط|أضف|اضف|أنشئ|انشئ|عدل|عدّل|صحح|غيّر|غير|تصفير|صفّر|\b(?:[اإأ]?حذف(?:ه|ها|هم)?|أزل(?:ه|ها|هم)?|ازل(?:ه|ها|هم)?|إزالة|ازالة|ا?مسح(?:ه|ها|هم)?|إلغاء|الغاء|تراجع|أرشف(?:ة|ه|ها)?|ارشف(?:ة|ه|ها)?)\b";
 
 fn requests_write(question: &str) -> bool {
     // “Record” and “سجل” also occur as nouns in attendance lookups.
@@ -1028,6 +1028,16 @@ fn outcome(name: Name, args: &Value, result: &Value) -> Option<bool> {
         Name::ConfirmHomeworkProgram if result["proposal"] == args["proposal"] => {
             result["saved"].as_bool()
         }
+        Name::ClearStudentHomework => match result["cleared"].as_bool()? {
+            false => Some(false),
+            true => {
+                let expected_reports = args["reports"].as_array().map_or(0, Vec::len) as u64;
+                let expected_drafts = args["drafts"].as_array().map_or(0, Vec::len) as u64;
+                (result["reports"].as_u64()? == expected_reports
+                    && result["drafts"].as_u64()? == expected_drafts)
+                    .then_some(true)
+            }
+        },
         Name::SetStudentFlag | Name::ClearStudentFlag => result["changed"].as_u64().map(|_| true),
         Name::SaveCourse
         | Name::SetCourseStatus

@@ -213,6 +213,8 @@ pub(super) async fn observe(
                     | "preview_homework_program"
                     | "get_homework_preview"
                     | "confirm_homework_program"
+                    | "list_student_homework"
+                    | "clear_student_homework"
             )
     });
     metadata.tools.truncate(16);
