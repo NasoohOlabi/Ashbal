@@ -64,7 +64,7 @@ Detailed PWA-update notes, per-journey verification criteria, and coverage limit
 
 ## Teacher and staff notebook
 
-[Outcomes and verification](journeys/notebook-and-courses.md) cover [offline saves and recovery](journeys/notebook-and-courses.md#offline-saves-and-recovery) and [large notebook response and memory checks](../scripts/performance/README.md#notebook-memory) for J12, J14 and J17. [J14 PDF checks](journeys/verification-limits.md) cover a 27-day Dawn histogram on one axis. [Large list checks](../e2e/roster-search.spec.ts) cover offline search and return to the same student in both languages and all three screen sizes. Loading more rows, searching, reading a saved session, opening a profile and Back keep the current PWA build.
+[Outcomes and verification](journeys/notebook-and-courses.md) cover [offline saves and recovery](journeys/notebook-and-courses.md#offline-saves-and-recovery) and [large notebook response and memory checks](../scripts/performance/README.md#notebook-memory) for J12, J14 and J17. [J14 PDF checks](journeys/verification-limits.md) cover filtered and full Dawn ranking exports. [Large list checks](../e2e/roster-search.spec.ts) cover offline search and return to the same student in both languages and all three screen sizes. Loading more rows, searching, reading a saved session, opening a profile and Back keep the current PWA build.
 
 - **J11** App → Dashboard → open a date and review [absence follow-up names](../e2e/student-names.spec.ts)
 - **J12** App → Attendance → date, search, group, filters, [absence reminders for the last two days and other missed sessions](journeys/notebook-and-courses.md), and [revalidation after course or tab changes](../tests/focused-read-cache.test.ts)

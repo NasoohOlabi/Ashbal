@@ -1,8 +1,3 @@
-import {
-  attendanceHistogram,
-  attendanceHistogramTicks,
-  type AttendanceHistogramBucket,
-} from '../shared/attendanceHistogram'
 import lantern from './assets/dawn-lantern.png'
 import { brandAsset } from './brand/assets'
 import { dawnCourseName } from './Courses'
@@ -11,20 +6,14 @@ import type { DawnRankRow } from './DawnReport'
 const width = 1240
 const height = 1754
 const margin = 76
-const firstRow = 350
+const tableTop = 298
+const tableHeaderHeight = 52
+const firstRow = tableTop + tableHeaderHeight
 const footer = 1630
-const chartHeight = 282
-const chartTop = 298
-// Reserve 32 pixels per day for two-digit labels and spacing.
-const bucketsPerChart = Math.floor((width - 2 * margin - 62) / 32)
-const chartsPerPage = Math.floor((footer - 28 - chartTop) / chartHeight)
 const font = '"Ashbal Plex Arabic", "Ashbal Plex", sans-serif'
 const excerpts = ['وَقُلِ اعْمَلُوا', 'وَفِي ذَٰلِكَ فَلْيَتَنَافَسِ الْمُتَنَافِسُونَ']
 
-type ReportPage = {
-  charts: AttendanceHistogramBucket[][]
-  rows: { row: DawnRankRow; lines: string[]; rowHeight: number }[]
-}
+type ReportPage = { row: DawnRankRow; lines: string[]; rowHeight: number }[]
 
 async function image(source: string) {
   const asset = new Image()
@@ -49,72 +38,7 @@ function wrapName(canvas: CanvasRenderingContext2D, name: string, available: num
   return lines
 }
 
-function drawHistogram({
-  canvas,
-  buckets,
-  ticks,
-  top,
-  ar,
-  format,
-}: {
-  canvas: CanvasRenderingContext2D
-  buckets: AttendanceHistogramBucket[]
-  ticks: number[]
-  top: number
-  ar: boolean
-  format: (value: number) => string
-}) {
-  const plotStart = margin + 62
-  const plotEnd = width - margin
-  const plotWidth = plotEnd - plotStart
-  const baseline = top + 208
-  const scale = 136 / ticks[ticks.length - 1]
-  const x = (leading: number) => (ar ? width - leading : leading)
-
-  canvas.save()
-  canvas.textAlign = 'start'
-  canvas.fillStyle = '#303b47'
-  canvas.font = `600 30px ${font}`
-  canvas.fillText(ar ? 'الحضور حسب عدد الأيام' : 'Attendance by days present', x(margin), top + 14)
-  canvas.font = `400 22px ${font}`
-  canvas.textAlign = 'end'
-  canvas.fillText(ar ? 'الطلاب' : 'Students', x(plotEnd), top + 14)
-
-  for (const tick of ticks) {
-    const y = baseline - tick * scale
-    canvas.fillStyle = tick === 0 ? '#758080' : '#c8c8bb'
-    canvas.fillRect(ar ? margin : plotStart, y, plotWidth, 1)
-    canvas.fillStyle = '#4b5553'
-    canvas.fillText(format(tick), x(plotStart - 12), y)
-  }
-
-  canvas.textAlign = 'center'
-  const slot = plotWidth / buckets.length
-  const barWidth = Math.min(46, slot * 0.58)
-  buckets.forEach(({ days, students }, index) => {
-    const center = x(plotStart + (index + 0.5) * slot)
-    const barHeight = students * scale
-    canvas.fillStyle = '#166534'
-    canvas.fillRect(center - barWidth / 2, baseline - barHeight, barWidth, barHeight)
-    canvas.fillStyle = '#303b47'
-    canvas.font = `600 22px ${font}`
-    canvas.fillText(format(students), center, baseline - barHeight - 15, slot - 2)
-    canvas.font = `400 22px ${font}`
-    canvas.fillText(format(days), center, baseline + 21, slot - 2)
-  })
-  canvas.fillText(ar ? 'أيام الحضور' : 'Days present', x(plotStart + plotWidth / 2), baseline + 49)
-  canvas.restore()
-}
-
-export async function downloadDawnReport({
-  rows,
-  ranking,
-  ar,
-}: {
-  rows: DawnRankRow[]
-  ranking: DawnRankRow[]
-  ar: boolean
-}) {
+export async function downloadDawnReport({ rows, ar }: { rows: DawnRankRow[]; ar: boolean }) {
   const exportedAt = new Date()
   const timeZone = 'Asia/Damascus'
   const timestamp = new Intl.DateTimeFormat(ar ? 'ar-SY-u-nu-arab' : 'en-GB', {
@@ -167,30 +91,18 @@ export async function downloadDawnReport({
   const nameStart = margin + 126
   const nameWidth = width - nameStart - margin - 180
   c.font = `400 30px ${font}`
-  const buckets = attendanceHistogram(ranking.map(({ presentDays }) => presentDays))
-  const ticks = attendanceHistogramTicks(buckets)
-  let page: ReportPage = { charts: [], rows: [] }
-  const pages: ReportPage[] = [page]
-  for (let index = 0; index < buckets.length; index += bucketsPerChart) {
-    if (page.charts.length === chartsPerPage) {
-      page = { charts: [], rows: [] }
-      pages.push(page)
-    }
-    page.charts.push(buckets.slice(index, index + bucketsPerChart))
-  }
+  let page: ReportPage = []
+  const pages = [page]
   let used = 0
   for (const row of rows) {
     const lines = wrapName(c, row.name, nameWidth)
     const rowHeight = Math.max(54, 36 * lines.length + 14)
-    if (
-      (page.rows.length || page.charts.length) &&
-      firstRow + page.charts.length * chartHeight + used + rowHeight > footer - 28
-    ) {
-      page = { charts: [], rows: [] }
+    if (page.length && firstRow + used + rowHeight > footer - 28) {
+      page = []
       pages.push(page)
       used = 0
     }
-    page.rows.push({ row, lines, rowHeight })
+    page.push({ row, lines, rowHeight })
     used += rowHeight
   }
 
@@ -232,31 +144,20 @@ export async function downloadDawnReport({
     text(excerpts[pageIndex % excerpts.length], margin + 106, 191, width - 2 * margin - 245)
 
     c.direction = ar ? 'rtl' : 'ltr'
-    page.charts.forEach((buckets, index) =>
-      drawHistogram({
-        canvas: c,
-        buckets,
-        ticks,
-        top: chartTop + index * chartHeight,
-        ar,
-        format: number.format,
-      }),
-    )
-    const tableOffset = page.charts.length * chartHeight
     c.textAlign = 'start'
-    if (page.rows.length) {
+    if (page.length) {
       c.fillStyle = '#e9dfcd'
-      c.fillRect(margin, chartTop + tableOffset, width - 2 * margin, 52)
+      c.fillRect(margin, tableTop, width - 2 * margin, tableHeaderHeight)
       c.fillStyle = '#303b47'
       c.font = `600 27px ${font}`
-      text(ar ? 'الطالب' : 'Student', nameStart, 326 + tableOffset)
+      text(ar ? 'الطالب' : 'Student', nameStart, 326)
       c.textAlign = 'center'
-      text(ar ? 'الترتيب' : 'Rank', margin + 52, 326 + tableOffset)
-      text(ar ? 'أيام الحضور' : 'Days present', width - margin - 82, 326 + tableOffset)
+      text(ar ? 'الترتيب' : 'Rank', margin + 52, 326)
+      text(ar ? 'أيام الحضور' : 'Days present', width - margin - 82, 326)
     }
 
-    let y = firstRow + tableOffset
-    page.rows.forEach(({ row, lines, rowHeight }, index) => {
+    let y = firstRow
+    page.forEach(({ row, lines, rowHeight }, index) => {
       const middle = y + rowHeight / 2
       c.fillStyle = row.rank === 1 ? '#f5e7c9' : index % 2 ? '#f5efe3' : '#fcf8ef'
       c.fillRect(margin, y, width - 2 * margin, rowHeight)
