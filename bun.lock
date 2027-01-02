@@ -18,9 +18,9 @@
         "@langchain/langgraph": "^1.8.2",
         "@modelcontextprotocol/sdk": "^1.32.3",
         "@nasooholabi/sanad-core": "https://github.com/NasoohOlabi/sanad-core/releases/download/v0.1.0/sanad-core-0.1.0.tgz",
-        "@neon/config": "^1.20.0",
-        "@neon/env": "^2.2.1",
-        "@neon/functions": "^0.12.1",
+        "@neon/config": "^1.20.2",
+        "@neon/env": "^2.2.3",
+        "@neon/functions": "^0.12.2",
         "@tanstack/react-table": "^8.21.3",
         "better-auth": "1.7.32",
         "fflate": "^0.8.4",
@@ -29,14 +29,14 @@
         "jose": "^6.3.1",
         "jspdf": "^4.2.1",
         "jsqr": "1.4.0",
-        "lucide-react": "^1.96.0",
+        "lucide-react": "^1.97.0",
         "pg": "^8.23.1",
         "qrcode": "1.5.4",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "socket.io": "^4.8.4",
         "socket.io-client": "^4.8.4",
-        "write-excel-file": "^4.1.23",
+        "write-excel-file": "^4.1.24",
         "zod": "^4.6.7",
       },
       "devDependencies": {
@@ -55,7 +55,7 @@
         "oxlint": "^1.100.0",
         "prettier": "^3.10.3",
         "tailwindcss": "^4.3.5",
-        "tsx": "^4.23.16",
+        "tsx": "^4.23.18",
         "typescript": "~7.1.2",
         "vite": "^8.4.6",
         "vitest-runner": "npm:vitest@^4.1.12",
@@ -233,13 +233,13 @@
 
     "@nasooholabi/sanad-core": ["@nasooholabi/sanad-core@https://github.com/NasoohOlabi/sanad-core/releases/download/v0.1.0/sanad-core-0.1.0.tgz", {}, "sha512-DYoWkw+szk7Z4uhW8FwS6Lngv02pG9v1zjYowVGON0eXK6xyUPJToHekoq3uYc1//mlhGPwEJenQEvZPobx2XA=="],
 
-    "@neon/config": ["@neon/config@1.20.0", "", { "dependencies": { "@neon/sdk": "8.0.1", "jiti": "^2.7.0", "zod": "^4.5.4" } }, "sha512-/8QA4sOigkH+JuBO2kGqR3Q/Qcd25oyHNjBZ+h2Qk/8nWx3UgYmYKP/0DO+1OUya7wmmYC3xcuUZGga3jXPaIQ=="],
+    "@neon/config": ["@neon/config@1.20.2", "", { "dependencies": { "@neon/sdk": "8.0.2", "jiti": "^2.7.0", "zod": "^4.5.4" } }, "sha512-qGTRerd1OkS87gPom96Mhh2WBcIAEacz7F4ZeGr1ybAAr5hD6Wq5Qohc5v3u9U1GOUvC10IuTPcDpc3nZsg2mg=="],
 
-    "@neon/env": ["@neon/env@2.2.1", "", { "dependencies": { "@neon/config": "1.20.0", "yargs": "^18.0.0", "zod": "^4.5.4" }, "optionalDependencies": { "@napi-rs/keyring": "1.3.0" }, "bin": { "neon-env": "dist/cli.js" } }, "sha512-UzyAcIgVXjlC7+eHTbnpVt8+ZwudY9nAiZRwtZB2VzoP6RFUY7Kb3ugiV+T8x0U0+B/50a5EaTBgwEX2fjhmbQ=="],
+    "@neon/env": ["@neon/env@2.2.3", "", { "dependencies": { "@neon/config": "1.20.2", "yargs": "^18.0.0", "zod": "^4.5.4" }, "optionalDependencies": { "@napi-rs/keyring": "1.3.0" }, "bin": { "neon-env": "dist/cli.js" } }, "sha512-M5ae62FAflLdxgosJ8c5R4F9oAxjM2GUk4S5zmJb5Id7M+NsFRxbXqKazSAwGSSTcTcpAo3gz+8tr1rHziFIFg=="],
 
-    "@neon/functions": ["@neon/functions@0.12.1", "", { "peerDependencies": { "effect": "*", "hono": "^4.7.8" }, "optionalPeers": ["effect", "hono"] }, "sha512-MiB4y8LXmrFaf11KQ8y2Lyf5vy0IQhR9sxj3fg3VpIMOa0pct6bGGRRBysB9CRtSYihONK6m8bW+joLpLwN3kA=="],
+    "@neon/functions": ["@neon/functions@0.12.2", "", { "peerDependencies": { "effect": "*", "hono": "^4.7.8" }, "optionalPeers": ["effect", "hono"] }, "sha512-SsNXbuNY3u7Izt99JDCYf9iIdogTLO0aqVi3N+2SAoIREjgGT5I6l27givJxmek4WeR0P4OgRO/S4bz0Dt7CnA=="],
 
-    "@neon/sdk": ["@neon/sdk@8.0.1", "", {}, "sha512-p6NuBiUFuGB0oeSVQpYunOEAQgKDPVCp4B+zkF2plvHKRPt878hoTHMoqbr9nitgxlkE60qdowmDUQ3gq84Ngg=="],
+    "@neon/sdk": ["@neon/sdk@8.0.2", "", {}, "sha512-vkvxROBXgTs+WNQwnnep1oJ3fnFoqC6uX6DOKmg1Ta6gAOUOyMJavEjxjVl2M7OlrOCZ3v8YXZZf3IhyJr0Xrg=="],
 
     "@noble/ciphers": ["@noble/ciphers@2.4.0", "", {}, "sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw=="],
 
@@ -737,7 +737,7 @@
 
     "locate-path": ["locate-path@5.0.0", "", { "dependencies": { "p-locate": "^4.1.0" } }, "sha512-t7hw9pI+WvuwNJXwk5zVHpyhIqzg2qTlklJOf0mVxGSbe3Fp2VieZcduNYjaLDoy6p9uGpQEGWG87WpMKlNq8g=="],
 
-    "lucide-react": ["lucide-react@1.96.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-ctA7nWIg+xWPGZZDZbvoQuwelmaE0jFLu4NDujKRCLvIH49gV7K/IC0ed+B45YeKo3Gxkd7cEnbups/9k07hhw=="],
+    "lucide-react": ["lucide-react@1.97.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-2rQUrjTLA4C1kz0u7cG1TqnO01Ys80NhLFv0USPCGLTRc3O4gUkkYuePkyoxC1dxNpx05OiWggv76Wzm1GG5Pw=="],
 
     "magic-string": ["magic-string@0.30.21", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.5" } }, "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ=="],
 
@@ -973,7 +973,7 @@
 
     "tslib": ["tslib@2.9.1", "", {}, "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA=="],
 
-    "tsx": ["tsx@4.23.16", "", { "dependencies": { "esbuild": "~0.28.0" }, "optionalDependencies": { "fsevents": "~2.3.3" }, "bin": { "tsx": "dist/cli.mjs" } }, "sha512-AdAQF29QXfohymtFo7DAJVTfkiWrfPNVxlfs0vrS9Sly/FZfPBJRG308k51LNHY6lxPCdjIlxKwCGVY2kyqmKA=="],
+    "tsx": ["tsx@4.23.18", "", { "dependencies": { "esbuild": "~0.28.0" }, "optionalDependencies": { "fsevents": "~2.3.3" }, "bin": { "tsx": "dist/cli.mjs" } }, "sha512-nnoZb/d0N0Ix36f3lezKPIpiT2LGhUkEHuxApoHhHr4O6qujuljcjdTKmkqPFUAUABUn5pT0BArUZVPMKDK5Wg=="],
 
     "type-is": ["type-is@2.1.0", "", { "dependencies": { "content-type": "^2.0.0", "media-typer": "^1.1.0", "mime-types": "^3.0.0" } }, "sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA=="],
 
@@ -1005,7 +1005,7 @@
 
     "wrappy": ["wrappy@1.0.2", "", {}, "sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ=="],
 
-    "write-excel-file": ["write-excel-file@4.1.23", "", { "dependencies": { "archiver-node": "^9.0.1", "fflate": "^0.8.4" } }, "sha512-VYEiR67txclobqW09uqQq7vL2JQfxgjCXnStnSWcTBHeslYjEoRpATpDCXQEoOy7Vd8e2aAr4ssMtfvCnaWawg=="],
+    "write-excel-file": ["write-excel-file@4.1.24", "", { "dependencies": { "archiver-node": "^9.0.1", "fflate": "^0.8.4" } }, "sha512-EjJpmLv1wd7fblCMgVjxgVxOYokCtwlNo9MBmqOadZB1uu9dHz8wbGC632jwKxRpDtrYFzVe3lJBuj8Fa9kQKg=="],
 
     "ws": ["ws@8.23.4", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw=="],
 
