@@ -109,9 +109,7 @@ export function DawnReport({ userId, ar }: { userId: string; ar: boolean }) {
                 setDownloading(true)
                 setDownloadFailed(false)
                 void import('./dawnReportPdf')
-                  .then(({ downloadDawnReport }) =>
-                    downloadDawnReport({ rows: matching, ranking: report.rows, ar }),
-                  )
+                  .then(({ downloadDawnReport }) => downloadDawnReport({ rows: matching, ar }))
                   .catch(() => setDownloadFailed(true))
                   .finally(() => setDownloading(false))
               }}

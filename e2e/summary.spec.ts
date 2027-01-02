@@ -677,7 +677,7 @@ for (const ar of [false, true]) {
     })
   }
 
-  test(`dawn ranking filters and downloads PDF in ${ar ? 'Arabic' : 'English'}`, async ({
+  test(`dawn ranking filters and downloads PDF in ${ar ? 'Arabic' : 'English'} @landscape`, async ({
     page,
   }, testInfo) => {
     if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 800 })
@@ -686,7 +686,7 @@ for (const ar of [false, true]) {
     const attendance = Array.from({ length: 26 }, (_, index) => ({
       rank: index + 1,
       name: `${ar ? 'طالب تجريبي' : 'Synthetic learner'} ${index + 1}`,
-      presentDays: index < 16 ? 27 : 4,
+      presentDays: index < 23 ? 27 : 4,
     }))
     let failOnce = true
     await page.route('**/api/dawn-report', async (route) => {
@@ -718,12 +718,13 @@ for (const ar of [false, true]) {
     const downloadButton = page.getByRole('button', { name: ar ? 'تنزيل PDF' : 'Download PDF' })
     await expect(downloadButton).toBeEnabled()
     await count.fill(ar ? '٢٧' : '27')
-    await expect(page.getByText(ar ? 'النتائج: ١٦' : 'Matching rows: 16')).toBeVisible()
+    await expect(page.getByText(ar ? 'النتائج: ٢٣' : 'Matching rows: 23')).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('dawn-export-controls.png') })
     const [filtered] = await Promise.all([page.waitForEvent('download'), downloadButton.click()])
     const filteredPath = testInfo.outputPath('dawn-attendance-filtered.pdf')
     await filtered.saveAs(filteredPath)
     const filteredContent = (await readFile(filteredPath)).toString('latin1')
-    // Sixteen rows fit below one 27-day chart, but overflow below two.
+    // The table fits 23 single-line rows when it starts directly below the header.
     expect(filteredContent.match(/\/Type \/Page\b/g)).toHaveLength(1)
     await count.fill('0')
     await expect(downloadButton).toBeDisabled()
